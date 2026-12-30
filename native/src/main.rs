@@ -739,6 +739,10 @@ mod advent;
 mod adorn;
 #[path = "../../core/src/contours.rs"]
 mod contours;
+#[path = "../../core/src/symbols.rs"]
+mod symbols;
+#[path = "../../core/src/symbolmore.rs"]
+mod symbolmore;
 #[path = "../../core/src/puzzlejoin.rs"]
 mod puzzlejoin;
 #[path = "../../core/src/foldmore.rs"]

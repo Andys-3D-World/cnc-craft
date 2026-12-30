@@ -192,7 +192,7 @@ mod tests {
         let tx = Texts::new("de");
         for (i, motif) in MOTIFS.into_iter().enumerate() {
             for kind in KINDS {
-                let d = preset(kind);
+                let (d, i) = (preset(kind), i % 10);
                 let set = json!({ "kind": kind, "top": TOPS[i % 3], "motif": motif, "w": d.w + 20.0 * i as f64, "h": d.h + 20.0 * i as f64, "lean": 10 + 3 * i, "deep": 26 + 4 * i, "lip": 12 + i, "t": 3 + i, "size": 60, "text": if i % 2 == 0 { "Emma" } else { "" } }).to_string();
                 let (mode, tool) = if i % 2 == 0 { ("laser", None) } else { ("mill", Some(3.0)) };
                 let c = Ctx { tx: &tx, bed: [1200.0, 900.0], mode, tool_d: tool };

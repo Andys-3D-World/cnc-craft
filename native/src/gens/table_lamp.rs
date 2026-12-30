@@ -11,9 +11,7 @@ use eframe::egui;
 use serde_json::{json, Value};
 
 const KINDS: [&str; 4] = ["table", "hang", "slats", "slatsHang"];
-const PATTERNS: [&str; 18] = [
-    "none", "window", "love", "clover", "winter", "christmas", "spring", "easter", "summer", "sea", "autumn", "halloween", "birthday", "night", "forest", "circles", "honeycomb", "diamonds",
-];
+const PATTERNS: [&str; crate::boxpattern::IDS.len() + 2] = crate::boxpattern::list(&["none", "window"]);
 
 pub struct TableLamp {
     pub o: Opts,

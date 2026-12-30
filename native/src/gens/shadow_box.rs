@@ -18,7 +18,11 @@ use eframe::egui;
 use serde_json::{json, Value};
 
 /// BOX_SHAPES aus shadowBox.ts, dazu Formen der Jahreszeiten aus der Anhänger-Sammlung (ornament_body)
-const BOX_SHAPES: [&str; 27] = ["arch", "bell", "ball", "heart", "tree", "egg", "pumpkin", "ghost", "star", "snowflake", "flower", "bunny", "butterfly", "sun", "shell", "leaf", "acorn", "mushroom", "bat", "clover", "drop", "cloud", "apple", "shield", "house", "cat", "bear"];
+const BOX_SHAPES: [&str; 41] = [
+    "arch", "bell", "ball", "heart", "tree", "egg", "pumpkin", "ghost", "star", "snowflake", "flower", "bunny", "butterfly", "sun", "shell", "leaf", "acorn", "mushroom", "bat",
+    "clover", "drop", "cloud", "apple", "shield", "house", "cat", "bear", "badge", "crown", "gem", "pear", "strawberry", "tulip", "dog", "fox", "pig", "frog", "owl", "penguin", "fish",
+    "whale",
+];
 /// SCENE_KINDS ohne „none“
 const SCENES: [&str; 9] = ["hills", "trees", "village", "gifts", "easter", "spring", "summer", "autumn", "halloween"];
 const SKIES: [&str; 3] = ["engrave", "cut", "none"];

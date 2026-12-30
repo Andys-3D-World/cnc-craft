@@ -1,6 +1,7 @@
 //! WAND-SKULPTUR AUS GEDREHTEN RINGEN: Ringe, die ineinander aus einer Platte geschnitten werden, jeder ein Stück weiter
 //! gedreht und auf einer eigenen Höhe. Zwei gekreuzte Leisten mit Stufen tragen sie. Die Stufen werden so gerechnet, dass
 //! die Leiste unter jedem Ring höchstens so hoch ist, wie er liegt – auch dort, wo gedrehte Ringe übereinander reichen.
+use crate::contours::{all_but, ALL};
 use crate::flatkit::{area_of, circle, closed, cut, rect, slot, soften, XY};
 use crate::polyclip::Multi;
 use crate::polyoffset::{offset_polygon, polygon_area};
@@ -8,7 +9,7 @@ use std::f64::consts::PI;
 
 pub const SHAPES: [&str; 4] = ["polygon", "flower", "star", "square"];
 /// weitere Umrisse aus contours.rs
-pub const MORE: [&str; 6] = ["heart", "clover", "egg", "drop", "leaf", "shield"];
+pub const MORE: [&str; ALL.len() - 2] = all_but(&["flower", "star"]);
 pub const HEIGHTS: [&str; 3] = ["in", "out", "wave"];
 /// so breit soll ein Ring auf jeder Leiste mindestens liegen
 pub const MIN_SEAT: f64 = 2.0;

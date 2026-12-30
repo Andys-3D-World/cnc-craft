@@ -430,6 +430,16 @@ fn pics() -> &'static HashMap<&'static str, Pic> {
             let rings: Vec<Vec<XY>> = adorn::spots(&g, 38.0, 6.0, 2.0, t.len(), 100).0.iter().map(|(q, k)| t[*k].iter().map(|v| [q[0] + 38.0 * v[0], q[1] + 38.0 * v[1]]).collect()).collect();
             out.insert(id, Pic { tris: fill(&rings), ..Default::default() });
         }
+        // Flammen, Fenster mit Sprossen (Feuerkorb, Lampe) und „alles gemischt“
+        let at = |s: &str, x: f64, y: f64, d: f64| crate::boxpattern::tile(s).unwrap_or_default().iter().map(|v| [x + d * v[0], y + d * v[1]]).collect::<Vec<XY>>();
+        let pane = |x: f64, y: f64| vec![[x, y], [x + 34.0, y], [x + 34.0, y + 34.0], [x, y + 34.0]];
+        for (id, rings) in [
+            ("flames", vec![at("flame", 50.0, 54.0, 84.0), at("flame", 18.0, 30.0, 44.0), at("flame", 82.0, 30.0, 44.0)]),
+            ("window", vec![pane(13.0, 13.0), pane(53.0, 13.0), pane(13.0, 53.0), pane(53.0, 53.0)]),
+            ("all", vec![at("heart", 27.0, 73.0, 44.0), at("star", 73.0, 73.0, 46.0), at("leaf", 27.0, 27.0, 46.0), at("egg", 73.0, 27.0, 42.0)]),
+        ] {
+            out.insert(id, Pic { tris: fill(&rings), ..Default::default() });
+        }
         for id in adorn::LINES {
             out.insert(id, Pic { lines: adorn::lines(&g, id, if id == "rays" { 12.0 } else { 19.0 }, 0.0, 3.0, 0.0), ..Default::default() });
         }
@@ -446,6 +456,28 @@ fn pics() -> &'static HashMap<&'static str, Pic> {
         out
     })
 }
+/// sind das Motive oder Anlässe, zu denen es Bilder gibt?
+pub fn are_motifs(opts: &[(String, String)]) -> bool {
+    opts.iter().filter(|o| crate::boxpattern::theme(&o.0).is_some()).count() > 4
+}
+/// Auswahl mit Motiven: kleine Bilder über beide Spalten, der Name steht rechts in der Zeile darüber
+pub fn motifs(ui: &mut egui::Ui, id: &str, label: String, v: &mut String, opts: &[(String, String)]) {
+    ui.label(label);
+    let name = opts.iter().find(|o| o.0 == *v).map(|o| o.1.clone()).unwrap_or_default();
+    form::right(ui, |ui| ui.add(egui::Label::new(egui::RichText::new(name).color(TEXT).strong()).truncate()));
+    ui.end_row();
+    form::wide(ui, id, |ui| {
+        ui.horizontal_wrapped(|ui| {
+            ui.spacing_mut().item_spacing = egui::vec2(4.0, 4.0);
+            let side = ((form::FULL - 4.0 * 9.0) / 10.0).floor();
+            for (k, name) in opts {
+                if tile(ui, side, v == k, name, |p, r, c| draw(p, r, c, k)) {
+                    *v = k.clone();
+                }
+            }
+        });
+    });
+}
 /// eine Kachel; `true` = angeklickt
 fn tile(ui: &mut egui::Ui, side: f32, on: bool, name: &str, paint: impl FnOnce(&egui::Painter, Rect, egui::Color32)) -> bool {
     let (r, resp) = ui.allocate_exact_size(Vec2::splat(side), egui::Sense::click());
@@ -457,6 +489,10 @@ fn tile(ui: &mut egui::Ui, side: f32, on: bool, name: &str, paint: impl FnOnce(&
 }
 fn draw(p: &egui::Painter, r: Rect, c: egui::Color32, id: &str) {
     let Some(pic) = pics().get(id) else {
+        if id == "own" {
+            p.text(r.center(), egui::Align2::CENTER_CENTER, "SVG", egui::FontId::proportional(11.0), c);
+            return;
+        }
         // „keins“
         p.line_segment([r.center() - Vec2::new(r.width() * 0.22, 0.0), r.center() + Vec2::new(r.width() * 0.22, 0.0)], egui::Stroke::new(1.6, MUTED));
         return;
@@ -477,6 +513,11 @@ fn draw(p: &egui::Painter, r: Rect, c: egui::Color32, id: &str) {
 }
 /// kurze Reihe Kacheln in der rechten Spalte
 fn row(ui: &mut egui::Ui, tx: &Texts, label: &str, v: &mut String, ids: &[&str], prefix: &str) {
+    // passt nicht in eine Reihe: Kacheln über beide Spalten
+    if ids.len() > 5 {
+        let opts: Vec<(String, String)> = std::iter::once(&"none").chain(ids).map(|id| (id.to_string(), tx.t(&format!("{prefix}{id}")))).collect();
+        return motifs(ui, label, tx.t(label), v, &opts);
+    }
     ui.label(tx.t(label));
     ui.horizontal(|ui| {
         ui.spacing_mut().item_spacing.x = 4.0;

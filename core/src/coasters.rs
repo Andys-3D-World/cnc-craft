@@ -1,6 +1,7 @@
 //! UNTERSETZER MIT HALTER: gleiche Scheiben mit Motiv, Name oder Lochmuster und ein Ständer aus Bodenplatte und vier Pfosten.
 //! Die Pfosten stehen in der Mitte der Seiten, an den Ecken greift man den Stapel heraus.
 //! Mitte der Scheibe = (0, 0). Welt wie in kit.rs, der Stapel steht auf z = 0.
+use crate::contours::{all_but, ALL};
 use crate::flatkit::{area_of, circle, rect, round_rect, soften, tidy, XY};
 use crate::kit::{mortises, plate, tenons, with_tenons, Piece, Place};
 use crate::nameconnect::ScoreLine;
@@ -9,7 +10,7 @@ use std::f64::consts::PI;
 
 pub const SHAPES: [&str; 4] = ["round", "square", "hex", "octagon"];
 /// weitere Umrisse aus contours.rs
-pub const MORE: [&str; 15] = ["heart", "flower", "clover", "star", "sun", "leaf", "drop", "cloud", "egg", "apple", "shield", "house", "tree", "cat", "bear"];
+pub const MORE: [&str; ALL.len() - 2] = all_but(&["hexagon", "octagon"]);
 
 #[derive(Clone, Debug, PartialEq)]
 pub struct Opts {

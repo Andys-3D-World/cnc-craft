@@ -136,6 +136,10 @@ fn own_shape(kind: &str) -> Result<Multi, String> {
     })
 }
 
+/// Umrisse aus contours.rs; die übrigen Formen sind hier oder beim Deko-Anhänger gezeichnet
+pub const FORMS: [&str; 20] = [
+    "clover", "drop", "cloud", "apple", "shield", "cat", "bear", "badge", "crown", "gem", "pear", "strawberry", "tulip", "dog", "fox", "pig", "frog", "owl", "penguin", "fish",
+];
 /// Rohform (beliebiger Maßstab). letter und custom kommen von außen (die Familien-Deko braucht Fäustling, Socke, Schneemann)
 pub fn shape_outline(kind: &str, points: f64) -> Result<Multi, String> {
     Ok(match kind {
@@ -146,7 +150,7 @@ pub fn shape_outline(kind: &str, points: f64) -> Result<Multi, String> {
         "pentagon" => regular(5),
         "hexagon" => regular(6),
         "octagon" => regular(8),
-        "clover" | "drop" | "cloud" | "apple" | "shield" | "cat" | "bear" => poly(&crate::contours::contour(kind, 100.0).unwrap_or_default()),
+        _ if FORMS.contains(&kind) => poly(&crate::contours::contour(kind, 100.0).unwrap_or_default()),
         "mitten" | "stocking" | "sweater" | "snowman" | "house" => own_shape(kind)?,
         "star" => {
             let n = js_round(mx(4.0, mn(12.0, points)));

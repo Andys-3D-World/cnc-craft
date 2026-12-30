@@ -182,7 +182,7 @@ mod tests {
     }
     #[test]
     fn no_piece_is_tiny_in_any_shape() {
-        for id in crate::contours::ALL {
+        for id in crate::puzzle::MORE.into_iter().chain(["heart"]) {
             let r = crate::contours::sized(id, 100.0, 100.0).unwrap();
             let g = grid();
             let (l, n) = join(&g, &r, 0.35).unwrap();

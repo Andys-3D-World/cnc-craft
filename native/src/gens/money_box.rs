@@ -279,7 +279,7 @@ mod tests {
                 let tx = &tx;
                 s.spawn(move || {
                     for (k, window) in WINDOWS.iter().enumerate() {
-                        let set = format!(r#"{{"body":"{body}","window":"{window}","door":"{}","theme":"{}","text":"{}","pane":4}}"#, DOORS[(i + k) % 3], WREATH[(3 * i + k) % 14], ["", "Urlaub", "Für später"][k % 3]);
+                        let set = format!(r#"{{"body":"{body}","window":"{window}","door":"{}","theme":"{}","text":"{}","pane":4}}"#, DOORS[(i + k) % 3], WREATH[(3 * i + k) % WREATH.len()], ["", "Urlaub", "Für später"][k % 3]);
                         let (mode, tool) = if (i + k) % 2 == 0 { ("laser", None) } else { ("mill", Some(3.0)) };
                         let c = Ctx { tx, bed: [1600.0, 1200.0], mode, tool_d: tool };
                         let mut g = MoneyBox::default();

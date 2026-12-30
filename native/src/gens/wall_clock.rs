@@ -12,8 +12,8 @@ use serde_json::{json, Value};
 
 const NUMS: [&str; 4] = ["all", "quarter", "roman", "none"];
 const ROMAN: [&str; 12] = ["I", "II", "III", "IV", "V", "VI", "VII", "VIII", "IX", "X", "XI", "XII"];
-/// Kranz aus Motiven
-pub(super) const WREATH: [&str; 14] = ["none", "love", "clover", "winter", "christmas", "spring", "easter", "summer", "sea", "autumn", "halloween", "birthday", "night", "forest"];
+/// Kranz aus Motiven; dieselbe Liste nehmen alle Generatoren mit einem Motiv: alle Bild-Themen aus boxpattern.rs
+pub(super) const WREATH: [&str; crate::boxpattern::FIGURES + 1] = crate::boxpattern::list(&["none"]);
 
 pub struct WallClock {
     pub o: Opts,
@@ -179,7 +179,7 @@ mod tests {
                     let (mode, tool) = if k % 2 == 0 { ("laser", None) } else { ("mill", Some(2.0)) };
                     let c = Ctx { tx: &tx, bed: [600.0, 400.0], mode, tool_d: tool };
                     let mut g = WallClock::default();
-                    g.load(&format!(r#"{{"shape":"{shape}","nums":"{nums}","open":{open},"marks":"{}","wreath":"{}","minutes":{},"numH":20,"link":3}}"#, MARKS[(i + k) % 3], WREATH[(3 * i + k) % 14], !open));
+                    g.load(&format!(r#"{{"shape":"{shape}","nums":"{nums}","open":{open},"marks":"{}","wreath":"{}","minutes":{},"numH":20,"link":3}}"#, MARKS[(i + k) % 3], WREATH[(3 * i + k) % WREATH.len()], !open));
                     let m = g.made(&c, tool.unwrap_or(0.0), &mut vec![]).unwrap();
                     let name = format!("{shape} {nums} {open} {mode}");
                     super::super::build3d::check_kit(&name, &m.pieces, g.o.t);

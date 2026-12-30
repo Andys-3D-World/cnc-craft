@@ -3,6 +3,7 @@ use super::boxkit::hint;
 use super::build3d::{laid, view, Words};
 use super::platelist::{bed_warnings, count, take_count};
 use super::{num, pick, take_enum, take_num, Ctx, Generator, Layout, Out};
+use crate::contours::{join, ALL};
 use crate::jewelstand::{least_base, stand, Opts, Stand, HANGS, KINDS as TABLE};
 use crate::jewelwall;
 use crate::jsmath::to_fixed;
@@ -11,7 +12,7 @@ use eframe::egui;
 use serde_json::{json, Value};
 
 /// Motive auf der Spitze des Baums: sie sind auch als Umriss zu erkennen
-const TILES: [&str; 6] = ["heart", "star", "flower", "butterfly", "leaf", "none"];
+const TILES: [&str; ALL.len() + 1] = join(&["none"], &[]);
 
 /// die Leiste für die Wand kommt aus jewelwall.rs
 const KINDS: [&str; 4] = [TABLE[0], TABLE[1], TABLE[2], "wall"];
@@ -239,7 +240,7 @@ mod tests {
         for (i, tile) in TILES.iter().enumerate() {
             for kind in KINDS {
                 let d = preset(kind);
-                let set = json!({ "kind": kind, "tile": tile, "top": TOPS[i % 3], "hang": HANGS[i % 2], "levels": 2 + i % 3, "notches": i, "t": 3 + i % 3, "h": d.h * (1.0 + 0.1 * i as f64), "text": if i % 2 == 0 { "Emma" } else { "" } }).to_string();
+                let set = json!({ "kind": kind, "tile": tile, "top": TOPS[i % TOPS.len()], "hang": HANGS[i % 2], "levels": 2 + i % 3, "notches": i % 6, "t": 3 + i % 3, "h": d.h * (1.0 + 0.1 * (i % 6) as f64), "text": if i % 2 == 0 { "Emma" } else { "" } }).to_string();
                 let (mode, tool) = if i % 2 == 0 { ("laser", None) } else { ("mill", Some(3.0)) };
                 let c = Ctx { tx: &tx, bed: [1600.0, 1200.0], mode, tool_d: tool };
                 let mut g = JewelStand::default();

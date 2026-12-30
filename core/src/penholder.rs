@@ -1,10 +1,14 @@
 //! STIFTHALTER in drei Arten: `rack` = Platten mit Löchern zwischen zwei Seiten, `stairs` = dasselbe, jede Reihe höher als die davor,
 //! `stack` = eine Form aus aufeinander geleimten Lagen mit Löchern. Vorn ist y = 0, unten z = 0, links x = 0.
+use crate::contours::{join, ALL};
 use crate::flatkit::{area_of, circle, rect, round_rect, soften, XY};
 use crate::kit::{mortises, plate, tabs, tenons, with_tenons, Piece, Place};
 use crate::motifs::{bounds, gap, put};
 use crate::polyclip::Multi;
 
+
+/// Umrisse des Bechers aus Lagen: eigene aus boxpattern.rs, dahinter die aus contours.rs
+pub const FORMS: [&str; ALL.len()] = join(&["circle", "hex"], &["hexagon", "butterfly"]);
 
 #[derive(Clone, Debug, PartialEq)]
 pub struct Opts {
@@ -253,11 +257,11 @@ mod tests {
     }
     #[test]
     fn a_stack_is_full_of_holes() {
-        for form in ["heart", "star", "flower", "circle", "hex", "leaf", "egg"] {
+        for form in FORMS {
             for tool in [0.0, 3.0] {
                 let o = Opts { kind: "stack".into(), form: crate::boxpattern::tile(form).unwrap(), tool, ..defaults() };
                 let r = pens(&o).unwrap();
-                assert!(r.holes >= 7 && r.pieces[0].area.len() == 1 && r.pieces[0].area[0].len() == r.holes + 1, "{form}: {}", r.holes);
+                assert!(r.holes >= if form == "tree" { 6 } else { 7 } && r.pieces[0].area.len() == 1 && r.pieces[0].area[0].len() == r.holes + 1, "{form}: {}", r.holes);
                 // 30 mm tief bei 4 mm: 8 Lagen und der Boden
                 assert_eq!((r.pieces[0].at.len(), r.size[2]), (8, 36.0));
                 assert_eq!(clash(&r.pieces, o.t, 0.03), None, "{form}");

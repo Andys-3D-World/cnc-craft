@@ -1,5 +1,6 @@
 //! TISCHKARTEN: `card` = Karte mit Namen, die in einem oder zwei Füßen steht (Schlitz auf Schlitz), auch als Tischnummer;
 //! `glass` = Anhänger für den Stiel eines Glases, mit Loch und Schlitz. Die Karte steht mit der Unterkante auf y = 0, Mitte x = 0.
+use crate::contours::{join, ALL};
 use crate::flatkit::{area_of, circle, cut, moved, rect, round_rect, slot, soften, span, thinnest, tidy, union, XY};
 use crate::letterstencil::hold;
 use crate::motifs::{bounds, gap, panel, put};
@@ -9,6 +10,9 @@ use std::f64::consts::PI;
 pub const SHAPES: [&str; 5] = ["plate", "ticket", "arch", "house", "cloud"];
 /// wo das Motiv sitzt
 pub const SPOTS: [&str; 3] = ["top", "left", "none"];
+
+/// Umrisse der Anhänger am Glas: eigene aus boxpattern.rs, dahinter die aus contours.rs
+pub const FORMS: [&str; ALL.len()] = join(&["circle", "hex"], &["hexagon", "fish"]);
 
 #[derive(Clone, Debug, PartialEq)]
 pub struct Opts {
@@ -232,7 +236,7 @@ mod tests {
     #[test]
     fn every_motif_holds_on_the_card() {
         let mut bad = vec![];
-        for theme in ["love", "clover", "winter", "christmas", "spring", "easter", "summer", "sea", "autumn", "halloween", "birthday", "night", "forest"] {
+        for theme in &crate::boxpattern::IDS[..crate::boxpattern::FIGURES] {
             for name in crate::boxpattern::theme(theme).unwrap().0 {
                 let motif = crate::boxpattern::tile(name).unwrap();
                 let b = bounds(&motif);
@@ -259,7 +263,7 @@ mod tests {
     }
     #[test]
     fn a_tag_goes_around_the_stem() {
-        for form in ["circle", "heart", "flower", "hex", "egg", "bell", "pumpkin", "clover"] {
+        for form in FORMS {
             for tool in [0.0, 2.0] {
                 let g = Glass { form: crate::boxpattern::tile(form).unwrap(), w: 60.0, stem: 8.0, web: 3.0, tool };
                 let (a, f) = glass(&g, 3.0).unwrap().unwrap_or_else(|| panic!("{form}"));

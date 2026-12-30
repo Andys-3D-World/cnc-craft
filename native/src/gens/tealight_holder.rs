@@ -10,11 +10,10 @@ use crate::flatkit::area_of;
 use crate::jsmath::to_fixed;
 use crate::lantern;
 use crate::motifs::{put, TOPS};
-use crate::tealight::{light, Light, Opts};
+use crate::tealight::{light, Light, Opts, FORMS};
 use eframe::egui;
 use serde_json::{json, Value};
 
-const FORMS: [&str; 11] = ["heart", "star", "tree", "flower", "circle", "hex", "moon", "leaf", "pumpkin", "egg", "bell"];
 
 const KINDS: [&str; 4] = ["stack", "row", "screen", "lantern"];
 

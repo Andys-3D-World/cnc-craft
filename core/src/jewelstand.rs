@@ -146,6 +146,8 @@ fn tree(o: &Opts) -> Result<Stand, String> {
         let part = both(a.clone(), [near[0] - 2.0 * round, near[1] - 2.0 * round, near[2] + 2.0 * round, near[3] + 2.0 * round])?;
         if let Some(q) = part.iter().max_by(|p, q| area(p).total_cmp(&area(q))).filter(|q| q.len() == 1) {
             a = union(a, &[both(area_of(soften(&q[0], 0.0, round)), near)?])?;
+            // wo das runde Stück aufhört, bleiben sonst Stufen von einem tausendstel Millimeter
+            a = a.into_iter().take(1).flat_map(|p| area_of(crate::polyoffset::simplify_polygon(&p[0][..p[0].len() - 1], 0.01))).collect();
         }
     }
     let a = cut(a, &[area_of(slot(-p, -5.0, p, mid + o.play / 2.0, tool, [false, false, true, true]))])?;

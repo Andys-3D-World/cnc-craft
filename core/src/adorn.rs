@@ -9,11 +9,13 @@ use std::f64::consts::PI;
 type XY = [f64; 2];
 
 /// Muster aus Linien (nur zum Gravieren). Kennungen werden gespeichert – nie umbenennen
-pub const LINES: [&str; 11] = ["stripes", "grid", "triangles", "waves", "zigzag", "herring", "bricks", "scales", "honey", "rays", "rings"];
+pub const LINES: [&str; 20] = [
+    "stripes", "grid", "triangles", "waves", "zigzag", "herring", "bricks", "scales", "honey", "rays", "rings", "weave", "cubes", "petals", "fans", "plusses", "confetti", "wood", "topo", "spiral",
+];
 /// Arten der Zierlinie
-pub const BORDERS: [&str; 5] = ["line", "double", "dash", "dots", "wave"];
-/// Löcher: oben Mitte, oben links und rechts, alle vier Ecken
-pub const HOLES: [&str; 3] = ["top", "two", "four"];
+pub const BORDERS: [&str; 12] = ["line", "double", "dash", "dots", "wave", "teeth", "scallop", "rope", "ticks", "chainheart", "chainstar", "chainleaf"];
+/// Löcher: oben Mitte, oben links und rechts, alle vier Ecken, links und rechts in der Mitte, oben und unten, unten Mitte
+pub const HOLES: [&str; 6] = ["top", "two", "four", "sides", "ends", "bottom"];
 
 /// Kanten in einem Raster: schnell fragen, ob ein Punkt innen liegt und ob eine Kante nah ist
 #[derive(Clone, Default)]
@@ -270,6 +272,126 @@ fn pattern(kind: &str, b: [f64; 4], p: f64, turn: f64) -> Vec<ScoreLine> {
                 }
             }
         }
+        "weave" => {
+            // Korbgeflecht: je drei Striche im Wechsel waagerecht und senkrecht
+            let w = 3.0 * p;
+            let m = (r / w).ceil() as i64;
+            for i in -m - 1..=m {
+                for j in -m - 1..=m {
+                    for k in 0..3 {
+                        let (a, b, c) = (i as f64 * w, j as f64 * w, (k as f64 + 0.5) * p);
+                        out.push(if (i + j).rem_euclid(2) == 0 { vec![[a + 0.2 * p, b + c], [a + w - 0.2 * p, b + c]] } else { vec![[a + c, b + 0.2 * p], [a + c, b + w - 0.2 * p]] });
+                    }
+                }
+            }
+        }
+        "cubes" => {
+            // Sechsecke mit drei Kanten in der Mitte sehen aus wie gestapelte Würfel
+            let w = 2.0 * p;
+            let s = w / 3f64.sqrt();
+            let (m, k) = ((r / w).ceil() as i64 + 1, (r / (1.5 * s)).ceil() as i64 + 1);
+            let v = |c: XY, a: f64| [c[0] + s * a.to_radians().cos(), c[1] + s * a.to_radians().sin()];
+            for j in -k..=k {
+                for i in -m..=m {
+                    let c = [(i as f64 + if j.rem_euclid(2) == 0 { 0.0 } else { 0.5 }) * w, j as f64 * 1.5 * s];
+                    out.extend([vec![v(c, -30.0), v(c, 30.0), v(c, 90.0), v(c, 150.0)], vec![v(c, 30.0), c, v(c, 150.0)], vec![c, v(c, 270.0)]]);
+                }
+            }
+        }
+        "petals" => {
+            // Kreise, die sich in ihren Mitten schneiden: Blüten aus sechs Blättern
+            let w = 2.0 * p;
+            let h = w * 3f64.sqrt() / 2.0;
+            let (m, k) = ((r / w).ceil() as i64 + 1, (r / h).ceil() as i64 + 1);
+            for j in -k..=k {
+                for i in -m..=m {
+                    let c = [(i as f64 + if j.rem_euclid(2) == 0 { 0.0 } else { 0.5 }) * w, j as f64 * h];
+                    out.push((0..=36).map(|q| q as f64 * PI / 18.0).map(|a| [c[0] + w * a.cos(), c[1] + w * a.sin()]).collect());
+                }
+            }
+        }
+        "fans" => {
+            // Fächer: drei Bögen ineinander, die Reihen davor verdecken den unteren Teil
+            let w = 1.5 * p;
+            let (m, k) = ((r / (2.0 * w)).ceil() as i64 + 1, (2.0 * r / w).ceil() as i64 + 2);
+            let front = |q: XY| [[w, -w / 2.0], [-w, -w / 2.0], [0.0, -w]].iter().any(|c| len(q, *c) < w - 1e-6);
+            // bei jedem Fächer gleich: die sichtbaren Stücke einmal
+            let mut seen: Vec<Vec<XY>> = vec![];
+            for f in [1.0, 0.7, 0.4] {
+                let mut cur = vec![];
+                for q in (0..=48).map(|i| PI * i as f64 / 48.0).map(|a| [f * w * a.cos(), f * w * a.sin()]) {
+                    if !front(q) {
+                        cur.push(q);
+                    } else if !cur.is_empty() {
+                        seen.push(std::mem::take(&mut cur));
+                    }
+                }
+                seen.push(cur);
+            }
+            for j in -k..=k {
+                for i in -m..=m {
+                    let c = [(2 * i + j.rem_euclid(2)) as f64 * w, j as f64 * w / 2.0];
+                    out.extend(seen.iter().filter(|s| s.len() > 1).map(|s| s.iter().map(|q| [q[0] + c[0], q[1] + c[1]]).collect()));
+                }
+            }
+        }
+        "plusses" | "confetti" => {
+            let w = if kind == "plusses" { 1.7 * p } else { 1.25 * p };
+            let h = w * 3f64.sqrt() / 2.0;
+            let (m, k) = ((r / w).ceil() as i64 + 1, (r / h).ceil() as i64 + 1);
+            for j in -k..=k {
+                for i in -m..=m {
+                    let c = [(i as f64 + if j.rem_euclid(2) == 0 { 0.0 } else { 0.5 }) * w, j as f64 * h];
+                    let bar = |c: XY, a: f64, l: f64| vec![[c[0] - l * a.cos(), c[1] - l * a.sin()], [c[0] + l * a.cos(), c[1] + l * a.sin()]];
+                    if kind == "plusses" {
+                        out.extend([bar(c, 0.0, 0.42 * p), bar(c, PI / 2.0, 0.42 * p)]);
+                    } else {
+                        // Zufall, der bei gleichem Platz immer gleich ausfällt
+                        let x = (i.wrapping_mul(7919) ^ j.wrapping_mul(104729)).wrapping_mul(2654435761).rem_euclid(1 << 32) as f64 / (1u64 << 32) as f64;
+                        let y = (x * 97.0).fract();
+                        out.push(bar([c[0] + 0.25 * p * (x - 0.5), c[1] + 0.25 * p * (y - 0.5)], x * PI, (0.28 + 0.14 * y) * p));
+                    }
+                }
+            }
+        }
+        "wood" => {
+            // Maserung: die Linien weichen den Ästen aus, jeder Ast ist ein kleiner Ring
+            let (gx, gy) = (13.0 * p, 7.0 * p);
+            let (m, k) = ((r / gx).ceil() as i64 + 1, (r / gy).ceil() as i64 + 1);
+            let knots: Vec<XY> = (-k..=k).flat_map(|j| (-m..=m).map(move |i| [(i as f64 + 0.37 * j.rem_euclid(3) as f64) * gx + 3.0 * p, ((j as f64 * gy / p).round() + 0.5) * p])).collect();
+            for i in -n - 1..=n + 1 {
+                let y = i as f64 * p;
+                let line = |x: f64| y + knots.iter().filter(|q| (q[0] - x).abs() < 9.0 * p && (q[1] - y).abs() < 12.0 * p).map(|q| {
+                    let d = y - q[1];
+                    d.signum() * 1.15 * p * (-((x - q[0]) / (2.4 * p)).powi(2)).exp() * (-d.abs() / (2.6 * p)).exp()
+                }).sum::<f64>() + 0.2 * p * (x / (6.0 * p) + 0.2 * i as f64).sin();
+                let c = (2.0 * r / (0.4 * p)).ceil() as i64;
+                out.push((0..=c).map(|q| -r + q as f64 * 0.4 * p).map(|x| [x, line(x)]).collect());
+            }
+            for q in &knots {
+                out.push((0..=32).map(|a| a as f64 * PI / 16.0).map(|a| [q[0] + 1.3 * p * a.cos(), q[1] + 0.55 * p * a.sin()]).collect());
+            }
+        }
+        "topo" => {
+            // Höhenlinien: Ringe, die langsam ihre Form ändern
+            for k in 1..=2 * n {
+                let z = k as f64;
+                let c = crate::flatkit::steps(z * p).max(48);
+                out.push((0..=c).map(|i| (i % c) as f64 * 2.0 * PI / c as f64).map(|a| {
+                    let q = z * p * (1.0 + 0.16 * (2.0 * a + 0.05 * z).sin() + 0.1 * (3.0 * a - 0.04 * z).sin() + 0.05 * (5.0 * a + 0.03 * z).sin());
+                    [q * a.cos(), q * a.sin()]
+                }).collect());
+            }
+        }
+        "spiral" => {
+            let (mut a, mut l) = (0.0f64, vec![]);
+            while a * p / (2.0 * PI) < r {
+                let q = a * p / (2.0 * PI);
+                l.push([q * a.cos(), q * a.sin()]);
+                a += 2.0 * PI / crate::flatkit::steps(q).max(24) as f64;
+            }
+            out.push(l);
+        }
         "rings" => {
             return (1..=n)
                 .map(|k| ScoreLine { pts: crate::flatkit::circle(c, k as f64 * p), closed: true })
@@ -285,7 +407,9 @@ pub fn lines(g: &Guard, kind: &str, p: f64, turn: f64, rim: f64, web: f64) -> Ve
     if !(p >= 0.5 && g.b[2] > g.b[0]) {
         return vec![];
     }
-    pattern(kind, g.b, p, turn).iter().flat_map(|l| g.clip(l, rim, web, (0.15 * p).max(0.6))).collect()
+    // bei kurzen Strichen bliebe am Rand sonst nur ein Punkt stehen
+    let min = if ["weave", "plusses", "confetti"].contains(&kind) { 0.4 } else { 0.15 };
+    pattern(kind, g.b, p, turn).iter().flat_map(|l| g.clip(l, rim, web, (min * p).max(0.6))).collect()
 }
 
 fn len(a: XY, b: XY) -> f64 {
@@ -423,23 +547,64 @@ pub fn border(g: &Guard, outer: &[Vec<XY>], style: &str, gap: f64) -> (Vec<Score
                     }
                 }
             }
-            "wave" => {
+            "ticks" => {
+                let (pts, all) = walk(&r, 0.25);
+                let n = (all / gap.clamp(2.0, 6.0)).round().max(8.0);
+                let mut next = 0.0;
+                for (i, (q, s, _)) in pts.iter().enumerate() {
+                    if s / all * n >= next && next < n {
+                        next += 1.0;
+                        let (a, b) = (pts[(i + pts.len() - 1) % pts.len()].0, pts[(i + 1) % pts.len()].0);
+                        let l = len(a, b).max(1e-9);
+                        let h = (0.3 * gap).min(2.0);
+                        let d = [-(b[1] - a[1]) / l * h, (b[0] - a[0]) / l * h];
+                        put(vec![[q[0] - d[0], q[1] - d[1]], [q[0] + d[0], q[1] + d[1]]], false, h);
+                    }
+                }
+            }
+            "chainheart" | "chainstar" | "chainleaf" => {
+                let d = (0.64 * gap).clamp(1.6, 9.0);
+                let Some(tile) = crate::boxpattern::tile(&style[5..]) else { continue };
+                let (pts, all) = walk(&r, 0.25);
+                let n = (all / (1.7 * d)).round().max(4.0);
+                let mut next = 0.0;
+                for (i, (q, s, _)) in pts.iter().enumerate() {
+                    if s / all * n >= next && next < n {
+                        next += 1.0;
+                        // Herzen und Sterne stehen aufrecht, Blätter folgen dem Rand
+                        let (a, b) = (pts[(i + pts.len() - 1) % pts.len()].0, pts[(i + 1) % pts.len()].0);
+                        let turn = if style == "chainleaf" { (b[1] - a[1]).atan2(b[0] - a[0]) - PI / 2.0 } else { 0.0 };
+                        if g.free(*q, d / 2.0 + rim * 0.5, d / 2.0 + web) {
+                            dots.push(crate::motifs::put(&tile, *q, d, turn));
+                        }
+                    }
+                }
+            }
+            "wave" | "teeth" | "scallop" | "rope" => {
                 let (pts, all) = walk(&r, 0.5);
-                let n = (all / (4.0 * gap.clamp(2.0, 6.0))).round().max(4.0);
+                let n = (all / (if style == "rope" { 3.0 } else { 4.0 } * gap.clamp(2.0, 6.0))).round().max(4.0);
                 let a = (gap * 0.35).min(2.0);
                 let corners: Vec<f64> = pts.iter().filter(|p| p.2).map(|p| p.1).collect();
                 let k = pts.len();
-                let w = (0..k)
+                let up = |u: f64| match style {
+                    "teeth" => 4.0 * (u.fract() - 0.5).abs() - 1.0,
+                    "scallop" => 2.0 * (PI * u).sin().abs() - 1.0,
+                    _ => (u * 2.0 * PI).sin(),
+                };
+                let make = |side: f64| (0..k)
                     .map(|i| {
                         let ((p, _, _), (q, s, _), (e, _, _)) = (pts[(i + k - 1) % k], pts[i], pts[(i + 1) % k]);
                         // an einer Ecke wird die Welle flach, sonst springt sie dort
                         let calm = corners.iter().map(|c| (c - s).abs().min(all - (c - s).abs())).fold(f64::MAX, f64::min).min(4.0) / 4.0;
                         let (d, l) = ([e[0] - p[0], e[1] - p[1]], len(p, e).max(1e-9));
-                        let h = a * calm * (s / all * n * 2.0 * PI).sin();
+                        let h = side * a * calm * up(s / all * n);
                         [q[0] - d[1] / l * h, q[1] + d[0] / l * h]
                     })
                     .collect::<Vec<_>>();
-                put(crate::polyoffset::simplify_polygon(&w, 0.02), true, 3.0);
+                // Kordel: zwei Wellen gegeneinander
+                for side in if style == "rope" { &[1.0, -1.0][..] } else { &[1.0] } {
+                    put(crate::polyoffset::simplify_polygon(&make(*side), 0.02), true, 3.0);
+                }
             }
             _ => put(r, true, 3.0),
         }
@@ -458,11 +623,14 @@ pub fn holes(g: &Guard, which: &str, d: f64, dist: f64) -> Vec<XY> {
         "top" => &[(0.0, 1.0)],
         "two" => &[(-1.0, 1.0), (1.0, 1.0)],
         "four" => &[(-1.0, 1.0), (1.0, 1.0), (1.0, -1.0), (-1.0, -1.0)],
+        "sides" => &[(-1.0, 0.0), (1.0, 0.0)],
+        "ends" => &[(0.0, 1.0), (0.0, -1.0)],
+        "bottom" => &[(0.0, -1.0)],
         _ => &[],
     };
     let mut out: Vec<XY> = vec![];
     for (x, y) in from {
-        let a = [if *x == 0.0 { mid[0] } else { mid[0] + x * ((b[2] - b[0]) / 2.0 - dist) }, mid[1] + y * ((b[3] - b[1]) / 2.0 - dist)];
+        let a = [mid[0] + x * ((b[2] - b[0]) / 2.0 - dist), mid[1] + y * ((b[3] - b[1]) / 2.0 - dist)];
         let way = len(a, mid);
         let n = (way / 0.5).ceil().max(1.0) as usize;
         let spot = (0..=n).map(|k| k as f64 / n as f64).map(|t| [a[0] + (mid[0] - a[0]) * t, a[1] + (mid[1] - a[1]) * t]).find(|q| g.free(*q, dist, d / 2.0 + 2.0));
@@ -591,8 +759,8 @@ mod tests {
         let (m, g) = plate();
         for style in BORDERS {
             let (l, dots) = border(&g, &[m[0][0].clone()], style, 5.0);
-            assert_eq!(dots.is_empty(), style != "dots", "{style}");
-            assert_eq!(l.is_empty(), style == "dots", "{style}");
+            let filled = style == "dots" || style.starts_with("chain");
+            assert_eq!((dots.is_empty(), l.is_empty()), (!filled, filled), "{style}");
             let far = if style == "double" { 7.0 } else { 5.0 };
             for q in l.iter().flat_map(|l| &l.pts).chain(dots.iter().flatten()) {
                 let rim = q[0].min(120.0 - q[0]).min(q[1]).min(80.0 - q[1]);
@@ -604,7 +772,9 @@ mod tests {
                 "line" => 330.0..362.0,
                 "double" => 640.0..710.0,
                 "dash" => 190.0..250.0,
-                "dots" => 0.0..0.1,
+                "dots" | "chainheart" | "chainstar" | "chainleaf" => 0.0..0.1,
+                "rope" => 680.0..800.0,
+                "ticks" => 180.0..230.0,
                 _ => 330.0..420.0,
             };
             assert!(want.contains(&long), "{style}: {long}");
@@ -619,6 +789,9 @@ mod tests {
         let g = Guard::new(&m, &[], &[]);
         assert_eq!(holes(&g, "four", 5.0, 8.0), vec![[8.0, 72.0], [112.0, 72.0], [112.0, 8.0], [8.0, 8.0]]);
         assert_eq!(holes(&g, "top", 5.0, 8.0), vec![[60.0, 72.0]]);
+        assert_eq!(holes(&g, "sides", 5.0, 8.0), vec![[8.0, 40.0], [112.0, 40.0]]);
+        assert_eq!(holes(&g, "ends", 5.0, 8.0), vec![[60.0, 72.0], [60.0, 8.0]]);
+        assert_eq!(holes(&g, "bottom", 5.0, 8.0), vec![[60.0, 8.0]]);
         let r = area_of(circle([0.0, 0.0], 50.0));
         let g = Guard::new(&r, &[], &[]);
         for q in holes(&g, "four", 5.0, 8.0) {

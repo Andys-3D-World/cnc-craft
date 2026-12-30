@@ -1,5 +1,6 @@
 //! TABLETT UND SCHALE: aus einem Stück mit gefrästen Mulden oder aus Schichten geleimt (Boden und Rahmen). Rechteckig, oval oder
 //! rund, mit Fächern und Griffen.
+use crate::contours::{all_but, ALL};
 use crate::flatkit::{area_of, circle, cut, rect, round_rect, soften, union, XY};
 use crate::kit::{Piece, Place};
 use crate::polyclip::{run, Multi, Op};
@@ -7,7 +8,7 @@ use crate::polyoffset::{offset_polygon, polygon_area};
 
 pub const SHAPES: [&str; 3] = ["rect", "oval", "round"];
 /// weitere Umrisse aus contours.rs
-pub const MORE: [&str; 12] = ["hexagon", "octagon", "heart", "flower", "clover", "cloud", "egg", "apple", "shield", "house", "cat", "bear"];
+pub const MORE: [&str; ALL.len() - 6] = all_but(&["tree", "crown", "mushroom", "butterfly", "owl", "shell"]);
 pub const GRIPS: [&str; 3] = ["none", "holes", "ears"];
 
 #[derive(Clone, Debug, PartialEq)]
@@ -71,16 +72,20 @@ fn tidy(mut p: Vec<XY>) -> Vec<XY> {
 
 /// Platz für den Namen unten in einem gebogenen Rahmen: gerade Zeile, die ringsum im Holz bleibt. Etwa fünfmal so lang wie hoch
 fn band(outer: &[XY], inner: &[XY], cx: f64, rim: f64) -> Option<[f64; 4]> {
-    use crate::motifs::gap;
+    use crate::motifs::side;
     let low = (0..outer.len()).map(|i| (outer[i], outer[(i + 1) % outer.len()])).filter(|(a, b)| (a[0] > cx) != (b[0] > cx)).map(|(a, b)| a[1] + (b[1] - a[1]) * (cx - a[0]) / (b[0] - a[0])).fold(f64::MAX, f64::min);
     let edge = 0.12 * rim;
     let fits = |y: f64, h: f64, w: f64| {
-        (-8..=8).map(|i| i as f64 / 8.0).all(|t| [[cx + w * t, y - h], [cx + w * t, y + h]].iter().all(|q| gap(outer, *q) >= edge && (inner.is_empty() || gap(inner, *q) <= -edge)))
+        (-8..=8).map(|i| i as f64 / 8.0).all(|t| [[cx + w * t, y - h], [cx + w * t, y + h]].iter().all(|q| side(outer, *q, edge) == Some(true) && (inner.is_empty() || side(inner, *q, edge) == Some(false))))
     };
     let mut best: Option<(f64, [f64; 4])> = None;
     for k in 1..=16 {
         let h = 0.36 * rim * k as f64 / 16.0;
         for j in 0..=12 {
+            // höher als `h` kann die Schrift nicht werden: war das schon möglich, ist nichts mehr zu gewinnen
+            if best.as_ref().is_some_and(|b| h <= b.0 + 1e-6) {
+                break;
+            }
             let y = low + edge + h + (rim - 2.0 * edge - 2.0 * h).max(0.0) * j as f64 / 12.0;
             let (mut lo, mut hi) = (0.0, cx);
             for _ in 0..20 {

@@ -6,7 +6,7 @@
 use super::boxkit::{area_lines, hint};
 use super::orn::{engrave_lines, multi, score_lines, trace};
 use super::{check, Ctx, Generator, Layout, Out, Part, XY};
-use crate::familydeco::{family_deco, FamilyOptions};
+use crate::familydeco::{family_deco, FamilyOptions, FIRST, MOTIFS};
 use crate::jsmath::to_fixed;
 use crate::nameconnect::{bounds, union};
 use crate::ornament::OrnamentText;
@@ -20,7 +20,6 @@ const LAYOUTS: [&str; 5] = ["branch", "joined", "tree", "house", "heart"];
 const WHOLE: [&str; 3] = ["tree", "house", "heart"];
 const BARS: [&str; 2] = ["plain", "branch"];
 const INNERS: [&str; 2] = ["engrave", "score"];
-const MOTIFS: [&str; 12] = ["ball", "star", "heart", "bell", "tree", "arch", "egg", "flower", "mitten", "stocking", "hat", "snowman"];
 const MAX_NAMES: usize = 12;
 /// Vorgabe-Namen der App (fam_load)
 const DEFAULT_NAMES: &str = "Anna\nBen\nClara\nDavid";
@@ -30,7 +29,8 @@ fn motif_key(m: &str) -> String {
     match m {
         "hat" => "fam.motif.hat".into(),
         "mitten" | "stocking" | "snowman" => format!("fbx.shape.{m}"),
-        _ => format!("orn.shape.{m}"),
+        _ if FIRST.contains(&m) => format!("orn.shape.{m}"),
+        _ => format!("form.{m}"),
     }
 }
 
@@ -308,6 +308,20 @@ mod tests {
         }
         assert!(out.parts.iter().any(|p| p.lines.iter().any(|l| l.mode == "engraveArea")));
         assert_eq!(out.done, tx.tv("fam.done", &[("n", "5".into())]));
+    }
+
+    /// every motif is kept when saved and gives the right number of pieces
+    #[test]
+    fn every_motif_can_be_chosen() {
+        let tx = Texts::new("de");
+        for (i, motif) in MOTIFS.into_iter().enumerate() {
+            let (layout, parts) = [("branch", 3), ("joined", 1)][i % 2];
+            let mut g = Family::default();
+            g.load(&json!({ "layout": layout, "motif": motif, "size": 60, "names": "Anna\nBen", "bar": "plain" }).to_string());
+            assert_eq!(g.o.motif, motif);
+            let o = g.build(&ctx(&tx));
+            assert!(o.ok() && o.warn.is_empty() && o.parts.len() == parts, "{motif} {layout}: {} {:?}", o.parts.len(), o.warn);
+        }
     }
 
     /// Haus und Herz: ein Teil, mit den vier Vorgabe-Namen und mit zwölf

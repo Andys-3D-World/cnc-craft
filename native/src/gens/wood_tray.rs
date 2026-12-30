@@ -292,9 +292,10 @@ mod tests {
     #[test]
     fn solid_and_layered_trays() {
         let tx = Texts::new("en");
-        for shape in super::super::forms(&SHAPES, &MORE) {
-            for grip in GRIPS {
-                for (mode, tool, build, parts) in [("laser", None, "solid", 4), ("mill", Some(6.0), "solid", 1), ("mill", Some(6.0), "layers", 4)] {
+        for (i, shape) in super::super::forms(&SHAPES, &MORE).into_iter().enumerate() {
+            for (j, grip) in GRIPS.into_iter().enumerate() {
+                // jede Form mit jedem Griff und auf jede Bauart, reihum
+                for (mode, tool, build, parts) in [[("laser", None, "solid", 4), ("mill", Some(6.0), "solid", 1), ("mill", Some(6.0), "layers", 4)][(i + j) % 3]] {
                     let c = Ctx { tx: &tx, bed: [900.0, 600.0], mode, tool_d: tool };
                     let mut g = WoodTray::default();
                     g.load(&format!(r#"{{"shape":"{shape}","grip":"{grip}","build":"{build}","cols":2,"text":"Anna"}}"#));

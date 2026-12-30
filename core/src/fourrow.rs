@@ -2,11 +2,12 @@
 //! Fenstern, dazwischen schmale Trennleisten. Unten liegt ein Riegel hochkant zwischen den Platten auf kurzen Klötzen: Zieht man ihn
 //! zur Seite heraus, fallen alle Steine zwischen den Beinen auf den Tisch. Zwei Füße stecken von unten in den Beinen.
 //! Welt: x nach rechts, y nach hinten, z nach oben; die Vorderseite ist y = 0, der Tisch z = 0.
+use crate::contours::{join, ALL};
 use crate::flatkit::{area_of, circle, cut, filleted, rect, slot, soften, tidy, XY};
 use crate::kit::{mortises, plate, tenons, with_tenons, Piece, Place, V3};
 use crate::polyclip::Multi;
 
-pub const SIGNS: [&str; 8] = ["star", "heart", "flower", "leaf", "moon", "fish", "ring", "none"];
+pub const SIGNS: [&str; ALL.len() + 3] = join(&["moon", "ring", "none"], &[]);
 /// so viel Luft hat ein Stein links und rechts zusammen und in der Dicke
 const AIR: f64 = 1.0;
 

@@ -1,12 +1,13 @@
 //! LED-SCHILD: Scheibe aus Acryl mit Gravur, die von einem LED-Streifen im Sockel beleuchtet wird. Der Sockel besteht aus
 //! Schichten: Boden, Rinne für den Streifen mit Auslass für das Kabel, darüber der Schlitz, in dem die Scheibe steht.
 //! Die Unterkante des Fußes liegt genau über der Rinne, das Licht geht von unten in die Kante.
+use crate::contours::{all_but, ALL};
 use crate::flatkit::{area_of, circle, cut, rect, round_rect, slot, union, XY};
 use crate::polyclip::Multi;
 
 pub const SHAPES: [&str; 4] = ["rect", "arch", "round", "hexagon"];
 /// weitere Umrisse aus contours.rs
-pub const MORE: [&str; 13] = ["octagon", "heart", "flower", "sun", "drop", "cloud", "egg", "apple", "shield", "house", "tree", "cat", "bear"];
+pub const MORE: [&str; ALL.len() - 3] = all_but(&["arch", "hexagon", "mushroom"]);
 /// Holz rund um Schlitz und Rinne
 pub const MIN_WALL: f64 = 5.0;
 

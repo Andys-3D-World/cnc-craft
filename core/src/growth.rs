@@ -7,7 +7,7 @@ use crate::nameconnect::ScoreLine;
 use std::f64::consts::PI;
 
 /// die ersten drei gerade hier, die anderen aus growthtop.rs
-pub const TOPS: [&str; 7] = ["round", "house", "straight", "pencil", "rocket", "castle", "cat"];
+pub const TOPS: [&str; 11] = ["round", "house", "straight", "pencil", "rocket", "castle", "cat", "gothic", "wave", "steps", "bear"];
 
 #[derive(Clone, Debug, PartialEq)]
 pub struct Opts {

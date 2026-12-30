@@ -211,7 +211,7 @@ pub struct Job {
 }
 
 /// weitere Umrisse aus contours.rs, unten breit genug für die Schrift
-pub const MORE: [&str; 6] = ["house", "hexagon", "octagon", "egg", "bear", "cat"];
+pub const MORE: [&str; 14] = ["house", "hexagon", "octagon", "egg", "bear", "cat", "arch", "mushroom", "butterfly", "pig", "frog", "owl", "penguin", "shell"];
 /// Umriss, dessen größeres Maß `d` ist, und sein Rand innen; die Mitte des Rechtecks darum ist (0, 0)
 fn own_frame(o: &WordTileOptions, d: f64, fw: f64) -> Option<[Vec<XY>; 2]> {
     if !MORE.contains(&o.shape.as_str()) {

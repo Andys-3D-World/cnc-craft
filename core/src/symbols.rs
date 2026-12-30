@@ -4,18 +4,19 @@
 //! und laufen nie ringsum (sonst fiele der Kern heraus).
 //!
 //! Kennungen werden in Projekten gespeichert (Namen-Generator, Symbole auf dem Teil): nie umbenennen.
-use super::XY;
 use crate::polyclip::{self, Multi, Op};
 use crate::seasonshapes as ss;
 
-/// Gruppen in der Reihenfolge der Reiter; Texte `sym.cat.*`
-pub const CATS: [&str; 6] = ["animals", "nature", "party", "hobby", "home", "signs"];
+type XY = [f64; 2];
 
-type C = (f64, f64, bool);
-const fn c(x: f64, y: f64) -> C {
+/// Gruppen in der Reihenfolge der Reiter; Texte `sym.cat.*`
+pub const CATS: [&str; 8] = ["animals", "nature", "food", "party", "hobby", "home", "tools", "signs"];
+
+pub type C = (f64, f64, bool);
+pub const fn c(x: f64, y: f64) -> C {
     (x, y, false)
 }
-const fn k(x: f64, y: f64) -> C {
+pub const fn k(x: f64, y: f64) -> C {
     (x, y, true)
 }
 
@@ -26,30 +27,30 @@ fn run(op: Op, l: &[Multi]) -> Multi {
     assert!(r.is_ok(), "{r:?}");
     r.unwrap_or_default()
 }
-fn un(l: Vec<Multi>) -> Multi {
+pub fn un(l: Vec<Multi>) -> Multi {
     run(Op::Union, &l)
 }
-fn cu(a: Multi, l: Vec<Multi>) -> Multi {
+pub fn cu(a: Multi, l: Vec<Multi>) -> Multi {
     let mut v = vec![a];
     v.extend(l);
     run(Op::Difference, &v)
 }
-fn cap(a: Multi, b: Multi) -> Multi {
+pub fn cap(a: Multi, b: Multi) -> Multi {
     run(Op::Intersection, &[a, b])
 }
-fn po(p: &[XY]) -> Multi {
+pub fn po(p: &[XY]) -> Multi {
     vec![vec![p.to_vec()]]
 }
 /// Ellipse, um `rot` Grad gedreht
-fn el(x: f64, y: f64, rx: f64, ry: f64, rot: f64) -> Multi {
+pub fn el(x: f64, y: f64, rx: f64, ry: f64, rot: f64) -> Multi {
     let n = ((rx.max(ry) * 4.0) as usize).clamp(24, 160);
     po(&ss::ellipse(x, y, rx, ry, rot.to_radians(), n))
 }
-fn ci(x: f64, y: f64, r: f64) -> Multi {
+pub fn ci(x: f64, y: f64, r: f64) -> Multi {
     el(x, y, r, r, 0.0)
 }
 /// Rechteck mit runden Ecken
-fn rr(x0: f64, y0: f64, x1: f64, y1: f64, r: f64) -> Multi {
+pub fn rr(x0: f64, y0: f64, x1: f64, y1: f64, r: f64) -> Multi {
     if r <= 0.0 {
         return po(&[[x0, y0], [x1, y0], [x1, y1], [x0, y1]]);
     }
@@ -63,7 +64,7 @@ fn rr(x0: f64, y0: f64, x1: f64, y1: f64, r: f64) -> Multi {
     po(&v)
 }
 /// Strich mit runden Enden durch alle Punkte
-fn st(p: &[XY], w: f64) -> Multi {
+pub fn st(p: &[XY], w: f64) -> Multi {
     let mut l: Vec<Multi> = p.iter().map(|q| ci(q[0], q[1], w / 2.0)).collect();
     for s in p.windows(2) {
         let (a, b) = (s[0], s[1]);
@@ -76,7 +77,7 @@ fn st(p: &[XY], w: f64) -> Multi {
     un(l)
 }
 /// Bogen-Strich von `a` bis `b` Grad
-fn ar(x: f64, y: f64, r: f64, a: f64, b: f64, w: f64) -> Multi {
+pub fn ar(x: f64, y: f64, r: f64, a: f64, b: f64, w: f64) -> Multi {
     let n = (((b - a).abs() * r / 120.0) as usize).clamp(10, 90);
     let on = |q: f64, i: usize| {
         let t = (a + (b - a) * i as f64 / n as f64).to_radians();
@@ -88,34 +89,34 @@ fn ar(x: f64, y: f64, r: f64, a: f64, b: f64, w: f64) -> Multi {
     un(vec![po(&v), end(0), end(n)])
 }
 /// runder Umriss durch Punkte (`k` = Ecke)
-fn lo(p: &[C]) -> Multi {
+pub fn lo(p: &[C]) -> Multi {
     po(&ss::smooth_loop(p, 14))
 }
 /// symmetrisch zur Mitte (x ab 50 gerechnet): rechte Hälfte von unten nach oben, erster und letzter Punkt auf der Mitte
-fn ha(p: &[C]) -> Multi {
+pub fn ha(p: &[C]) -> Multi {
     po(&ss::smooth_half(p, 14).into_iter().map(|[x, y]| [x + 50.0, y]).collect::<Vec<_>>())
 }
 fn each(m: &Multi, f: impl Fn(XY) -> XY) -> Multi {
     m.iter().map(|p| p.iter().map(|r| r.iter().map(|q| f(*q)).collect()).collect()).collect()
 }
 /// dazu dasselbe an der Mitte gespiegelt
-fn mi(m: Multi) -> Multi {
+pub fn mi(m: Multi) -> Multi {
     let o = each(&m, |[x, y]| [100.0 - x, y]);
     un(vec![m, o])
 }
-fn turn(m: &Multi, deg: f64) -> Multi {
+pub fn turn(m: &Multi, deg: f64) -> Multi {
     let (s, co) = deg.to_radians().sin_cos();
     each(m, |[x, y]| [50.0 + (x - 50.0) * co - (y - 50.0) * s, 50.0 + (x - 50.0) * s + (y - 50.0) * co])
 }
 /// `n`-mal um die Mitte
-fn around(m: Multi, n: usize) -> Multi {
+pub fn around(m: Multi, n: usize) -> Multi {
     un((0..n).map(|i| turn(&m, i as f64 * 360.0 / n as f64)).collect())
 }
 /// Umriss aus den Jahreszeiten-Formen
 fn season(s: &str) -> Multi {
     ss::season_outline(s).unwrap_or_default()
 }
-fn poly_n(x: f64, y: f64, r: f64, n: usize, rot: f64) -> Multi {
+pub fn poly_n(x: f64, y: f64, r: f64, n: usize, rot: f64) -> Multi {
     po(&(0..n)
         .map(|i| {
             let a = (rot + i as f64 * 360.0 / n as f64).to_radians();
@@ -124,7 +125,7 @@ fn poly_n(x: f64, y: f64, r: f64, n: usize, rot: f64) -> Multi {
         .collect::<Vec<_>>())
 }
 
-type Draw = fn() -> Multi;
+pub type Draw = fn() -> Multi;
 
 /// Kennung, Gruppe, Zeichnung
 const ALL: &[(&str, &str, Draw)] = &[
@@ -188,14 +189,14 @@ const ALL: &[(&str, &str, Draw)] = &[
         cu(un(vec![ci(50.0, 72.0, 24.0), st(&[[50.0, 52.0], [50.0, 4.0]], 5.0), lo(&[k(50.0, 20.0), c(64.0, 22.0), k(78.0, 42.0), c(60.0, 40.0)]), lo(&[k(50.0, 12.0), c(36.0, 14.0), k(22.0, 34.0), c(40.0, 32.0)])]), vec![st(&spiral, 3.2)])
     }),
     ("tulip", "nature", || un(vec![ha(&[c(0.0, 46.0), c(18.0, 52.0), c(24.0, 70.0), k(25.0, 96.0), c(17.0, 86.0), k(12.0, 80.0), c(6.0, 90.0), k(0.0, 97.0)]), st(&[[50.0, 50.0], [50.0, 4.0]], 5.0), mi(lo(&[k(50.0, 6.0), c(34.0, 14.0), k(20.0, 48.0), c(38.0, 36.0), k(50.0, 18.0)]))])),
-    ("apple", "nature", || cu(un(vec![ha(&[c(0.0, 8.0), c(14.0, 4.0), c(32.0, 20.0), c(39.0, 48.0), c(28.0, 70.0), c(12.0, 71.0), c(0.0, 66.0)]), st(&[[50.0, 64.0], [52.0, 78.0], [57.0, 88.0]], 5.0), lo(&[k(56.0, 80.0), c(64.0, 94.0), k(82.0, 94.0), c(74.0, 80.0)])]), vec![ar(50.0, 42.0, 27.0, 135.0, 195.0, 3.6)])),
-    ("cherry", "nature", || cu(un(vec![ci(28.0, 24.0, 19.0), ci(72.0, 20.0, 18.0), ar(98.0, 30.0, 70.0, 113.0, 176.0, 4.6), ar(10.0, 42.0, 66.0, -8.0, 46.0, 4.6), lo(&[k(66.0, 88.0), c(44.0, 98.0), k(18.0, 88.0), c(38.0, 74.0)])]), vec![ar(28.0, 24.0, 12.0, 110.0, 175.0, 3.2), ar(72.0, 20.0, 11.0, 110.0, 175.0, 3.2)])),
-    ("strawberry", "nature", || cu(un(vec![ha(&[c(0.0, 4.0), c(18.0, 18.0), c(36.0, 46.0), c(30.0, 70.0), c(0.0, 72.0)]), ha(&[k(0.0, 62.0), k(10.0, 70.0), k(22.0, 62.0), k(20.0, 72.0), k(34.0, 76.0), k(18.0, 80.0), k(16.0, 90.0), k(0.0, 82.0)]), st(&[[50.0, 80.0], [53.0, 95.0]], 4.6)]), vec![mi(el(34.0, 50.0, 2.4, 3.8, 0.0)), el(50.0, 48.0, 2.4, 3.8, 0.0), mi(el(41.0, 34.0, 2.4, 3.8, 0.0)), el(50.0, 20.0, 2.4, 3.8, 0.0)])),
-    ("pineapple", "nature", || {
+    ("apple", "food", || cu(un(vec![ha(&[c(0.0, 8.0), c(14.0, 4.0), c(32.0, 20.0), c(39.0, 48.0), c(28.0, 70.0), c(12.0, 71.0), c(0.0, 66.0)]), st(&[[50.0, 64.0], [52.0, 78.0], [57.0, 88.0]], 5.0), lo(&[k(56.0, 80.0), c(64.0, 94.0), k(82.0, 94.0), c(74.0, 80.0)])]), vec![ar(50.0, 42.0, 27.0, 135.0, 195.0, 3.6)])),
+    ("cherry", "food", || cu(un(vec![ci(28.0, 24.0, 19.0), ci(72.0, 20.0, 18.0), ar(98.0, 30.0, 70.0, 113.0, 176.0, 4.6), ar(10.0, 42.0, 66.0, -8.0, 46.0, 4.6), lo(&[k(66.0, 88.0), c(44.0, 98.0), k(18.0, 88.0), c(38.0, 74.0)])]), vec![ar(28.0, 24.0, 12.0, 110.0, 175.0, 3.2), ar(72.0, 20.0, 11.0, 110.0, 175.0, 3.2)])),
+    ("strawberry", "food", || cu(un(vec![ha(&[c(0.0, 4.0), c(18.0, 18.0), c(36.0, 46.0), c(30.0, 70.0), c(0.0, 72.0)]), ha(&[k(0.0, 62.0), k(10.0, 70.0), k(22.0, 62.0), k(20.0, 72.0), k(34.0, 76.0), k(18.0, 80.0), k(16.0, 90.0), k(0.0, 82.0)]), st(&[[50.0, 80.0], [53.0, 95.0]], 4.6)]), vec![mi(el(34.0, 50.0, 2.4, 3.8, 0.0)), el(50.0, 48.0, 2.4, 3.8, 0.0), mi(el(41.0, 34.0, 2.4, 3.8, 0.0)), el(50.0, 20.0, 2.4, 3.8, 0.0)])),
+    ("pineapple", "food", || {
         let cut = |a: XY, b: XY| st(&[a, b], 2.8);
         cu(un(vec![el(50.0, 32.0, 23.0, 29.0, 0.0), ha(&[k(0.0, 54.0), k(16.0, 56.0), c(20.0, 66.0), k(28.0, 76.0), c(16.0, 74.0), k(10.0, 72.0), c(12.0, 84.0), k(18.0, 92.0), c(6.0, 86.0), k(0.0, 98.0)])]), vec![cut([38.0, 15.0], [64.0, 41.0]), cut([34.0, 28.0], [50.0, 44.0]), cut([62.0, 15.0], [54.0, 23.0]), cut([66.0, 28.0], [62.0, 32.0]), cut([46.0, 31.0], [36.0, 41.0])])
     }),
-    ("carrot", "nature", || cu(un(vec![lo(&[k(6.0, 4.0), c(20.0, 36.0), c(38.0, 62.0), c(56.0, 68.0), c(68.0, 56.0), c(62.0, 38.0), c(36.0, 20.0)]), lo(&[k(56.0, 60.0), c(52.0, 78.0), k(58.0, 96.0), c(66.0, 82.0), k(66.0, 66.0)]), lo(&[k(60.0, 62.0), c(72.0, 84.0), k(86.0, 88.0), c(80.0, 72.0), k(64.0, 58.0)]), lo(&[k(62.0, 56.0), c(78.0, 66.0), k(96.0, 62.0), c(84.0, 52.0), k(66.0, 50.0)])]), vec![st(&[[32.0, 43.0], [40.0, 37.0]], 3.2), st(&[[44.0, 29.0], [39.0, 33.0]], 3.2), st(&[[46.0, 57.0], [52.0, 51.0]], 3.2)])),
+    ("carrot", "food", || cu(un(vec![lo(&[k(6.0, 4.0), c(20.0, 36.0), c(38.0, 62.0), c(56.0, 68.0), c(68.0, 56.0), c(62.0, 38.0), c(36.0, 20.0)]), lo(&[k(56.0, 60.0), c(52.0, 78.0), k(58.0, 96.0), c(66.0, 82.0), k(66.0, 66.0)]), lo(&[k(60.0, 62.0), c(72.0, 84.0), k(86.0, 88.0), c(80.0, 72.0), k(64.0, 58.0)]), lo(&[k(62.0, 56.0), c(78.0, 66.0), k(96.0, 62.0), c(84.0, 52.0), k(66.0, 50.0)])]), vec![st(&[[32.0, 43.0], [40.0, 37.0]], 3.2), st(&[[44.0, 29.0], [39.0, 33.0]], 3.2), st(&[[46.0, 57.0], [52.0, 51.0]], 3.2)])),
     ("wheat", "nature", || {
         let grain = |x: f64, y: f64, d: f64| el(x, y, 5.2, 10.5, d);
         let mut l = vec![st(&[[50.0, 4.0], [50.0, 86.0]], 4.6), grain(50.0, 87.0, 0.0)];
@@ -219,9 +220,9 @@ const ALL: &[(&str, &str, Draw)] = &[
     ("bat", "party", || season("bat")),
     ("witchhat", "party", || cu(un(vec![el(50.0, 16.0, 46.0, 11.0, 0.0), lo(&[k(24.0, 18.0), c(38.0, 46.0), c(48.0, 78.0), k(70.0, 94.0), c(64.0, 72.0), c(66.0, 46.0), k(76.0, 18.0)])]), vec![st(&[[32.0, 26.0], [40.0, 24.5]], 3.4), st(&[[60.0, 24.5], [68.0, 26.0]], 3.4), cu(rr(43.0, 20.0, 57.0, 33.0, 1.0), vec![rr(46.5, 23.5, 60.0, 29.5, 0.5)])])),
     ("egg", "party", || cu(season("egg"), vec![])),
-    ("candy", "party", || cu(un(vec![ci(50.0, 50.0, 23.0), mi(lo(&[k(32.0, 54.0), c(18.0, 66.0), k(4.0, 70.0), k(10.0, 50.0), k(4.0, 30.0), c(18.0, 34.0), k(32.0, 46.0)]))]), vec![ar(34.0, 50.0, 18.0, -42.0, 42.0, 3.4), ar(48.0, 50.0, 18.0, -30.0, 30.0, 3.4), mi(st(&[[14.0, 50.0], [25.0, 50.0]], 3.0))])),
+    ("candy", "food", || cu(un(vec![ci(50.0, 50.0, 23.0), mi(lo(&[k(32.0, 54.0), c(18.0, 66.0), k(4.0, 70.0), k(10.0, 50.0), k(4.0, 30.0), c(18.0, 34.0), k(32.0, 46.0)]))]), vec![ar(34.0, 50.0, 18.0, -42.0, 42.0, 3.4), ar(48.0, 50.0, 18.0, -30.0, 30.0, 3.4), mi(st(&[[14.0, 50.0], [25.0, 50.0]], 3.0))])),
     ("rings", "party", || un(vec![cu(ci(34.0, 38.0, 31.0), vec![ci(34.0, 38.0, 23.5)]), cu(ci(66.0, 38.0, 31.0), vec![ci(66.0, 38.0, 23.5)]), po(&[[58.0, 82.0], [52.0, 89.0], [58.0, 96.0], [74.0, 96.0], [80.0, 89.0], [66.0, 66.0], [66.0, 70.0]])])),
-    ("toast", "party", || {
+    ("toast", "food", || {
         let glass = un(vec![ha(&[k(0.0, 44.0), c(8.0, 48.0), c(15.0, 66.0), k(14.0, 96.0), k(0.0, 96.0)]), rr(47.4, 10.0, 52.6, 48.0, 0.0), rr(37.0, 4.0, 63.0, 10.5, 3.0)]);
         let g = cu(glass, vec![rr(40.0, 79.0, 60.0, 91.0, 1.0)]);
         let one = each(&turn(&g, -13.0), |[x, y]| [x - 24.4, y]);
@@ -265,25 +266,25 @@ const ALL: &[(&str, &str, Draw)] = &[
     ("house", "home", || cu(un(vec![rr(16.0, 5.0, 84.0, 54.0, 0.0), po(&[[4.0, 48.0], [50.0, 94.0], [96.0, 48.0]]), rr(68.0, 60.0, 80.0, 88.0, 0.0)]), vec![rr(42.0, 11.0, 58.0, 36.0, 1.0), rr(23.0, 22.0, 35.0, 36.0, 1.0), rr(65.0, 22.0, 77.0, 36.0, 1.0), ci(50.0, 62.0, 7.0)])),
     ("key", "home", || cu(un(vec![ci(24.0, 50.0, 22.0), rr(40.0, 45.0, 96.0, 55.0, 2.0), rr(74.0, 30.0, 82.0, 48.0, 1.0), rr(87.0, 34.0, 95.0, 48.0, 1.0)]), vec![ci(19.0, 50.0, 9.0)])),
     ("lock", "home", || cu(un(vec![rr(16.0, 4.0, 84.0, 56.0, 7.0), cu(rr(26.0, 30.0, 74.0, 96.0, 24.0), vec![rr(36.0, 20.0, 64.0, 86.0, 14.0)])]), vec![ci(50.0, 36.0, 7.0), rr(47.0, 18.0, 53.0, 36.0, 1.0)])),
-    ("cup", "home", || cu(un(vec![lo(&[k(12.0, 58.0), k(72.0, 58.0), c(70.0, 28.0), k(56.0, 14.0), k(28.0, 14.0), c(14.0, 28.0)]), ar(73.0, 40.0, 14.0, -110.0, 110.0, 6.0), rr(4.0, 4.0, 80.0, 11.0, 3.5), rr(30.0, 8.0, 54.0, 18.0, 0.0), st(&[[42.0, 54.0], [38.0, 68.0], [46.0, 80.0], [42.0, 94.0]], 5.0)]), vec![ar(42.0, 46.0, 22.0, 185.0, 235.0, 3.2)])),
-    ("cutlery", "home", || {
+    ("cup", "food", || cu(un(vec![lo(&[k(12.0, 58.0), k(72.0, 58.0), c(70.0, 28.0), k(56.0, 14.0), k(28.0, 14.0), c(14.0, 28.0)]), ar(73.0, 40.0, 14.0, -110.0, 110.0, 6.0), rr(4.0, 4.0, 80.0, 11.0, 3.5), rr(30.0, 8.0, 54.0, 18.0, 0.0), st(&[[42.0, 54.0], [38.0, 68.0], [46.0, 80.0], [42.0, 94.0]], 5.0)]), vec![ar(42.0, 46.0, 22.0, 185.0, 235.0, 3.2)])),
+    ("cutlery", "food", || {
         let fork = un(vec![rr(46.0, 3.0, 54.0, 60.0, 4.0), rr(38.0, 56.0, 62.0, 68.0, 5.0), rr(38.0, 60.0, 42.6, 97.0, 2.0), rr(47.7, 60.0, 52.3, 97.0, 2.0), rr(57.4, 60.0, 62.0, 97.0, 2.0)]);
         let knife = un(vec![rr(46.0, 3.0, 54.0, 50.0, 4.0), lo(&[k(46.0, 46.0), k(46.0, 97.0), c(58.0, 84.0), c(60.0, 62.0), k(58.0, 46.0)])]);
         un(vec![turn(&fork, 38.0), turn(&knife, -38.0)])
     }),
-    ("chefhat", "home", || cu(un(vec![ci(26.0, 62.0, 21.0), ci(50.0, 72.0, 23.0), ci(74.0, 62.0, 21.0), po(&[[24.0, 60.0], [26.0, 6.0], [74.0, 6.0], [76.0, 60.0]])]), vec![st(&[[31.0, 18.0], [69.0, 18.0]], 3.6), st(&[[40.0, 28.0], [38.0, 44.0]], 3.2), st(&[[60.0, 28.0], [62.0, 44.0]], 3.2)])),
-    ("pizza", "home", || cu(un(vec![ha(&[k(0.0, 3.0), k(36.0, 76.0), c(18.0, 83.0), c(0.0, 84.0)]), st(&[[13.0, 80.0], [30.0, 87.0], [50.0, 89.0], [70.0, 87.0], [87.0, 80.0]], 11.0)]), vec![ci(38.0, 66.0, 6.5), ci(61.0, 60.0, 6.5), ci(47.0, 40.0, 6.0), st(&[[26.0, 77.0], [38.0, 79.5], [50.0, 80.0], [62.0, 79.5], [74.0, 77.0]], 3.0)])),
-    ("beer", "home", || cu(un(vec![rr(16.0, 5.0, 66.0, 72.0, 4.0), cu(rr(56.0, 20.0, 90.0, 62.0, 10.0), vec![rr(56.0, 28.0, 82.0, 54.0, 5.0)]), ci(22.0, 74.0, 11.0), ci(38.0, 80.0, 13.0), ci(56.0, 77.0, 12.0), ci(66.0, 70.0, 8.0)]), vec![st(&[[29.0, 18.0], [29.0, 52.0]], 4.0), st(&[[41.0, 18.0], [41.0, 52.0]], 4.0), st(&[[53.0, 18.0], [53.0, 52.0]], 4.0)])),
-    ("wineglass", "home", || cu(un(vec![ha(&[k(0.0, 42.0), c(14.0, 46.0), c(26.0, 64.0), k(22.0, 97.0), k(0.0, 97.0)]), rr(47.0, 8.0, 53.0, 46.0, 0.0), rr(27.0, 3.0, 73.0, 11.0, 4.0)]), vec![ha(&[k(0.0, 78.0), k(18.6, 78.0), k(17.0, 91.0), k(0.0, 91.0)])])),
+    ("chefhat", "food", || cu(un(vec![ci(26.0, 62.0, 21.0), ci(50.0, 72.0, 23.0), ci(74.0, 62.0, 21.0), po(&[[24.0, 60.0], [26.0, 6.0], [74.0, 6.0], [76.0, 60.0]])]), vec![st(&[[31.0, 18.0], [69.0, 18.0]], 3.6), st(&[[40.0, 28.0], [38.0, 44.0]], 3.2), st(&[[60.0, 28.0], [62.0, 44.0]], 3.2)])),
+    ("pizza", "food", || cu(un(vec![ha(&[k(0.0, 3.0), k(36.0, 76.0), c(18.0, 83.0), c(0.0, 84.0)]), st(&[[13.0, 80.0], [30.0, 87.0], [50.0, 89.0], [70.0, 87.0], [87.0, 80.0]], 11.0)]), vec![ci(38.0, 66.0, 6.5), ci(61.0, 60.0, 6.5), ci(47.0, 40.0, 6.0), st(&[[26.0, 77.0], [38.0, 79.5], [50.0, 80.0], [62.0, 79.5], [74.0, 77.0]], 3.0)])),
+    ("beer", "food", || cu(un(vec![rr(16.0, 5.0, 66.0, 72.0, 4.0), cu(rr(56.0, 20.0, 90.0, 62.0, 10.0), vec![rr(56.0, 28.0, 82.0, 54.0, 5.0)]), ci(22.0, 74.0, 11.0), ci(38.0, 80.0, 13.0), ci(56.0, 77.0, 12.0), ci(66.0, 70.0, 8.0)]), vec![st(&[[29.0, 18.0], [29.0, 52.0]], 4.0), st(&[[41.0, 18.0], [41.0, 52.0]], 4.0), st(&[[53.0, 18.0], [53.0, 52.0]], 4.0)])),
+    ("wineglass", "food", || cu(un(vec![ha(&[k(0.0, 42.0), c(14.0, 46.0), c(26.0, 64.0), k(22.0, 97.0), k(0.0, 97.0)]), rr(47.0, 8.0, 53.0, 46.0, 0.0), rr(27.0, 3.0, 73.0, 11.0, 4.0)]), vec![ha(&[k(0.0, 78.0), k(18.6, 78.0), k(17.0, 91.0), k(0.0, 91.0)])])),
     ("pot", "home", || cu(un(vec![rr(16.0, 8.0, 84.0, 56.0, 8.0), rr(10.0, 52.0, 90.0, 60.0, 3.0), cap(el(50.0, 60.0, 36.0, 20.0, 0.0), rr(0.0, 60.0, 100.0, 100.0, 0.0)), ci(50.0, 84.0, 6.5), mi(rr(2.0, 36.0, 20.0, 46.0, 4.0))]), vec![st(&[[22.0, 62.5], [78.0, 62.5]], 3.2)])),
-    ("hammer", "home", || turn(&un(vec![rr(44.0, 2.0, 56.0, 78.0, 4.0), rr(24.0, 70.0, 62.0, 90.0, 3.0), rr(20.0, 68.0, 30.0, 92.0, 2.0), lo(&[k(58.0, 72.0), k(58.0, 90.0), c(74.0, 88.0), k(86.0, 76.0), c(74.0, 78.0)])]), -32.0)),
-    ("wrench", "home", || {
+    ("hammer", "tools", || turn(&un(vec![rr(44.0, 2.0, 56.0, 78.0, 4.0), rr(24.0, 70.0, 62.0, 90.0, 3.0), rr(20.0, 68.0, 30.0, 92.0, 2.0), lo(&[k(58.0, 72.0), k(58.0, 90.0), c(74.0, 88.0), k(86.0, 76.0), c(74.0, 78.0)])]), -32.0)),
+    ("wrench", "tools", || {
         let head = |y: f64, d: f64| cu(ci(50.0, y, 17.0), vec![each(&rr(43.0, y - 3.0, 57.0, y + 22.0, 2.0), |[x, q]| { let (s, co) = f64::sin_cos(d.to_radians()); [50.0 + (x - 50.0) * co - (q - y) * s, y + (x - 50.0) * s + (q - y) * co] })]);
         turn(&un(vec![rr(43.5, 22.0, 56.5, 78.0, 0.0), head(82.0, 15.0), head(18.0, 195.0)]), -42.0)
     }),
-    ("sawblade", "home", || cu(po(&(0..18).flat_map(|i| { let a = |d: f64, r: f64| { let w = (i as f64 * 20.0 + d).to_radians(); [50.0 + r * w.cos(), 50.0 + r * w.sin()] }; [a(0.0, 47.0), a(4.0, 37.0), a(14.0, 41.0)] }).collect::<Vec<_>>()), vec![ci(50.0, 50.0, 9.0), around(st(&[[50.0, 72.0], [50.0, 80.0]], 3.2), 6)])),
-    ("cog", "home", || cu(un(vec![ci(50.0, 50.0, 35.0), around(po(&[[40.0, 82.0], [43.0, 97.0], [57.0, 97.0], [60.0, 82.0]]), 8)]), vec![ci(50.0, 50.0, 15.0)])),
-    ("scissors", "home", || {
+    ("sawblade", "tools", || cu(po(&(0..18).flat_map(|i| { let a = |d: f64, r: f64| { let w = (i as f64 * 20.0 + d).to_radians(); [50.0 + r * w.cos(), 50.0 + r * w.sin()] }; [a(0.0, 47.0), a(4.0, 37.0), a(14.0, 41.0)] }).collect::<Vec<_>>()), vec![ci(50.0, 50.0, 9.0), around(st(&[[50.0, 72.0], [50.0, 80.0]], 3.2), 6)])),
+    ("cog", "tools", || cu(un(vec![ci(50.0, 50.0, 35.0), around(po(&[[40.0, 82.0], [43.0, 97.0], [57.0, 97.0], [60.0, 82.0]]), 8)]), vec![ci(50.0, 50.0, 15.0)])),
+    ("scissors", "tools", || {
         let one = |s: f64| un(vec![cu(ci(50.0 - s * 20.0, 18.0, 15.0), vec![ci(50.0 - s * 20.0, 18.0, 8.0)]), po(&[[50.0 - s * 15.0, 32.0], [50.0 - s * 9.0, 28.0], [50.0 + s * 15.0, 96.0], [50.0 + s * 8.0, 88.0]])]);
         cu(un(vec![one(1.0), one(-1.0)]), vec![ci(50.0, 52.0, 2.6)])
     }),
@@ -333,15 +334,19 @@ fn rr_cross() -> Multi {
 }
 
 /// Kennungen einer Gruppe
+/// alle Symbole: die ersten und die aus symbolmore.rs
+pub fn all() -> impl Iterator<Item = &'static (&'static str, &'static str, Draw)> {
+    ALL.iter().chain(crate::symbolmore::MORE)
+}
 pub fn ids(cat: &str) -> impl Iterator<Item = &'static str> + '_ {
-    ALL.iter().filter(move |s| s.1 == cat).map(|s| s.0)
+    all().filter(move |s| s.1 == cat).map(|s| s.0)
 }
 pub fn known(id: &str) -> bool {
-    ALL.iter().any(|s| s.0 == id)
+    all().any(|s| s.0 == id)
 }
 /// Umriss im 100er-Feld (längere Seite 92, in der Mitte), Y nach oben; leer bei unbekannter Kennung
 pub fn area(id: &str) -> Multi {
-    let Some(s) = ALL.iter().find(|s| s.0 == id) else { return Vec::new() };
+    let Some(s) = all().find(|s| s.0 == id) else { return Vec::new() };
     let m = s.2();
     let b = m.iter().flatten().flatten().fold([f64::MAX, f64::MAX, f64::MIN, f64::MIN], |b, q| [b[0].min(q[0]), b[1].min(q[1]), b[2].max(q[0]), b[3].max(q[1])]);
     let k = 92.0 / (b[2] - b[0]).max(b[3] - b[1]);
@@ -374,7 +379,7 @@ mod tests {
     #[test]
     fn every_symbol_can_be_cut() {
         let mut bad = Vec::new();
-        for (id, cat, _) in ALL {
+        for (id, cat, _) in all() {
             assert!(CATS.contains(cat), "{id}");
             let m = area(id);
             if m.len() != 1 {
@@ -400,7 +405,7 @@ mod tests {
             }
         }
         assert!(bad.is_empty(), "{}", bad.join("\n"));
-        let mut all: Vec<&str> = ALL.iter().map(|s| s.0).collect();
+        let mut all: Vec<&str> = all().map(|s| s.0).collect();
         all.sort();
         let n = all.len();
         all.dedup();
@@ -415,12 +420,12 @@ mod tests {
         let Ok(path) = std::env::var("SYMBOL_SHEET") else { return };
         let cols = 12;
         let mut s = String::new();
-        for (i, (id, _, _)) in ALL.iter().enumerate() {
+        for (i, (id, _, _)) in all().enumerate() {
             let (x, y) = ((i % cols) as f64 * 110.0 + 5.0, (i / cols) as f64 * 122.0 + 5.0);
             let d: String = area(id).iter().flatten().map(|r| format!("M{}Z", r.iter().map(|q| format!("{:.2} {:.2}", x + q[0], y + 100.0 - q[1])).collect::<Vec<_>>().join("L"))).collect();
             s += &format!(r##"<path d="{d}" fill="#222" fill-rule="evenodd"/><text x="{}" y="{}" font-size="11" text-anchor="middle" font-family="Helvetica">{id}</text>"##, x + 50.0, y + 112.0);
         }
-        let (w, h) = (cols * 110, ALL.len().div_ceil(cols) * 122);
+        let (w, h) = (cols * 110, all().count().div_ceil(cols) * 122);
         std::fs::write(path, format!(r##"<svg xmlns="http://www.w3.org/2000/svg" width="{w}" height="{h}" viewBox="0 0 {w} {h}"><rect width="100%" height="100%" fill="#fff"/>{s}</svg>"##)).unwrap();
     }
 }

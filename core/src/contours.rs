@@ -7,7 +7,45 @@ use std::rc::Rc;
 use std::f64::consts::PI;
 
 /// alle Umrisse; die Namen stehen in den Texten `form.<id>`
-pub const ALL: [&str; 17] = ["heart", "flower", "clover", "star", "sun", "leaf", "drop", "cloud", "egg", "apple", "shield", "house", "tree", "cat", "bear", "hexagon", "octagon"];
+pub const ALL: [&str; 40] = [
+    "heart", "flower", "clover", "star", "sun", "leaf", "drop", "cloud", "egg", "apple", "shield", "house", "tree", "cat", "bear", "hexagon", "octagon",
+    // seit 30.12.2026
+    "badge", "arch", "crown", "gem", "bell", "ghost", "pumpkin", "mushroom", "acorn", "pear", "strawberry", "tulip", "butterfly", "bunny", "dog", "fox", "pig", "frog", "owl", "penguin", "fish", "whale", "shell",
+];
+
+const fn same(a: &str, b: &str) -> bool {
+    let (a, b) = (a.as_bytes(), b.as_bytes());
+    let mut i = 0;
+    while i < a.len() && i < b.len() && a[i] == b[i] {
+        i += 1;
+    }
+    i == a.len() && i == b.len()
+}
+/// eigene Werte eines Generators (`first`), dahinter alle Umrisse ohne die in `out`; `N` muss genau passen
+pub const fn join<const N: usize>(first: &[&'static str], out: &[&str]) -> [&'static str; N] {
+    let (mut l, mut n, mut i) = ([""; N], 0, 0);
+    while n < first.len() {
+        l[n] = first[n];
+        n += 1;
+    }
+    while i < ALL.len() {
+        let mut k = 0;
+        while k < out.len() && !same(ALL[i], out[k]) {
+            k += 1;
+        }
+        if k == out.len() {
+            l[n] = ALL[i];
+            n += 1;
+        }
+        i += 1;
+    }
+    assert!(n == N);
+    l
+}
+/// alle Umrisse bis auf die, die ein Generator schon selbst hat oder nicht kann
+pub const fn all_but<const N: usize>(out: &[&str]) -> [&'static str; N] {
+    join(&[], out)
+}
 
 fn heart(s: f64) -> Vec<XY> {
     (0..300).map(|i| -2.0 * PI * i as f64 / 300.0).map(|a| [16.0 * s * a.sin().powi(3), s * (13.0 * a.cos() - 5.0 * (2.0 * a).cos() - 2.0 * (3.0 * a).cos() - (4.0 * a).cos())]).collect()
@@ -28,6 +66,16 @@ fn one(list: Vec<Vec<XY>>) -> Vec<XY> {
     let m = union(l[0].clone(), &l[1..]).unwrap_or_default();
     let ring = m.into_iter().filter_map(|p| p.into_iter().next()).max_by_key(Vec::len).unwrap_or_default();
     ring[..ring.len().saturating_sub(1)].to_vec()
+}
+
+/// Außenlinie eines Symbols (100er-Feld), auf 200 gebracht und um die Mitte
+fn symbol(id: &str) -> Vec<XY> {
+    let m = crate::symbols::area(id);
+    m.first().and_then(|p| p.first()).map(|r| r.iter().map(|q| [2.0 * q[0] - 100.0, 2.0 * q[1] - 100.0]).collect()).unwrap_or_default()
+}
+/// rechte Hälfte von unten nach oben (Punkte mit x > 0) und ihr Spiegelbild
+fn mirrored(half: &[XY]) -> Vec<XY> {
+    half.iter().copied().chain(half.iter().rev().filter(|q| q[0] > 0.0).map(|q| [-q[0], q[1]])).collect()
 }
 
 /// Rohform, ungefähr 200 groß: Ring, dazu wie rund die äußeren und die inneren Ecken werden
@@ -82,6 +130,78 @@ fn raw(id: &str) -> Option<(Vec<XY>, f64, f64)> {
         "bear" => (one(vec![oval([0.0, 0.0], 86.0, 78.0), circle([-60.0, 62.0], 32.0), circle([60.0, 62.0], 32.0)]), 0.0, 14.0),
         "hexagon" => (ngon(6, 100.0, 0.0), 8.0, 0.0),
         "octagon" => (ngon(8, 100.0, PI / 8.0), 8.0, 0.0),
+        // runde Zacken wie bei einem Siegel
+        "badge" => (one((0..12).map(|i| PI * i as f64 / 6.0).map(|a| circle([82.0 * a.cos(), 82.0 * a.sin()], 25.0)).chain([circle([0.0; 2], 84.0)]).collect()), 0.0, 7.0),
+        "arch" => {
+            let mut p: Vec<XY> = vec![[-70.0, -100.0], [70.0, -100.0]];
+            p.extend((0..=60).map(|i| PI * i as f64 / 60.0).map(|a| [70.0 * a.cos(), 30.0 + 70.0 * a.sin()]));
+            (p, 7.0, 0.0)
+        }
+        "crown" => (one(vec![mirrored(&[[78.0, -72.0], [96.0, 44.0], [48.0, 12.0], [0.0, 74.0]]), circle([-92.0, 48.0], 13.0), circle([92.0, 48.0], 13.0), circle([0.0, 74.0], 15.0)]), 6.0, 9.0),
+        "gem" => (mirrored(&[[0.0, -94.0], [98.0, 22.0], [58.0, 78.0]]), 6.0, 0.0),
+        "bell" => {
+            let side: Vec<XY> = (0..=30).map(|i| i as f64 / 30.0).map(|u| [46.0 + 40.0 * (1.0 - u).powf(2.2), -58.0 + 92.0 * u]).collect();
+            let dome = (1..=30).map(|i| PI / 2.0 * i as f64 / 30.0).map(|a| [46.0 * a.cos(), 34.0 + 46.0 * a.sin()]);
+            let half: Vec<XY> = [[86.0, -70.0]].into_iter().chain(side).chain(dome).map(|q| if q[0] < 1e-9 { [0.0, q[1]] } else { q }).collect();
+            (one(vec![mirrored(&half), circle([0.0, 84.0], 15.0), circle([0.0, -72.0], 24.0)]), 4.0, 8.0)
+        }
+        "ghost" => {
+            let hem = (1..48).map(|i| i as f64 / 48.0).map(|u| [-78.0 + 156.0 * u, -88.0 + 12.0 * (1.0 - (8.0 * PI * u).cos()) / 2.0 * 1.6]);
+            let mut p: Vec<XY> = [[-78.0, -88.0]].into_iter().chain(hem).chain([[78.0, -88.0]]).collect();
+            p.extend((0..=60).map(|i| PI * i as f64 / 60.0).map(|a| [78.0 * a.cos(), 20.0 + 78.0 * a.sin()]));
+            (p, 6.0, 4.0)
+        }
+        "pumpkin" => (one(vec![oval([0.0, -10.0], 46.0, 72.0), oval([-36.0, -10.0], 44.0, 68.0), oval([36.0, -10.0], 44.0, 68.0), oval([-62.0, -10.0], 36.0, 58.0), oval([62.0, -10.0], 36.0, 58.0), vec![[-13.0, 40.0], [13.0, 40.0], [17.0, 88.0], [-7.0, 92.0]]]), 5.0, 9.0),
+        "mushroom" => {
+            let cap: Vec<XY> = [[-92.0, -8.0], [92.0, -8.0]].into_iter().chain((0..=60).map(|i| PI * i as f64 / 60.0).map(|a| [92.0 * a.cos(), 2.0 + 84.0 * a.sin()])).collect();
+            (one(vec![cap, vec![[-46.0, -88.0], [46.0, -88.0], [34.0, 0.0], [-34.0, 0.0]]]), 9.0, 9.0)
+        }
+        "acorn" => {
+            let nut: Vec<XY> = (0..=40).map(|i| i as f64 / 40.0).map(|u| [66.0 * (1.0 - u.powf(2.4)).max(0.0).powf(0.8), 12.0 - 106.0 * u]).collect();
+            let nut: Vec<XY> = nut.iter().rev().copied().chain(nut.iter().filter(|q| q[0] > 0.0).map(|q| [-q[0], q[1]])).collect();
+            let cup: Vec<XY> = [[-82.0, 6.0], [82.0, 6.0]].into_iter().chain((0..=40).map(|i| PI * i as f64 / 40.0).map(|a| [82.0 * a.cos(), 14.0 + 58.0 * a.sin()])).collect();
+            (one(vec![nut, cup, vec![[-8.0, 60.0], [8.0, 60.0], [13.0, 98.0], [-3.0, 98.0]]]), 5.0, 8.0)
+        }
+        "pear" => (one(vec![oval([0.0, -36.0], 66.0, 62.0), oval([0.0, 34.0], 38.0, 46.0), vec![[-58.0, -8.0], [58.0, -8.0], [36.0, 44.0], [-36.0, 44.0]], vec![[-7.0, 60.0], [7.0, 60.0], [13.0, 104.0], [-1.0, 104.0]]]), 4.0, 26.0),
+        "strawberry" => {
+            let half: Vec<XY> = (0..=60).map(|i| PI * i as f64 / 60.0).map(|a| [78.0 * a.sin().powf(0.9) * (1.0 - 0.36 * a.cos()).min(1.12), -18.0 - 76.0 * a.cos()]).map(|q| if q[0] < 1e-6 { [0.0, q[1]] } else { q }).collect();
+            let leaf = |a: f64| { let (s, c) = f64::to_radians(a).sin_cos(); [[-17.0, 0.0], [17.0, 0.0], [0.0, 52.0]].map(|q: XY| [q[0] * c - q[1] * s, 44.0 + q[0] * s + q[1] * c]).to_vec() };
+            (one(vec![mirrored(&half), leaf(0.0), leaf(52.0), leaf(-52.0), circle([0.0, 44.0], 24.0)]), 5.0, 7.0)
+        }
+        "tulip" => {
+            let cup: Vec<XY> = (0..=40).map(|i| -PI / 2.0 + PI / 2.0 * i as f64 / 40.0).map(|a| [70.0 * a.cos(), -2.0 + 84.0 * a.sin()]).map(|q| if q[0] < 1e-6 { [0.0, q[1]] } else { q }).chain([[74.0, 88.0], [36.0, 44.0], [0.0, 96.0]]).collect();
+            (mirrored(&cup), 9.0, 12.0)
+        }
+        "butterfly" => (one(vec![oval([-46.0, 36.0], 48.0, 42.0), oval([46.0, 36.0], 48.0, 42.0), oval([-36.0, -40.0], 38.0, 36.0), oval([36.0, -40.0], 38.0, 36.0), oval([0.0, 0.0], 13.0, 76.0), vec![[-30.0, -40.0], [30.0, -40.0], [36.0, 36.0], [-36.0, 36.0]]]), 0.0, 13.0),
+        "bunny" => {
+            let ear = |s: f64| { let (sn, c) = f64::to_radians(-13.0 * s).sin_cos(); oval([0.0; 2], 21.0, 58.0).into_iter().map(|q| [34.0 * s + q[0] * c - q[1] * sn, 62.0 + q[0] * sn + q[1] * c]).collect::<Vec<XY>>() };
+            (one(vec![oval([0.0, -36.0], 76.0, 66.0), ear(1.0), ear(-1.0)]), 0.0, 12.0)
+        }
+        "dog" => {
+            let ear = |s: f64| oval([0.0; 2], 25.0, 56.0).into_iter().map(|q| [74.0 * s + q[0] * 0.97 - q[1] * 0.24 * -s, -2.0 + q[0] * 0.24 * -s + q[1] * 0.97]).collect::<Vec<XY>>();
+            (one(vec![oval([0.0, 14.0], 72.0, 66.0), oval([0.0, -44.0], 48.0, 42.0), ear(1.0), ear(-1.0)]), 0.0, 10.0)
+        }
+        "fox" => (mirrored(&[[0.0, -92.0], [30.0, -58.0], [92.0, 4.0], [84.0, 94.0], [34.0, 52.0]]), 8.0, 12.0),
+        "pig" => {
+            let ear = |s: f64| { let p = vec![[s * 82.0, 26.0], [s * 86.0, 92.0], [s * 18.0, 66.0]]; if s > 0.0 { p } else { p.into_iter().rev().collect() } };
+            (one(vec![oval([0.0, 0.0], 90.0, 76.0), ear(1.0), ear(-1.0)]), 11.0, 12.0)
+        }
+        "frog" => (one(vec![oval([0.0, -16.0], 96.0, 68.0), circle([-50.0, 46.0], 33.0), circle([50.0, 46.0], 33.0)]), 0.0, 14.0),
+        "owl" => {
+            let ear = |s: f64| { let p = vec![[s * 66.0, 40.0], [s * 72.0, 98.0], [s * 8.0, 66.0]]; if s > 0.0 { p } else { p.into_iter().rev().collect() } };
+            (one(vec![oval([0.0, 22.0], 68.0, 58.0), oval([0.0, -26.0], 72.0, 70.0), ear(1.0), ear(-1.0)]), 6.0, 10.0)
+        }
+        "penguin" => (symbol("penguin"), 3.0, 7.0),
+        "fish" => {
+            let tail = vec![[52.0, 4.0], [98.0, 56.0], [98.0, -56.0], [52.0, -4.0]];
+            (one(vec![oval([-20.0, 0.0], 78.0, 54.0), tail.into_iter().rev().collect(), vec![[-24.0, 40.0], [24.0, 34.0], [14.0, 74.0], [-14.0, 70.0]]]), 7.0, 12.0)
+        }
+        "whale" => {
+            let tail: Vec<XY> = (0..=20).map(|i| i as f64 / 20.0).map(|u| [22.0 + 58.0 * u, -58.0 + 30.0 * u + 72.0 * u * u]).chain([[60.0, 48.0]]).chain((0..=10).map(|i| i as f64 / 10.0).map(|u| [54.0 - 34.0 * u, 14.0 + 12.0 * u * u])).collect();
+            let fluke = vec![[60.0, 34.0], [82.0, 34.0], [108.0, 74.0], [71.0, 58.0], [32.0, 72.0]];
+            (one(vec![oval([-18.0, -14.0], 80.0, 54.0), tail, fluke]), 7.0, 12.0)
+        }
+        "shell" => (symbol("shell"), 3.0, 6.0),
         _ => return None,
     })
 }
@@ -150,7 +270,7 @@ pub fn field(ring: &[XY], aspect: f64, rim: f64) -> Option<[f64; 4]> {
     let fits = |y: f64, h: f64| {
         let w = h * aspect;
         let n = 12;
-        (0..=n).map(|i| 2.0 * i as f64 / n as f64 - 1.0).all(|t| [[mid + w * t, y - h], [mid + w * t, y + h], [mid - w, y + h * t], [mid + w, y + h * t]].iter().all(|q| gap(ring, *q) >= rim))
+        (0..=n).map(|i| 2.0 * i as f64 / n as f64 - 1.0).all(|t| [[mid + w * t, y - h], [mid + w * t, y + h], [mid - w, y + h * t], [mid + w, y + h * t]].iter().all(|q| crate::motifs::side(ring, *q, rim) == Some(true)))
     };
     let mut best: Option<(f64, f64)> = None;
     for k in 1..40 {
@@ -174,6 +294,30 @@ pub fn field(ring: &[XY], aspect: f64, rim: f64) -> Option<[f64; 4]> {
 mod tests {
     use super::*;
     use crate::flatkit::{material, thinnest, wood};
+
+    /// no small bump where two parts of a drawing meet: a hollow in the outline is a real one (over 20 degrees) or cannot be seen
+    #[test]
+    fn outlines_have_no_small_bumps() {
+        for id in ALL {
+            let r = contour(id, 200.0).unwrap();
+            let n = r.len();
+            let dir = |i: usize| { let (a, b) = (r[i % n], r[(i + 1) % n]); (b[1] - a[1]).atan2(b[0] - a[0]) };
+            let turn: Vec<f64> = (0..n).map(|i| dir(i + 1) - dir(i)).map(|t| (t + 3.0 * PI).rem_euclid(2.0 * PI) - PI).collect();
+            // an einer Stelle beginnen, die nach außen gewölbt ist, dann jede Mulde für sich
+            let first = (0..n).find(|&i| turn[i] > 1e-6).unwrap();
+            let mut bend = 0.0f64;
+            for k in 1..=n {
+                let i = (first + k) % n;
+                if turn[i] < -1e-6 {
+                    bend -= turn[i];
+                } else if turn[i] > 1e-6 {
+                    let d = bend.to_degrees();
+                    assert!(!(4.0..=20.0).contains(&d), "{id}: {d:.1} degrees at {:?}", r[(i + 1) % n]);
+                    bend = 0.0;
+                }
+            }
+        }
+    }
 
     /// one ring, not crossing itself, centred on its widest spot, as large as asked, and no thin neck
     #[test]

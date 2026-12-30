@@ -8,24 +8,26 @@ use super::{check, num, pick, take_bool, take_enum, take_num, take_text, Ctx, Ge
 use crate::fontlib;
 use crate::jsmath::{js_num, js_round, to_fixed};
 use crate::polyclip::{self, Multi, Op};
-use crate::shapebox::{shape_box, shape_outline, sized_area, ShapeBoxOptions};
+use crate::shapebox::{shape_box, shape_outline, sized_area, ShapeBoxOptions, FORMS};
 use eframe::egui;
 use serde_json::{json, Value};
 
 /// Formen in der Reihenfolge der Gruppen (SHAPE_GROUPS)
-const KINDS: [&str; 37] = [
+const OWN: [&str; 28] = [
     "circle", "oval", "triangle", "square", "pentagon", "hexagon", "octagon", "heart", "star", "arch", "tree", "bell", "ball", "mitten", "stocking", "sweater", "snowman",
-    "house", "egg", "bunny", "pumpkin", "ghost", "flower", "sun", "shell", "leaf", "acorn", "mushroom", "clover", "drop", "cloud", "apple", "shield", "cat", "bear", "letter", "custom",
+    "house", "egg", "bunny", "pumpkin", "ghost", "flower", "sun", "shell", "leaf", "acorn", "mushroom",
 ];
-/// Umrisse aus contours.rs
-const FORM_NAMED: [&str; 7] = ["clover", "drop", "cloud", "apple", "shield", "cat", "bear"];
+/// eigene Formen, Umrisse aus contours.rs, Buchstabe und eigene Form
+fn kinds() -> Vec<&'static str> {
+    [&OWN[..], &FORMS[..], &["letter", "custom"]].concat()
+}
 /// Formen, deren Name schon beim Deko-Anhänger steht (shapeLabelKey)
 const ORNAMENT_NAMED: [&str; 16] = ["heart", "star", "arch", "tree", "bell", "ball", "egg", "bunny", "pumpkin", "ghost", "flower", "sun", "shell", "leaf", "acorn", "mushroom"];
 const WALLS: [&str; 2] = ["flex", "segments"];
 const MAX: f64 = 100000.0;
 
 fn label_key(k: &str) -> String {
-    format!("{}{k}", if ORNAMENT_NAMED.contains(&k) { "orn.shape." } else if FORM_NAMED.contains(&k) { "form." } else { "fbx.shape." })
+    format!("{}{k}", if ORNAMENT_NAMED.contains(&k) { "orn.shape." } else if FORMS.contains(&k) { "form." } else { "fbx.shape." })
 }
 
 #[derive(Clone, Debug, PartialEq)]
@@ -198,7 +200,7 @@ impl Generator for ShapeBox {
         take_num(&s, "points", &mut o.points, 0.0, f64::MAX);
         take_bool(&s, "keep", &mut o.keep);
         take_bool(&s, "lid", &mut o.lid);
-        take_enum(&s, "kind", &mut o.kind, &KINDS);
+        take_enum(&s, "kind", &mut o.kind, &kinds());
         let mut wall = String::new();
         take_enum(&s, "wall", &mut wall, &WALLS);
         o.wall = (!wall.is_empty()).then_some(wall);
@@ -227,7 +229,7 @@ impl Generator for ShapeBox {
     fn fields(&mut self, ui: &mut egui::Ui, c: &Ctx) {
         let (tx, o) = (c.tx, &mut self.o);
         super::form::card(ui, c.tx, "shape");
-        let opts: Vec<(String, String)> = KINDS.iter().map(|k| (k.to_string(), tx.t(&label_key(k)))).collect();
+        let opts: Vec<(String, String)> = kinds().iter().map(|k| (k.to_string(), tx.t(&label_key(k)))).collect();
         super::choose(ui, "bx-form", tx.t("fbx.shape"), &mut o.kind, &opts);
         if o.kind == "star" {
             num(ui, tx.t("fbx.points"), &mut o.points, 4.0, 12.0, 1.0, "");
@@ -353,7 +355,7 @@ mod tests {
         g.o.h = 0.0;
         g.o.w = 120.0;
         let _ = g.build(&ctx(&tx));
-        let mut keys: Vec<String> = KINDS.iter().map(|k| label_key(k)).collect();
+        let mut keys: Vec<String> = kinds().iter().map(|k| label_key(k)).collect();
         keys.extend(["fbx.letter", "fbx.take", "fbx.customSet", "fbx.customNone", "text.font", "text.bold", "fbx.shape", "fbx.points", "fbx.w", "fbx.keep", "fbx.d", "fbx.h", "box.t", "fbx.wall", "fbx.wall.flex", "fbx.wall.segments", "fbx.bend", "box.tool", "fbx.lid",
             "fbx.finger", "fbx.rim", "box.kerf", "fbx.info", "fbx.stripLen", "fbx.warn.dropped", "fbx.warn.bed", "fbx.note.flex", "fbx.note.segments", "fbx.note.fit", "box.done",
             "fbx.err.noShape", "fbx.err.tooSmall", "fbx.err.tight", "fbx.err.narrow"].map(String::from));
@@ -364,7 +366,7 @@ mod tests {
     #[test]
     fn the_new_outlines_become_boxes() {
         let tx = Texts::new("de");
-        for kind in FORM_NAMED {
+        for kind in FORMS {
             for wall in WALLS {
                 let mut g = ShapeBox::default();
                 g.load(&format!(r#"{{"kind":"{kind}","w":160,"wall":"{wall}"}}"#));

@@ -26,6 +26,11 @@ fn list(items: &[&str]) -> Result<serde_json::Value, String> {
         .map(serde_json::Value::Array)
 }
 
+/// gibt es das Symbol hier? (Kennung)
+pub fn known(id: &str) -> bool {
+    NAME_ICONS.iter().any(|s| s.contains(&format!("\"id\":\"{id}\"")))
+}
+
 pub fn table() -> Result<serde_json::Value, String> {
     list(NAME_ICONS)
 }
@@ -39,6 +44,7 @@ mod tests {
         let t = table().unwrap();
         let l = t.as_array().unwrap();
         assert_eq!(l.len(), 10);
+        assert!(known("crown") && known("note") && !known("frog") && !known(""));
         for x in l {
             let d = x["d"].as_str().unwrap();
             assert!(d.starts_with('M') && d.trim_end().ends_with('Z'), "{}", x["id"]);

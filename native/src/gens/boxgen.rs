@@ -1662,7 +1662,7 @@ impl Generator for BoxGen {
                 ["front"] => "box.frontText",
                 _ => "box.engrave",
             };
-            text(ui, tx.t(label), &mut o.lid_text, MAX_LID_TEXT);
+            super::deco_text(ui, tx, tx.t(label), &mut o.lid_text, MAX_LID_TEXT, "");
             if spots.len() > 1 && !o.lid_text.trim().is_empty() {
                 pick(ui, tx, "bx-la", tx.t("box.lidAt"), &mut o.lid_at, &ENGRAVE_AT, "box.lidAt.");
             }

@@ -77,7 +77,13 @@ pub fn stake(o: &Opts, text: &Multi, wide: f64, high: f64) -> Result<Stake, Stri
         let fig = area_of(if o.tool > 0.0 { soften(&m, 0.0, o.tool / 2.0) } else { m });
         let b = span(&fig);
         // bis zur Mitte der Figur hinauf, damit der Stab sicher im Vollen endet
-        area = union(fig, &[rod(0.0, (b[1] * 0.1).max(b[1] + sw), b[1])])?;
+        let on = |x: f64| union(fig.clone(), &[rod(x, (b[1] * 0.1).max(b[1] + sw), b[1])]);
+        area = on(0.0)?;
+        if area.len() > 1 {
+            // in der Mitte ist nichts (Musiknote): der Stab steht unter der tiefsten Stelle
+            let low = fig.iter().flatten().flatten().fold([0.0, f64::MAX], |m, q| if q[1] < m[1] { *q } else { m });
+            area = on(low[0])?;
+        }
     } else {
         let (a, b) = (wide / 2.0 + o.margin, high / 2.0 + o.margin);
         let body = area_of(outline(&o.shape, a, b, o.radius));
@@ -156,6 +162,15 @@ mod tests {
         let s = stake(&defaults(), &rect(0.0, 0.0, 60.0, 16.0), 60.0, 16.0).unwrap();
         assert!((s.size[0] - 72.0).abs() < 0.02 && (s.size[1] - 118.0).abs() < 0.3, "{:?}", s.size);
         // nur die Figur: Kreis 35 und Stab 90
+        // jedes Motiv hält am Stab, auch die Musiknote, die in der Mitte offen ist
+        for (id, l, _) in crate::boxpattern::THEMES.iter() {
+            for m in l.iter().filter_map(|s| crate::boxpattern::tile(s)) {
+                for tool in [0.0, 2.0] {
+                    let s = stake(&Opts { only: true, tool, size: 70.0, motif: m.clone(), ..defaults() }, &vec![], 0.0, 0.0).unwrap();
+                    assert_eq!((s.area.len(), s.loose), (1, 0), "{id}");
+                }
+            }
+        }
         let s = stake(&Opts { only: true, motif: circle([0.0, 0.0], 0.5), ..defaults() }, &vec![], 0.0, 0.0).unwrap();
         assert!((s.size[1] - 125.0).abs() < 0.3 && s.area.len() == 1, "{:?}", s.size);
     }

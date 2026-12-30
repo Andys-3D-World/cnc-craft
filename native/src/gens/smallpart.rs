@@ -4,6 +4,7 @@
 //! nie fett (fontlib.rs/textshape.rs statt des Nachzeichnens der App), ins Textfeld jedes Teils eingepasst (ornament.rs
 //! fitText); geschlossene Umrisse als Fläche (Tasche, -0,5 mm), die Einzellinien-Schrift als Ritzlinien.
 use super::{Ctx, Generator, Layout, Line, Out, Part, XY};
+use crate::contours::{join, ALL};
 use crate::fontlib::{self, Fail};
 use crate::jsmath::to_fixed;
 use crate::polyclip::Multi;
@@ -23,7 +24,7 @@ enum Ty {
 type Field = (&'static str, &'static str, Ty);
 
 const HOLES: [&str; 3] = ["0", "1", "2"];
-const KEY_SHAPES: [&str; 20] = ["pill", "round", "rect", "heart", "star", "flower", "clover", "sun", "leaf", "drop", "cloud", "egg", "apple", "shield", "house", "tree", "cat", "bear", "octagon", "hexagon"];
+const KEY_SHAPES: [&str; ALL.len() + 3] = join(&["pill", "round", "rect"], &[]);
 const FRAME_STYLES: [&str; 8] = ["plain", "rounded", "scallop", "petals", "sun", "leaves", "snow", "heart"];
 const TEXT_AT: [&str; 2] = ["bottom", "top"];
 

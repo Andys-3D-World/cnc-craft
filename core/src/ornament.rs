@@ -17,7 +17,10 @@ use serde_json::{json, Value};
 use std::f64::consts::PI;
 
 /// Umrisse aus contours.rs, Namen in den Texten `form.*`
-pub const FORM_SHAPES: [&str; 8] = ["clover", "drop", "cloud", "apple", "shield", "house", "cat", "bear"];
+pub const FORM_SHAPES: [&str; 22] = [
+    "clover", "drop", "cloud", "apple", "shield", "house", "cat", "bear", "badge", "crown", "gem", "pear", "strawberry", "tulip", "dog", "fox", "pig", "frog", "owl", "penguin", "fish",
+    "whale",
+];
 const SEASON_SHAPES: [&str; 12] = ["egg", "bunny", "pumpkin", "ghost", "bat", "flower", "butterfly", "sun", "shell", "leaf", "acorn", "mushroom"];
 const SEASON_MOTIFS: [&str; 7] = ["eggs", "flowers", "bats", "pumpkins", "leaves", "suns", "butterflies"];
 const SEASON_TOPPERS: [&str; 5] = ["bunny", "witch", "cat", "leaves", "flower"];

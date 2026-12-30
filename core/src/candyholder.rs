@@ -1057,8 +1057,11 @@ pub fn parts(a: &Value) -> Result<Value, String> {
 }
 
 /// Auswahllisten wie ORNAMENT_SHAPES / ORNAMENT_TOPPERS / ORNAMENT_DECOS (ornament.ts, seasonShapes.ts) und THEMES (themes.ts)
-const SETTINGS_SHAPES: [&str; 27] = ["ball", "star", "tree", "bell", "heart", "snowflake", "arch", "egg", "bunny", "pumpkin", "ghost", "bat", "flower",
-    "butterfly", "sun", "shell", "leaf", "acorn", "mushroom", "clover", "drop", "cloud", "apple", "shield", "house", "cat", "bear"];
+const SETTINGS_SHAPES: [&str; 41] = [
+    "ball", "star", "tree", "bell", "heart", "snowflake", "arch", "egg", "bunny", "pumpkin", "ghost", "bat", "flower", "butterfly", "sun", "shell", "leaf", "acorn", "mushroom",
+    "clover", "drop", "cloud", "apple", "shield", "house", "cat", "bear", "badge", "crown", "gem", "pear", "strawberry", "tulip", "dog", "fox", "pig", "frog", "owl", "penguin", "fish",
+    "whale",
+];
 const SETTINGS_TOPPERS: [&str; 9] = ["none", "antlers", "bow", "cap", "bunny", "witch", "cat", "leaves", "flower"];
 const SETTINGS_DECOS: [&str; 14] = ["none", "stars", "flakes", "trees", "hearts", "dots", "mixed", "eggs", "flowers", "bats", "pumpkins", "leaves", "suns",
     "butterflies"];

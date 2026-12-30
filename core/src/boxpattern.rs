@@ -13,8 +13,8 @@ use std::f64::consts::PI;
 type XY = [f64; 2];
 
 /// Themen: (Kennung, Formen im Wechsel, großes Motiv in der Mitte). Texte `box.pat.<Kennung>`. Kennungen werden
-/// gespeichert – nie umbenennen
-pub const THEMES: [(&str, &[&str], &str); 16] = [
+/// gespeichert – nie umbenennen. Zuerst die `FIGURES` Themen mit Bildern, danach die geometrischen Muster
+pub const THEMES: [(&str, &[&str], &str); 49] = [
     ("love", &["heart"], "heart"),
     ("clover", &["clover"], "heart"),
     ("winter", &["snowflake"], "snowflake"),
@@ -28,10 +28,65 @@ pub const THEMES: [(&str, &[&str], &str); 16] = [
     ("birthday", &["balloon", "star"], "balloon"),
     ("night", &["moon", "star"], "moon"),
     ("forest", &["mushroom", "tree"], "mushroom"),
+    ("pets", &["bone", "dog"], "dog"),
+    ("cats", &["cat", "fish"], "cat"),
+    ("farm", &["pig", "duck"], "pig"),
+    ("woodland", &["fox", "owl"], "fox"),
+    ("zoo", &["monkey", "frog", "bear"], "bear"),
+    ("polar", &["penguin", "snowflake"], "penguin"),
+    ("ocean", &["whale", "starfish"], "whale"),
+    ("dinos", &["dino", "egg"], "dino"),
+    ("tulips", &["tulip"], "tulip"),
+    ("fruit", &["strawberry", "pear", "apple"], "apple"),
+    ("sweets", &["cupcake", "icecream", "popsicle"], "cupcake"),
+    ("kitchen", &["chefhat", "pot"], "chefhat"),
+    ("cars", &["car", "truck"], "car"),
+    ("space", &["rocket", "star", "planet"], "rocket"),
+    ("music", &["notes"], "notes"),
+    ("sport", &["trophy", "medal"], "trophy"),
+    ("games", &["gamepad", "dice"], "gamepad"),
+    ("workshop", &["cog", "hexagon"], "cog"),
+    ("knights", &["crown", "shield"], "crown"),
+    ("gems", &["gem", "spark"], "gem"),
+    ("weather", &["cloud", "drop"], "cloud"),
+    ("baby", &["babybottle", "bear"], "babybottle"),
+    ("campfire", &["flame", "tree"], "flame"),
+    ("ghosts", &["ghost", "witchhat"], "ghost"),
+    ("presents", &["gift", "bauble", "bell"], "gift"),
+    ("lilies", &["lily"], "lily"),
     ("circles", &["circle"], "circle"),
     ("honeycomb", &["hex"], "hex"),
     ("diamonds", &["diamond"], "diamond"),
+    ("trigons", &["triangle", "tridown"], "triangle"),
+    ("squares", &["square"], "square"),
+    ("plus", &["plus"], "plus"),
+    ("drops", &["drop"], "drop"),
+    ("rosettes", &["badge"], "badge"),
+    ("lenses", &["lens"], "lens"),
+    ("sparkles", &["spark", "circle"], "spark"),
 ];
+/// so viele Themen vom Anfang zeigen etwas, der Rest sind geometrische Muster
+pub const FIGURES: usize = 39;
+/// nur die Kennungen, in derselben Reihenfolge
+pub const IDS: [&str; THEMES.len()] = {
+    let mut l = [""; THEMES.len()];
+    let mut i = 0;
+    while i < l.len() {
+        l[i] = THEMES[i].0;
+        i += 1;
+    }
+    l
+};
+/// Auswahlliste eines Generators: erst seine eigenen Werte (`none` …), dahinter so viele Themen, wie hineinpassen
+pub const fn list<const N: usize>(first: &[&'static str]) -> [&'static str; N] {
+    let mut l = [""; N];
+    let mut i = 0;
+    while i < N {
+        l[i] = if i < first.len() { first[i] } else { IDS[i - first.len()] };
+        i += 1;
+    }
+    l
+}
 
 pub fn theme(id: &str) -> Option<(&'static [&'static str], &'static str)> {
     THEMES.iter().find(|t| t.0 == id).map(|t| (t.1, t.2))
@@ -86,9 +141,56 @@ fn raw(id: &str) -> Option<Multi> {
         "circle" => circ(0.0, 0.0, 0.5),
         "hex" => ngon(6, 0.5, PI / 6.0),
         "diamond" => poly(&[[0.0, 0.5], [0.33, 0.0], [0.0, -0.5], [-0.33, 0.0]]),
+        "bone" => union_many(&[poly(&[[-0.3, -0.085], [0.3, -0.085], [0.3, 0.085], [-0.3, 0.085]]), circ(-0.34, 0.1, 0.13), circ(-0.34, -0.1, 0.13), circ(0.34, 0.1, 0.13), circ(0.34, -0.1, 0.13)]),
+        // zwei Achtelnoten mit dickem Balken
+        "notes" => union_many(&[
+            poly(&ss::ellipse(-0.25, -0.3, 0.17, 0.13, 0.35, 32)),
+            poly(&ss::ellipse(0.25, -0.22, 0.17, 0.13, 0.35, 32)),
+            poly(&[[-0.2, -0.3], [-0.09, -0.3], [-0.09, 0.3], [-0.2, 0.3]]),
+            poly(&[[0.3, -0.22], [0.41, -0.22], [0.41, 0.4], [0.3, 0.4]]),
+            poly(&[[-0.2, 0.14], [0.41, 0.22], [0.41, 0.42], [-0.2, 0.34]]),
+        ]),
+        "triangle" => ngon(3, 0.5, PI / 2.0),
+        "tridown" => ngon(3, 0.5, -PI / 2.0),
+        "square" => ngon(4, 0.5, PI / 4.0),
+        "plus" => union_many(&[poly(&[[-0.15, -0.46], [0.15, -0.46], [0.15, 0.46], [-0.15, 0.46]]), poly(&[[-0.46, -0.15], [0.46, -0.15], [0.46, 0.15], [-0.46, 0.15]])]),
+        "lens" => polyclip::run(Op::Intersection, &[circ(-0.3, 0.0, 0.583), circ(0.3, 0.0, 0.583)]).ok()?,
+        // Funkeln: vier Spitzen mit runden Buchten
+        "spark" => poly(&(0..64).map(|i| 2.0 * PI * i as f64 / 64.0).map(|a| [0.5 * a.cos().signum() * a.cos().abs().powf(2.4), 0.5 * a.sin().signum() * a.sin().abs().powf(2.4)]).collect::<Vec<_>>()),
         "egg" | "bunny" | "pumpkin" | "bat" | "flower" | "butterfly" | "sun" | "shell" | "leaf" | "acorn" | "mushroom" => ss::season_outline(id)?,
-        _ => return None,
+        _ => {
+            // die übrigen Formen: ein großer Umriss (kräftiger) oder die Außenlinie eines Symbols
+            let ring = match crate::contours::contour(id, 1.0) {
+                Some(r) => r,
+                None => crate::symbols::area(id).into_iter().next()?.into_iter().next()?.into_iter().map(|q| [q[0] / 100.0, q[1] / 100.0]).collect::<Vec<XY>>(),
+            };
+            vec![vec![thin(&ring, 0.0016)]]
+        }
     })
+}
+/// weniger Punkte: alles, was höchstens `tol` neben der Linie liegt, fällt weg (Douglas-Peucker, geschlossener Ring)
+pub fn thin(ring: &[XY], tol: f64) -> Vec<XY> {
+    fn part(p: &[XY], tol: f64, out: &mut Vec<XY>) {
+        let (a, b) = (p[0], p[p.len() - 1]);
+        let l = (b[0] - a[0]).hypot(b[1] - a[1]);
+        let off = |q: &XY| if l > 1e-12 { ((b[0] - a[0]) * (q[1] - a[1]) - (b[1] - a[1]) * (q[0] - a[0])).abs() / l } else { (q[0] - a[0]).hypot(q[1] - a[1]) };
+        let far = p.iter().enumerate().skip(1).take(p.len().saturating_sub(2)).map(|(i, q)| (i, off(q))).max_by(|x, y| x.1.total_cmp(&y.1));
+        match far {
+            Some((i, d)) if d > tol => {
+                part(&p[..=i], tol, out);
+                part(&p[i..], tol, out);
+            }
+            _ => out.push(a),
+        }
+    }
+    let Some(&first) = ring.first() else { return vec![] };
+    let far = (0..ring.len()).max_by(|a, b| { let d = |i: usize| (ring[i][0] - first[0]).hypot(ring[i][1] - first[1]); d(*a).total_cmp(&d(*b)) }).unwrap_or(0);
+    let mut out = vec![];
+    if far > 0 {
+        part(&ring[..=far], tol, &mut out);
+        part(&ring[far..].iter().copied().chain([first]).collect::<Vec<_>>(), tol, &mut out);
+    }
+    out
 }
 
 fn ring_area(r: &[XY]) -> f64 {

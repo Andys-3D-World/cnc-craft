@@ -45,7 +45,10 @@ impl Pic {
     }
 }
 
-pub const MOTIF_KINDS: [&str; 9] = ["heart", "star", "leaf", "flower", "butterfly", "cloud", "clover", "bear", "cat"];
+pub const MOTIF_KINDS: [&str; 24] = [
+    "heart", "star", "leaf", "flower", "butterfly", "cloud", "clover", "bear", "cat", "bunny", "dog", "fox", "owl", "penguin", "frog", "pig", "whale", "crown", "tulip", "mushroom", "apple", "strawberry", "sun",
+    "drop",
+];
 
 /// Werte in der Reihenfolge von read() in birthLetterGen.ts (so werden sie gespeichert)
 #[derive(Clone, Debug, PartialEq)]
@@ -676,7 +679,7 @@ impl Generator for BirthLetter {
         super::form::wide(ui, "motifs", |ui| ui.horizontal_wrapped(|ui| {
             for m in MOTIF_KINDS {
                 let mut on = o.motifs.iter().any(|x| x == m);
-                if crate::controls::check(ui, &mut on, tx.t(&format!("birth.motif.{m}"))).changed() {
+                if crate::controls::check(ui, &mut on, super::name_of(tx, "birth.motif.", m)).changed() {
                     o.motifs.retain(|x| x != m);
                     if on {
                         o.motifs.push(m.to_string());
@@ -914,7 +917,7 @@ mod tests {
             "birth.warnInfo", "birth.warnLetter", "birth.place", "birth.done", "nat.date.months", "nat.date.long", "nat.date.iso", "birth.images", "birth.imageLoad", "birth.imageFail", "birth.imagesHint"]
             .map(String::from)
             .to_vec();
-        keys.extend(MOTIF_KINDS.iter().map(|m| format!("birth.motif.{m}")));
+        keys.extend(MOTIF_KINDS.iter().map(|m| [format!("birth.motif.{m}"), format!("form.{m}")].into_iter().find(|k| tx.has_key(k)).unwrap_or_default()));
         assert!(super::super::boxkit::missing(&keys).is_empty(), "{:?}", super::super::boxkit::missing(&keys));
         // zwölf Monatsnamen in jeder Sprache
         for (l, _) in crate::texts::LANGS {

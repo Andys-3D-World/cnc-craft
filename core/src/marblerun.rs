@@ -9,7 +9,7 @@ use std::f64::consts::PI;
 #[cfg(test)]
 pub const KINDS: [&str; 2] = ["zigzag", "curve"];
 /// Form der Rückwand über der Bahn
-pub const TOPS: [&str; 3] = ["arch", "house", "flat"];
+pub use crate::motifs::TOPS;
 
 #[derive(Clone, Debug, PartialEq)]
 pub struct Opts {
@@ -76,6 +76,13 @@ fn wall(o: &Opts, h: f64) -> (Multi, Option<[f64; 4]>) {
         return (rect(0.0, 0.0, w, h), None);
     }
     let mut p: Vec<XY> = vec![[0.0, 0.0], [w, 0.0]];
+    if let Some(e) = crate::motifs::ridge(&o.top, w, o.head) {
+        p.extend(e.into_iter().map(|q| [q[0] + r, q[1] + h]));
+        // Text dort, wo der Aufsatz breit genug ist; er darf ein Stück in die Wand darunter reichen
+        let up: Vec<XY> = p[2..].iter().copied().chain([[0.0, h - 0.1 * o.head], [w, h - 0.1 * o.head]]).collect();
+        let field = crate::contours::field(&up, 3.0, 0.08 * o.head);
+        return (area_of(p), field);
+    }
     let (half, low, high) = match o.top.as_str() {
         "house" => {
             p.extend([[w, h], [r, h + o.head], [0.0, h]]);

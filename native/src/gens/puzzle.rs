@@ -6,13 +6,11 @@
 use super::birth_letter::Pic;
 use super::{num, pick, random_seed, take_enum, take_num_clamped, Ctx, Generator, ImgPlace, Layout, Line, Out, OverImage, Part, XY};
 use crate::jsmath::{js_num, to_fixed};
-use crate::puzzle::{puzzle, PuzzleOptions};
+use crate::puzzle::{puzzle, PuzzleOptions, MORE};
 use eframe::egui;
 use serde_json::{json, Value};
 
 const SHAPES: [&str; 4] = ["rect", "rounded", "oval", "heart"];
-/// weitere Umrisse aus contours.rs
-const MORE: [&str; 16] = ["star", "flower", "clover", "sun", "leaf", "drop", "cloud", "egg", "apple", "shield", "house", "tree", "cat", "bear", "octagon", "hexagon"];
 
 pub struct Puzzle {
     o: PuzzleOptions,

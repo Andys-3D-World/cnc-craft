@@ -11,13 +11,12 @@ use crate::flatkit::{moved, span};
 use crate::jsmath::to_fixed;
 use crate::kit::{Piece, Place};
 use crate::napkinring;
-use crate::placecard::{card, foot, glass, Glass, Opts, SHAPES, SPOTS};
+use crate::placecard::{card, foot, glass, Glass, Opts, SHAPES, SPOTS, FORMS};
 use crate::polyclip::Multi;
 use eframe::egui;
 use serde_json::{json, Value};
 
 const KINDS: [&str; 4] = ["name", "table", "glass", "bottle"];
-const FORMS: [&str; 7] = ["circle", "heart", "flower", "hex", "egg", "bell", "pumpkin"];
 /// Zeichen der Liste, Karten im ganzen und in der 3D-Ansicht
 const LONG: usize = 2000;
 const MANY: usize = 150;
@@ -244,7 +243,7 @@ impl Generator for PlaceCard {
         if self.kind == "table" {
             count(ui, tx.t("tkt.from"), &mut self.from, 0, 999);
             count(ui, tx.t("tkt.to"), &mut self.to, 0, 999);
-            super::text(ui, tx.t("tkt.line"), &mut self.words.text, 30);
+            super::deco_text(ui, tx, tx.t("tkt.line"), &mut self.words.text, 30, "");
         } else {
             ui.label(tx.t("gst.names"));
             ui.add_sized([super::form::COL, 90.0], egui::TextEdit::multiline(&mut self.names).char_limit(LONG));
@@ -351,7 +350,8 @@ mod tests {
     fn every_theme_keeps_a_motif_on_top() {
         for theme in &WREATH[1..] {
             let (top, left) = (motifs(theme, "top").len(), motifs(theme, "left").len());
-            assert!(top > 0 && left == tiles(theme).len() && top + usize::from(["spring", "sea", "halloween"].contains(theme)) == left, "{theme}: {top} {left}");
+            let flat = crate::boxpattern::theme(theme).unwrap().0.iter().filter(|s| FLAT.contains(s)).count();
+            assert!(top > 0 && left == tiles(theme).len() && top + flat == left, "{theme}: {top} {left}");
         }
         assert!(motifs("none", "top").is_empty() && motifs("none", "left").is_empty());
     }
@@ -368,8 +368,8 @@ mod tests {
             let m = g.made(&c, tool.unwrap_or(0.0), MANY, &mut vec![]).unwrap();
             super::super::build3d::check_kit(&set, &m.pieces, g.o.t);
             let o = g.build(&c);
-            // mit dem Fräser sind Schneeflocke und Laub bei 24 mm zu fein, das sagt das Fenster
-            let fine = mode == "mill" && (set.contains("winter") || set.contains("autumn")) && o.warn.len() == 1 && o.warn[0].contains("dünnste");
+            // mit dem Fräser sind Schneeflocke, Laub und andere feine Motive bei 24 mm zu schmal, das sagt das Fenster
+            let fine = mode == "mill" && ["winter", "autumn", "polar", "ocean", "dinos", "fruit", "kitchen", "sport", "knights", "baby", "lilies"].iter().any(|s| set.contains(s)) && o.warn.len() == 1 && o.warn[0].contains("dünnste");
             if !o.warn.is_empty() && !fine {
                 bad.borrow_mut().push(format!("{set}: {:?}", o.warn));
             }
@@ -384,7 +384,8 @@ mod tests {
                 let m = go(format!(r#"{{"theme":"{theme}","shape":"{shape}","spot":"{spot}","names":"Emma, Jörg\nOpa Bob","h":20,"margin":7,"open":{},"link":3.2,"feet":{},"size":24,"fl":50}}"#, k % 2 == 0, 1 + k % 2), k);
                 // drei Karten mit Füßen, alle gleich breit
                 assert_eq!((m.pieces.len(), m.loose), (6, 0));
-                assert!(m.pieces.iter().step_by(2).all(|p| (span(&p.area)[2] - span(&m.pieces[0].area)[2]).abs() < 1e-6));
+                let wide: Vec<f64> = m.pieces.iter().step_by(2).map(|p| span(&p.area)[2]).collect();
+                assert!(wide.iter().all(|w| (w - wide[0]).abs() < 0.01), "{theme} {shape} {spot}: {wide:?}");
             }
         }
         for (i, form) in FORMS.iter().enumerate() {

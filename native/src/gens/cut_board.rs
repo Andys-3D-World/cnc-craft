@@ -253,9 +253,21 @@ mod tests {
     use crate::texts::Texts;
 
     #[test]
-    fn every_board_can_be_made() {
+    fn every_board_can_be_made_1() {
+        boards(0);
+    }
+    #[test]
+    fn every_board_can_be_made_2() {
+        boards(1);
+    }
+    #[test]
+    fn every_board_can_be_made_3() {
+        boards(2);
+    }
+    /// jede dritte Form: so laufen die Tests nebeneinander
+    fn boards(part: usize) {
         let tx = Texts::new("de");
-        for (i, shape) in SHAPES.iter().enumerate() {
+        for (i, shape) in SHAPES.iter().enumerate().filter(|(i, _)| i % 3 == part) {
             for (mode, tool, gw) in [("laser", None, 8.0), ("mill", Some(3.0), 8.0), ("mill", Some(8.0), 8.0)] {
                 let c = Ctx { tx: &tx, bed: [1600.0, 1200.0], mode, tool_d: tool };
                 let set = json!({ "shape": shape, "gw": gw, "wells": i % 2, "hang": 12, "names": if i % 3 == 0 { "" } else { "Emma, Opa" }, "n": 3, "place": PLACES[i % 3], "w": 300 }).to_string();

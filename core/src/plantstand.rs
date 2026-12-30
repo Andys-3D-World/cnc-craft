@@ -1,6 +1,7 @@
 //! PFLANZENSTÄNDER in drei Arten: `cross` = Platte auf einem Kreuzfuß, `hold` = Kreuzfuß mit Armen, zwischen denen der Topf steht,
 //! `stairs` = Blumentreppe mit zwei Seiten. Die Kreuze stecken mit halben Schlitzen ineinander. Wie viel es trägt, wird nicht berechnet.
 //! Mitte bei x = y = 0 (Treppe: links vorn bei 0), der Boden ist z = 0.
+use crate::contours::{all_but, ALL};
 use crate::flatkit::{area_of, circle, rect, round_rect, slot, soften, union, XY};
 use crate::kit::{mortises, plate, tabs, tenons, with_tenons, Piece, Place};
 use crate::motifs::{put, widest};
@@ -11,7 +12,7 @@ use std::f64::consts::PI;
 const KINDS: [&str; 3] = ["cross", "hold", "stairs"];
 pub const SHAPES: [&str; 3] = ["round", "octagon", "square"];
 /// weitere Umrisse aus contours.rs
-pub const MORE: [&str; 11] = ["hexagon", "heart", "flower", "clover", "star", "sun", "leaf", "cloud", "egg", "apple", "cat"];
+pub const MORE: [&str; ALL.len() - 1] = all_but(&["octagon"]);
 
 #[derive(Clone, Debug, PartialEq)]
 pub struct Opts {

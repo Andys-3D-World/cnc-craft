@@ -1,5 +1,6 @@
 //! SPARDOSE: eine Kiste mit Zinken oder eine Figur aus Schichten auf einem Sockel (vorn, Scheibe, Ringe, hinten). Oben ist der
 //! Schlitz für die Münzen, vorn ein Fenster, hinten unten die Öffnung zum Leeren.
+use crate::contours::{join, ALL};
 use crate::boxpattern::tile;
 use crate::flatkit::{area_of, circle, cut, rect, round_rect, soften, span, tidy, union, XY};
 use crate::kit::{closed_box, plate, Piece, Place};
@@ -10,7 +11,7 @@ use crate::seasonshapes::{ellipse, stroke};
 
 #[cfg(test)]
 const BODIES: [&str; 6] = ["box", "pig", "house", "heart", "round", "frame"];
-pub const WINDOWS: [&str; 5] = ["shape", "round", "heart", "star", "none"];
+pub const WINDOWS: [&str; ALL.len() + 1] = join(&["shape", "round", "none"], &["flower", "bunny"]);
 /// Öffnung hinten: Stopfen aus Gummi, Deckel mit zwei Schrauben, keine
 pub const DOORS: [&str; 3] = ["plug", "cover", "none"];
 /// Loch für die Schrauben des Deckels (M3)

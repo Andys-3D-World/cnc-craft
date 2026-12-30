@@ -150,11 +150,56 @@ pub fn ribbon(p: &[XY], width: f64) -> Multi {
 /// Die dünnste Wand (mm, Stelle): vom Rand senkrecht ins Material bis zur Wand gegenüber, dazu von jeder Ecke einer Öffnung zum
 /// nächsten Rand. Spitzen (Haken am g, Füßchen) zählen nicht: Dort laufen zwei Wände zusammen, es ist kein Steg
 pub fn thinnest(m: &Multi) -> Option<(f64, XY)> {
+    thin(m, true)
+}
+/// Kanten nach Feldern eines Rasters: so fragt ein kurzer Strahl nur die Kanten in seiner Nähe
+struct Fields {
+    at: XY,
+    cell: f64,
+    n: [usize; 2],
+    list: Vec<Vec<u32>>,
+}
+impl Fields {
+    fn new(edges: &[(XY, XY)], b: [f64; 4]) -> Self {
+        let cell = ((b[2] - b[0]).max(b[3] - b[1]) / 64.0).max(1e-3);
+        let n = [((b[2] - b[0]) / cell) as usize + 1, ((b[3] - b[1]) / cell) as usize + 1];
+        let mut f = Self { at: [b[0], b[1]], cell, n, list: vec![vec![]; n[0] * n[1]] };
+        for (i, (a, b)) in edges.iter().enumerate() {
+            let r = f.range(*a, *b);
+            for y in r[1]..=r[3] {
+                for x in r[0]..=r[2] {
+                    f.list[y * n[0] + x].push(i as u32);
+                }
+            }
+        }
+        f
+    }
+    /// Felder, die das Rechteck um a und b berührt: [x0, y0, x1, y1]
+    fn range(&self, a: XY, b: XY) -> [usize; 4] {
+        let k = |v: f64, i: usize| (((v - self.at[i]) / self.cell).max(0.0) as usize).min(self.n[i] - 1);
+        [k(a[0].min(b[0]) - 1e-6, 0), k(a[1].min(b[1]) - 1e-6, 1), k(a[0].max(b[0]) + 1e-6, 0), k(a[1].max(b[1]) + 1e-6, 1)]
+    }
+}
+/// Strahl von `q` in Richtung `n` gegen die Kante c–d: Entfernung bis zum Treffer
+fn hit(q: XY, n: XY, c: XY, d: XY) -> Option<f64> {
+    let e = [d[0] - c[0], d[1] - c[1]];
+    let det = n[0] * e[1] - n[1] * e[0];
+    if det.abs() < 1e-12 {
+        return None;
+    }
+    let g = [c[0] - q[0], c[1] - q[1]];
+    let t = (g[0] * e[1] - g[1] * e[0]) / det;
+    let v = (g[0] * n[1] - g[1] * n[0]) / det;
+    (t > 1e-6 && (0.0..1.0).contains(&v)).then_some(t)
+}
+/// `quick` = Abkürzungen, die am Ergebnis nichts ändern
+fn thin(m: &Multi, quick: bool) -> Option<(f64, XY)> {
     let edges: Vec<(XY, XY)> = m.iter().flatten().flat_map(|r| r.windows(2).map(|w| (w[0], w[1]))).filter(|(a, b)| a != b).collect();
     let mut best: Option<(f64, XY)> = None;
     // große Teile gröber abtasten, jede Kante aber mindestens einmal
     let all = span(m);
     let step = ((all[2] - all[0]).hypot(all[3] - all[1]) / 600.0).max(1.5);
+    let fields = (quick && edges.len() > 40).then(|| Fields::new(&edges, all));
     for (a, b) in &edges {
         let l = (b[0] - a[0]).hypot(b[1] - a[1]);
         let u = [(b[0] - a[0]) / l, (b[1] - a[1]) / l];
@@ -164,17 +209,18 @@ pub fn thinnest(m: &Multi) -> Option<(f64, XY)> {
             let q = [a[0] + u[0] * s, a[1] + u[1] * s];
             // welche Seite Material ist, sagt die Zahl der Wände davor (gerade oder ungerade)
             for n in [[-u[1], u[0]], [u[1], -u[0]]] {
-                let (mut near, mut face, mut walls) = (f64::MAX, 0.0, 0);
-                for (c, d) in &edges {
-                    let e = [d[0] - c[0], d[1] - c[1]];
-                    let det = n[0] * e[1] - n[1] * e[0];
-                    if det.abs() < 1e-12 {
+                // steht bis zur bisher dünnsten Stelle gar keine Wand im Weg, ist hier nichts zu finden
+                if let (Some(f), Some(b)) = (&fields, best) {
+                    let r = f.range(q, [q[0] + n[0] * b.0, q[1] + n[1] * b.0]);
+                    let near = |i: &u32| hit(q, n, edges[*i as usize].0, edges[*i as usize].1).is_some_and(|t| t < b.0);
+                    if (r[2] - r[0] + 1) * (r[3] - r[1] + 1) <= 64 && !(r[1]..=r[3]).any(|y| (r[0]..=r[2]).any(|x| f.list[y * f.n[0] + x].iter().any(near))) {
                         continue;
                     }
-                    let g = [c[0] - q[0], c[1] - q[1]];
-                    let t = (g[0] * e[1] - g[1] * e[0]) / det;
-                    let v = (g[0] * n[1] - g[1] * n[0]) / det;
-                    if t > 1e-6 && (0.0..1.0).contains(&v) {
+                }
+                let (mut near, mut face, mut walls) = (f64::MAX, 0.0, 0);
+                for (c, d) in &edges {
+                    if let Some(t) = hit(q, n, *c, *d) {
+                        let e = [d[0] - c[0], d[1] - c[1]];
                         walls += 1;
                         if t < near {
                             (near, face) = (t, (e[0] * u[0] + e[1] * u[1]).abs() / e[0].hypot(e[1]));
@@ -191,6 +237,11 @@ pub fn thinnest(m: &Multi) -> Option<(f64, XY)> {
     for (v, cone) in &ends {
         let mut near: Option<(f64, XY)> = None;
         for (a, b) in &edges {
+            // weiter weg als die bisher dünnste Stelle: zählt nicht
+            let far = |r: f64| a[0].min(b[0]) > v[0] + r || a[0].max(b[0]) < v[0] - r || a[1].min(b[1]) > v[1] + r || a[1].max(b[1]) < v[1] - r;
+            if quick && best.is_some_and(|b| far(b.0 + 1e-6)) {
+                continue;
+            }
             let e = [b[0] - a[0], b[1] - a[1]];
             let k = (((v[0] - a[0]) * e[0] + (v[1] - a[1]) * e[1]) / (e[0] * e[0] + e[1] * e[1])).clamp(0.0, 1.0);
             let q = [a[0] + e[0] * k, a[1] + e[1] * k];
@@ -441,6 +492,23 @@ pub fn sheet(file: &str, list: &[(Multi, Multi)]) {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    /// the shortcuts in the search for the thinnest wall do not change the answer
+    #[test]
+    fn thinnest_is_the_same_with_shortcuts() {
+        let mut seen = 0;
+        for id in crate::contours::ALL {
+            for (n, r) in [(0, 0.0), (5, 7.0), (9, 3.0)] {
+                let ring = crate::contours::contour(id, 90.0 + 11.0 * n as f64).unwrap();
+                let holes: Vec<Multi> = (0..n).map(|i| i as f64 * 2.4).map(|a| area_of(circle([(6.0 + 3.1 * a) * a.cos(), (6.0 + 2.3 * a) * a.sin()], r))).collect();
+                let m = cut(area_of(ring), &holes).unwrap();
+                let slow = thin(&m, false);
+                assert_eq!(thin(&m, true), slow, "{id} {n}");
+                seen += slow.is_some() as usize;
+            }
+        }
+        assert!(seen > 100, "{seen}");
+    }
 
     #[test]
     fn tiny_folds_go_away() {

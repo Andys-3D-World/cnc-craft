@@ -46,7 +46,7 @@ pub mod slot_orn;
 pub mod stamp;
 pub mod more;
 pub mod standee;
-pub mod symbols;
+pub(crate) use crate::symbols;
 pub mod thumbs;
 pub mod tiles;
 pub mod smallpart;
@@ -602,19 +602,27 @@ pub fn pick(ui: &mut egui::Ui, tx: &Texts, id: &str, label: String, v: &mut Stri
     choose(ui, id, label, v, &opts);
     *v != before
 }
-/// Name eines Auswahlwerts; die gemeinsamen Umrisse aus contours.rs (Herz, Katze …) haben ihre Namen unter `form.`
+/// Name eines Auswahlwerts; was mehrere Generatoren anbieten, hat seinen Namen unter `form.` (Umrisse aus contours.rs),
+/// `top.` (Oberkanten aus motifs.rs), `box.pat.` (Motive) oder `sym.` (Symbole)
 pub fn name_of(tx: &Texts, prefix: &str, k: &str) -> String {
     let own = format!("{prefix}{k}");
-    if !tx.has_key(&own) && crate::contours::ALL.contains(&k) { tx.t(&format!("form.{k}")) } else { tx.t(&own) }
+    let shared = || ["form.", "top.", "box.pat.", "sym."].iter().map(|p| format!("{p}{k}")).find(|q| tx.has_key(q));
+    if tx.has_key(&own) { tx.t(&own) } else { tx.t(&shared().unwrap_or(own)) }
 }
 /// Formen eines Generators und dahinter die gemeinsamen Umrisse
 pub fn forms(own: &[&'static str], more: &[&'static str]) -> Vec<&'static str> {
     [own, more].concat()
 }
-/// Auswahl mit Beschriftung: als Bilder, wo es welche gibt (thumbs.rs), sonst als Knöpfe oder Liste
+/// Auswahl mit Beschriftung: als Bilder, wo es welche gibt (thumbs.rs; Motive und Anlässe: more.rs), sonst als Knöpfe oder Liste
 pub fn choose(ui: &mut egui::Ui, id: &str, label: String, v: &mut String, opts: &[(String, String)]) {
+    #[cfg(test)]
+    tests::OFFERED.with(|l| l.borrow_mut().push((id.to_string(), opts.to_vec())));
     if thumbs::has(id) {
         thumbs::choice(ui, id, label, v, opts);
+        return;
+    }
+    if more::are_motifs(opts) {
+        more::motifs(ui, id, label, v, opts);
         return;
     }
     ui.label(label);
@@ -634,10 +642,11 @@ pub fn tick(ui: &mut egui::Ui, on: bool, v: &mut bool) -> bool {
     r
 }
 
-/// Textfeld
 /// Anlässe der Textvorschläge (Texte `say.<anlass>` und `say.<anlass>.1` … `.3`)
-pub const OCCASIONS: [&str; 14] =
-    ["christmas", "newyear", "easter", "spring", "summer", "autumn", "winter", "halloween", "valentine", "wedding", "birthday", "baby", "family", "thanks"];
+pub const OCCASIONS: [&str; 22] = [
+    "christmas", "newyear", "easter", "spring", "summer", "autumn", "winter", "halloween", "valentine", "wedding", "birthday", "baby", "family", "thanks", "friends", "home", "kitchen", "garden",
+    "workshop", "pets", "school", "sport",
+];
 
 /// Textfeld für Deko-Texte: daneben ein Knopf mit fertigen Sprüchen nach Anlass (Jahreszeiten, Feste); `hint` = grauer
 /// Platzhalter (leer = keiner)
@@ -690,9 +699,14 @@ pub fn say_menu(ui: &mut egui::Ui, tx: &Texts, v: &mut String, max: usize) -> bo
     changed
 }
 
+/// Textfeld
 pub fn text(ui: &mut egui::Ui, label: String, v: &mut String, max: usize) -> bool {
+    text_hint(ui, label, v, max, "")
+}
+/// Textfeld mit grauem Beispiel
+pub fn text_hint(ui: &mut egui::Ui, label: String, v: &mut String, max: usize, hint: &str) -> bool {
     ui.label(label);
-    let r = ui.add_sized([form::COL, form::FIELD_H], crate::theme::line(v).char_limit(max)).changed();
+    let r = ui.add_sized([form::COL, form::FIELD_H], crate::theme::line(v).char_limit(max).hint_text(hint)).changed();
     ui.end_row();
     r
 }
@@ -1805,6 +1819,70 @@ mod tests {
                 }
             }
         }
+    }
+
+    thread_local! {
+        /// every choice drawn so far (id, values with their names), written by `choose`
+        pub static OFFERED: std::cell::RefCell<Vec<(String, Vec<(String, String)>)>> = const { std::cell::RefCell::new(Vec::new()) };
+    }
+    /// All generators on the same level: opens every template of every generator and looks at the choices it offers. Each value
+    /// has a name, shared outlines and motifs are shown as pictures, and whoever offers them offers (nearly) all of them –
+    /// so a new outline or motif cannot reach one generator only.
+    #[test]
+    fn every_generator_offers_the_same_outlines_and_motifs() {
+        use crate::{boxpattern, contours};
+        let ctx = egui::Context::default();
+        crate::theme::apply(&ctx);
+        let mut seen = std::collections::BTreeMap::new();
+        for (lang, _) in crate::texts::LANGS {
+            let tx = Texts::new(lang);
+            let c = Ctx { tx: &tx, bed: [1000.0, 1000.0], mode: "laser", tool_d: None };
+            for g in all().iter_mut() {
+                // alle Vorlagen, in einer Sprache genügt; die übrigen Sprachen nur mit den Vorgaben
+                let mut sets = vec![g.save(), json!({ "theme": "all" }).to_string()];
+                for (k, v) in limits_of(g.as_mut()).into_iter().filter(|(k, _)| lang == "en" && ["kind", "type", "build"].contains(&k.as_str())) {
+                    let list = v["options"].as_array().cloned().unwrap_or_default();
+                    sets.extend(list.iter().map(|x| json!({ k.clone(): x }).to_string()));
+                }
+                for s in sets {
+                    g.load(&s);
+                    let input = egui::RawInput { screen_rect: Some(Rect::from_min_size(egui::Pos2::ZERO, Vec2::new(1200.0, 9000.0))), ..Default::default() };
+                    let _ = ctx.run_ui(input, |ui| form::grid(ui, "t", |ui| g.fields(ui, &c)));
+                    for (id, opts) in OFFERED.with(|l| std::mem::take(&mut *l.borrow_mut())) {
+                        for (v, name) in &opts {
+                            assert!(!name.is_empty() && !(name.contains('.') && name.ends_with(v.as_str())), "{lang} {} {id}: {v} has no name ({name})", g.key());
+                        }
+                        // mit einem Anlass zeigt die Auswahl nur, was dazu passt: die längste Liste zählt
+                        let old = seen.entry((g.key(), id)).or_insert_with(Vec::new);
+                        if opts.len() > old.len() {
+                            *old = opts;
+                        }
+                    }
+                }
+            }
+        }
+        let shown = |id: &str, o: &[(String, String)]| thumbs::has(id) || more::are_motifs(o);
+        let mut bad = vec![];
+        for ((g, id), opts) in &seen {
+            // die Auswahl der Anlässe (Weihnachten, Ostern …) ist keine Motiv-Liste, auch wenn die Kennungen gleich heißen
+            if opts.iter().all(|o| crate::themes::THEMES.contains(&o.0.as_str())) {
+                continue;
+            }
+            let count = |l: &[&str]| opts.iter().filter(|o| l.contains(&o.0.as_str())).count();
+            let motifs: Vec<&str> = boxpattern::THEMES.iter().map(|t| t.0).filter(|t| !contours::ALL.contains(t)).collect();
+            let (shapes, motifs) = (count(&contours::ALL), count(&motifs));
+            if shapes > 5 || motifs > 5 {
+                assert!(shown(id, opts), "{g} {id}: no pictures");
+                println!("{g} {id}: {shapes} outlines, {motifs} motifs, {} in all", opts.len());
+            }
+            // who offers half of them has to offer more than that: a forgotten list stays at the old number
+            // Wort-Plättchen: nur Umrisse, die unten breit genug für die Schriftzeile sind
+            if *id != "wt-shape" && ((6..18).contains(&shapes) || (6..38).contains(&motifs)) {
+                bad.push(format!("{g} {id}: only {shapes} outlines, {motifs} motifs"));
+            }
+        }
+        assert!(bad.is_empty(), "{bad:#?}");
+        assert!(seen.len() > 150, "{}", seen.len());
     }
 
     #[test]

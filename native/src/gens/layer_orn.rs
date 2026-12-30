@@ -22,7 +22,11 @@ use eframe::egui;
 use serde_json::{json, Value};
 
 /// Formen mit genug Platz für ein Fenster (ohne Schneeflocke: ihre Arme wären zu schmal)
-const SHAPES: [&str; 25] = ["ball", "bell", "heart", "tree", "star", "arch", "egg", "pumpkin", "ghost", "bat", "flower", "bunny", "butterfly", "sun", "shell", "leaf", "acorn", "mushroom", "clover", "drop", "cloud", "apple", "shield", "cat", "bear"];
+const SHAPES: [&str; 39] = [
+    "ball", "bell", "heart", "tree", "star", "arch", "egg", "pumpkin", "ghost", "bat", "flower", "bunny", "butterfly", "sun", "shell", "leaf", "acorn", "mushroom",
+    "clover", "drop", "cloud", "apple", "shield", "cat", "bear", "badge", "crown", "gem", "pear", "strawberry", "tulip", "dog", "fox", "pig", "frog", "owl", "penguin", "fish",
+    "whale",
+];
 /// eigene Formen dieses Anhängers (Texte `lo.shape.*`)
 const OWN_SHAPES: [&str; 4] = ["house", "lantern", "globe", "custom"];
 const HANGERS: [&str; 2] = ["hole", "ring"];

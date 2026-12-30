@@ -48,7 +48,8 @@ fn old_cat(id: &str) -> &'static str {
 
 /// Umriss eines Symbols (etwa 100er-Feld, Y nach oben); leer bei unbekannter Kennung
 pub fn area(id: &str) -> Multi {
-    if symbols::known(id) {
+    // ältere Symbole mit derselben Kennung (Krone, Note) behalten ihre Zeichnung: sie stehen in Projekten
+    if symbols::known(id) && !crate::nameicons::known(id) {
         return symbols::area(id);
     }
     let m = name_gen::symbol_d(id).map(|d| name_gen::sample_path(&d)).unwrap_or_default();
@@ -64,7 +65,7 @@ pub fn library() -> &'static [(&'static str, Vec<Tile>)] {
             .iter()
             .map(|cat| {
                 let mut v: Vec<Tile> = old.iter().filter(|(id, _)| old_cat(id) == *cat).map(|(id, key)| Tile::new(id, key.clone())).collect();
-                v.extend(symbols::ids(cat).map(|id| Tile::new(id, format!("sym.{id}"))));
+                v.extend(symbols::ids(cat).filter(|id| !crate::nameicons::known(id)).map(|id| Tile::new(id, format!("sym.{id}"))));
                 (*cat, v)
             })
             .collect()
@@ -85,6 +86,8 @@ fn face(cat: &str) -> &'static str {
     match cat {
         "animals" => "paw",
         "nature" => "clover",
+        "food" => "cupcake",
+        "tools" => "hammer",
         "party" => "gift",
         "hobby" => "car",
         "home" => "house",
@@ -155,7 +158,8 @@ mod tests {
     #[test]
     fn the_library_is_complete() {
         let all: Vec<&Tile> = library().iter().flat_map(|c| &c.1).collect();
-        assert!(all.len() > 130, "{}", all.len());
+        assert!(all.len() > 200, "{}", all.len());
+        println!("{} symbols", all.len());
         for (l, _) in crate::texts::LANGS {
             let tx = Texts::new(l);
             for k in all.iter().map(|t| t.key.clone()).chain(symbols::CATS.iter().map(|c| format!("sym.cat.{c}"))) {

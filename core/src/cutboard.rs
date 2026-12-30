@@ -2,13 +2,16 @@
 //! Rille und Mulden entstehen nur mit der Fräse. Ist der Fräser so breit wie die Rille, fährt er einmal auf ihrer Mittellinie,
 //! sonst wird sie als Tasche ausgeräumt.
 //! Lage: x nach rechts, y nach oben, die Mitte des Bretts (ohne Griff) ist (0, 0). Platten in mm.
+use crate::contours::{join, ALL};
 use crate::flatkit::{area_of, circle, cut, rect, ribbon, round_rect, soften, span, tidy_by, union, XY};
 use crate::motifs::{gap, widest};
 use crate::polyclip::Multi;
 use crate::polyoffset::{offset_polygon, polygon_area};
 use crate::seasonshapes::{ellipse, smooth_half};
 
-pub const SHAPES: [&str; 9] = ["rect", "paddle", "round", "pizza", "oval", "apple", "pear", "pig", "fish"];
+pub const SHAPES: [&str; ALL.len() + 5] = join(&["rect", "paddle", "round", "pizza", "oval"], &[]);
+/// davon hier gezeichnet (mit Stiel, Schwanz oder Flosse), der Rest kommt aus contours.rs
+const DRAWN: [&str; 4] = ["apple", "pear", "pig", "fish"];
 pub const PLACES: [&str; 3] = ["bottom", "middle", "handle"];
 
 #[derive(Clone, Debug, PartialEq)]
@@ -86,6 +89,12 @@ fn figure(id: &str, w: f64) -> Result<(Vec<XY>, Vec<XY>, XY), String> {
             let tail = ribbon(&(0..=60).map(|i| 0.4 + 5.4 * i as f64 / 60.0).map(|a| [-445.0 - 6.0 * a + 42.0 * a.sin(), 50.0 + 66.0 * (1.0 - a.cos())]).collect::<Vec<_>>(), 45.0);
             (el(-50.0, 20.0, 400.0, 245.0, 0.0), vec![area_of(el(300.0, 50.0, 160.0, 170.0, 0.0)), area_of(round_rect(380.0, -60.0, 500.0, 100.0, 30.0)), ear, leg(-320.0), leg(100.0), tail], [12.0, 25.0], [375.0, 95.0])
         }
+        id if !DRAWN.contains(&id) => {
+            // Umriss aus contours.rs; wohin das Loch kommt, sucht `board`
+            let r = crate::boxpattern::thin(&crate::contours::contour(id, w).ok_or("small")?, 0.03);
+            let r = r.into_iter().map(|q| [q[0] * 1000.0 / w, q[1] * 1000.0 / w]).collect();
+            (r, vec![], [25.0, 25.0], [0.0; 2])
+        }
         _ => {
             let tail = area_of(vec![[100.0, 0.0], [230.0, -80.0], [480.0, -230.0], [420.0, 0.0], [480.0, 230.0], [230.0, 80.0]]);
             (el(-130.0, 0.0, 370.0, 250.0, 0.0), vec![tail], [25.0, 60.0], [370.0, 0.0])
@@ -97,6 +106,13 @@ fn figure(id: &str, w: f64) -> Result<(Vec<XY>, Vec<XY>, XY), String> {
     let more: Vec<Multi> = more.into_iter().map(|m| m.into_iter().map(|p| p.into_iter().map(small).collect()).collect()).collect();
     let all = tidy(soften(&biggest(union(area_of(body.clone()), &more)?), round[0] * k, round[1] * k));
     Ok((all, body, [at[0] * k, at[1] * k]))
+}
+/// höchste Stelle, um die herum überall `need` Holz ist; bei zwei Ohren die linke
+fn highest(ring: &[XY], need: f64) -> Option<XY> {
+    let b = span(&area_of(ring.to_vec()));
+    (0..=120).map(|i| b[3] - need - (b[3] - b[1]) * i as f64 / 120.0).find_map(|y| {
+        (0..=120).map(|j| [b[0] + (b[2] - b[0]) * j as f64 / 120.0, y]).filter(|q| gap(ring, *q) >= need).min_by(|p, q| (p[0].abs(), p[0]).partial_cmp(&(q[0].abs(), q[0])).unwrap_or(std::cmp::Ordering::Equal))
+    })
 }
 /// freie Strecke links und rechts von `cx` in einem Streifen von `y` bis `y + h`
 fn free(ring: &[XY], cx: f64, y: f64, h: f64) -> Option<XY> {
@@ -150,8 +166,9 @@ pub fn board(o: &Opts) -> Result<Board, String> {
             let b = span(&area_of(r.clone()));
             let (s, c) = (w / (b[2] - b[0]), [(b[0] + b[2]) / 2.0, (b[1] + b[3]) / 2.0]);
             let go = |q: XY| [(q[0] - c[0]) * s, (q[1] - c[1]) * s];
-            hang = Some(go(h));
-            whole = Some(tidy(r.into_iter().map(go).collect()));
+            let r = tidy(r.into_iter().map(go).collect());
+            hang = if DRAWN.contains(&id) { Some(go(h)) } else { highest(&r, o.hang / 2.0 + 9.0) };
+            whole = Some(r);
             tidy(body.into_iter().map(go).collect())
         }
     };
@@ -241,15 +258,21 @@ pub fn board(o: &Opts) -> Result<Board, String> {
             let mid = o.place != "bottom";
             let h = (if mid { 0.3 } else { 0.17 }) * d.min(w);
             let h = h.min(0.9 * (high - low));
-            let at = |y: f64| -> Option<[f64; 4]> {
-                let f = free(&inner, c[0], y, h)?;
-                let half = 0.94 * (c[0] - f[0]).min(f[1] - c[0]);
-                (keep.iter().all(|k| k.0[1] + k.1 + 4.0 < y || k.0[1] - k.1 - 4.0 > y + h || (k.0[0] - c[0]).abs() - k.1 - 4.0 > half)).then_some([c[0] - half, y, c[0] + half, y + h])
+            // Felder dieser Höhe von unten nach oben, jedes so breit wie möglich
+            let fields = |h: f64| -> Vec<[f64; 4]> {
+                let at = |y: f64| -> Option<[f64; 4]> {
+                    let f = free(&inner, c[0], y, h)?;
+                    let half = 0.94 * (c[0] - f[0]).min(f[1] - c[0]);
+                    (keep.iter().all(|k| k.0[1] + k.1 + 4.0 < y || k.0[1] - k.1 - 4.0 > y + h || (k.0[0] - c[0]).abs() - k.1 - 4.0 > half)).then_some([c[0] - half, y, c[0] + half, y + h])
+                };
+                (0..=60).map(|k| low + 1.0 + (high - low - h - 1.0).max(0.0) * k as f64 / 60.0).filter_map(at).collect()
             };
-            let all: Vec<[f64; 4]> = (0..=60).map(|k| low + 1.0 + (high - low - h - 1.0).max(0.0) * k as f64 / 60.0).filter_map(at).collect();
+            let all = fields(h);
             let wide = all.iter().map(|b| b[2] - b[0]).fold(0.0, f64::max);
             let best = if mid { all.iter().min_by(|a, b| ((a[1] + a[3]) / 2.0 - c[1]).abs().total_cmp(&((b[1] + b[3]) / 2.0 - c[1]).abs())) } else { all.iter().find(|b| b[2] - b[0] > 0.66 * wide) };
-            best.copied().filter(|b| b[2] - b[0] > 15.0 && b[3] - b[1] > 4.0)
+            let ok = |b: &[f64; 4]| b[2] - b[0] > 15.0 && b[3] - b[1] > 4.0;
+            // passt er dort nicht (unten im Herz unter einer Mulde), dann kleiner und da, wo am meisten Platz ist
+            best.copied().filter(ok).or_else(|| [1.0, 0.7, 0.45].iter().find_map(|s| fields(s * h).into_iter().filter(ok).max_by(|a, b| (a[2] - a[0]).total_cmp(&(b[2] - b[0])))))
         }
     };
     Ok(out)

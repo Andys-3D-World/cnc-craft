@@ -1,11 +1,14 @@
 //! WINDSPIEL aus Ringen, die ineinander liegen: `bend` = ein Stück Blech, die Ringe hängen oben und unten an schmalen Stegen und werden von
 //! Hand verdreht; `thread` = lose Ringe auf einer Schnur. Alles liegt um die Achse x = 0, oben hängt es an einem Loch.
+use crate::contours::{join, ALL};
 use crate::flatkit::{area_of, circle, cut, rect, soften, span, tidy, union, XY};
 use crate::kit::{Piece, Place};
 use crate::motifs::{bounds, finer, gap, put, widest};
 use crate::polyclip::Multi;
 use crate::polyoffset::{offset_polygon, polygon_area};
 
+/// Umrisse der Ringe: eigene aus boxpattern.rs, dahinter die aus contours.rs, die links und rechts gleich sind
+pub const FORMS: [&str; ALL.len() - 2] = join(&["circle", "hex", "diamond"], &["hexagon", "arch", "ghost", "tulip", "whale"]);
 #[cfg(test)]
 pub const KINDS: [&str; 2] = ["thread", "bend"];
 
@@ -180,8 +183,6 @@ mod tests {
     use crate::boxpattern::tile;
     use crate::flatkit::thinnest;
     use crate::kit::clash;
-
-    pub const FORMS: [&str; 10] = ["circle", "heart", "star", "flower", "hex", "diamond", "egg", "tree", "pumpkin", "clover"];
 
     fn defaults() -> Opts {
         Opts { kind: "bend".into(), form: tile("circle").unwrap(), size: 200.0, n: 5, ring: 8.0, gap: 4.0, link: 4.0, core: vec![], eye: 5.0, low: false, cord: 2.0, t: 1.0, turn: 15.0, tool: 0.0 }

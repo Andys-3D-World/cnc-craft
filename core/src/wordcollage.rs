@@ -4,12 +4,13 @@
 //!
 //! Gepackt wird auf einem Raster (ein Bit je Zelle) mit den echten Umrissen der Wörter, darum passt ein kleines Wort auch
 //! neben ein „L“. Die Umrisse kommen von außen (Großbuchstaben 10 mm hoch), hier ist keine Schrift nötig.
+use crate::contours::{all_but, ALL};
 use crate::nameconnect::{bounds, clean_ring, union_many, Bounds, XY};
 use crate::polyclip::Multi;
 
 pub const SHAPES: [&str; 7] = ["rect", "circle", "heart", "cloud", "house", "star", "arch"];
 /// weitere Umrisse aus contours.rs (Blume, Ei und Baum wie beim Deko-Aufsteller)
-pub const MORE: [&str; 12] = ["flower", "clover", "sun", "leaf", "drop", "egg", "apple", "shield", "tree", "cat", "bear", "hexagon"];
+pub const MORE: [&str; ALL.len() - 5] = all_but(&["heart", "cloud", "house", "star", "arch"]);
 pub const KINDS: [&str; 2] = ["joined", "engrave"];
 /// Zellen entlang der längeren Seite
 const GRID: usize = 320;

@@ -2,13 +2,14 @@
 //! * „low" und „high": zwei Seiten, vorn und hinten eine Leiste; ein hoher Ständer bekommt unten noch eine Strebe.
 //! * „round": eine runde Platte für einen Napf auf zwei Bügeln, die sich unter dem Napf kreuzen.
 //! Welt: x nach rechts, y nach hinten, z nach oben; die Mitte der Platte ist x = 0, y = 0.
+use crate::contours::{join, ALL};
 use crate::flatkit::{area_of, circle, cut, rect, round_rect, soften, tidy, tidy_by, union, XY};
 use crate::kit::{mortises, plate, tabs, tenons, with_tenons, Piece, Place, V3};
 use crate::polyclip::Multi;
 
 pub const KINDS: [&str; 3] = ["low", "high", "round"];
 pub const TOPS: [&str; 2] = ["plain", "bone"];
-pub const MOTIFS: [&str; 5] = ["paw", "bone", "fish", "heart", "none"];
+pub const MOTIFS: [&str; ALL.len() + 2] = join(&["paw", "bone", "none"], &["bunny"]);
 
 #[derive(Clone, Debug, PartialEq)]
 pub struct Opts {
@@ -361,7 +362,7 @@ mod tests {
     /// die Teile eines Motivs berühren sich nicht
     #[test]
     fn motifs_keep_wood_between_their_parts() {
-        for id in &MOTIFS[..4] {
+        for id in MOTIFS.iter().filter(|m| **m != "none") {
             let m = motif(id, [0.0; 2], 60.0);
             let b = span(&m);
             assert!((b[2] - b[0]).max(b[3] - b[1]) < 61.0 && (b[2] - b[0]).max(b[3] - b[1]) > 45.0, "{id} {b:?}");

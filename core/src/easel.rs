@@ -5,13 +5,14 @@
 //! Alles ist um denselben Winkel geneigt, deshalb treffen sich die Teile rechtwinklig und brauchen keine schrägen Schnitte.
 //! Welt: x nach rechts, y nach hinten, z nach oben, der Tisch ist z = 0. Rippen: u = nach vorn, z. Schräge Ebene: n = nach vorn aus
 //! der Lehne heraus, s = an der Lehne nach oben.
+use crate::contours::{join, ALL};
 use crate::flatkit::{area_of, circle, cut, filleted, rect, round_rect, slot, soften, tidy, tidy_by, union, XY};
 use crate::kit::{mortises, plate, tabs, tenons, with_tenons, Piece, Place, V3};
 use crate::polyclip::Multi;
 
 pub const KINDS: [&str; 3] = ["book", "plate", "easel"];
-pub const TOPS: [&str; 3] = ["arch", "house", "flat"];
-pub const MOTIFS: [&str; 7] = ["cutlery", "heart", "star", "leaf", "flower", "fish", "none"];
+pub use crate::motifs::TOPS;
+pub const MOTIFS: [&str; ALL.len() + 2] = join(&["cutlery", "none"], &[]);
 
 #[derive(Clone, Debug, PartialEq)]
 pub struct Opts {

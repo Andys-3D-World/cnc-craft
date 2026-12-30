@@ -6,7 +6,7 @@ use crate::kit::{mortises, plate, tabs, tenons, with_tenons, Piece, Place};
 use crate::nameconnect::ScoreLine;
 use crate::polyclip::Multi;
 
-pub const TOPS: [&str; 4] = ["castle", "house", "arch", "flat"];
+pub const TOPS: [&str; 9] = ["castle", "house", "arch", "flat", "gothic", "wave", "steps", "cat", "bear"];
 
 #[derive(Clone, Debug, PartialEq)]
 pub struct Opts {
@@ -148,7 +148,7 @@ pub fn tower(o: &Opts) -> Result<Tower, String> {
             "castle" => merlons(0.0, w, z, crown),
             "house" => vec![area_of(vec![[0.0, z - 1.0], [w, z - 1.0], [w, z], [w / 2.0, z + 0.45 * w], [0.0, z]])],
             "arch" => vec![area_of([[0.0, z - 1.0], [w, z - 1.0]].into_iter().chain((0..=48).map(|i| std::f64::consts::PI * i as f64 / 48.0).map(|q| [w / 2.0 + w / 2.0 * q.cos(), z + 0.3 * w * q.sin()])).collect())],
-            _ => vec![],
+            id => crate::motifs::ridge(id, w, crate::motifs::ridge_high(id) * w).map_or(vec![], |e| vec![area_of([[0.0, z - 1.0], [w, z - 1.0]].into_iter().chain(e.into_iter().map(|q| [q[0] + w / 2.0, z + q[1]])).collect())]),
         }
     };
     let mut wall = |tall: f64, y: f64, z: f64| -> Result<Multi, String> {
@@ -190,7 +190,8 @@ pub fn tower(o: &Opts) -> Result<Tower, String> {
         "castle" => crown,
         "house" => 0.45 * w,
         "arch" => 0.3 * w,
-        _ => 0.0,
+        "flat" => 0.0,
+        id => crate::motifs::ridge_high(id) * w,
     };
     Ok(Tower { pieces, size: [w + 2.0 * t, depth, h + top], text })
 }

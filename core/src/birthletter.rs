@@ -508,7 +508,8 @@ pub fn icon_lines(kind: &str) -> Vec<Line> {
         "star" => star(),
         "leaf" => leaf(),
         "flower" => flower(),
-        "cloud" | "bear" | "cat" | "clover" => contour(kind),
+        "butterfly" => butterfly(),
+        _ if crate::contours::ALL.contains(&kind) => contour(kind),
         _ => butterfly(),
     }
 }

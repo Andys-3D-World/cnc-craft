@@ -20,6 +20,10 @@ use serde::{Deserialize, Deserializer};
 use serde_json::{json, Value};
 
 const MAX_FAMILY_NAMES: usize = 12;
+/// die ersten Motive, Namen in den Texten `orn.shape.*`
+pub const FIRST: [&str; 12] = ["ball", "star", "heart", "bell", "tree", "arch", "egg", "flower", "mitten", "stocking", "hat", "snowman"];
+/// dazu alle gemeinsamen Umrisse, die der Schmuck-Generator auch kennt
+pub const MOTIFS: [&str; crate::contours::ALL.len() + 3] = crate::contours::join(&FIRST, &["star", "heart", "bell", "tree", "arch", "egg", "flower", "hexagon", "octagon"]);
 
 fn nan_num<'de, D: Deserializer<'de>>(d: D) -> Result<f64, D::Error> {
     Ok(Option::<f64>::deserialize(d)?.unwrap_or(f64::NAN))
@@ -440,6 +444,34 @@ mod tests {
             let o = FamilyOptions { layout: layout.into(), motif: "ball".into(), bar: "plain".into(), size: 80.0, hole_d: 4.0, inner: "engrave".into() };
             assert_eq!(family_deco(&o, &word(55.0), &vec![word(20.0); 12]).unwrap()["error"], "fam.err.tooSmall");
         }
+    }
+
+    /// every motif can be hung on the bar and grown onto it: the right number of pieces and no thin spot
+    #[test]
+    fn every_motif_can_be_cut() {
+        let word = |w: f64| OrnamentText { area: round_rect(0.0, 0.0, w, 10.0, 0.5), lines: vec![] };
+        let mut bad = vec![];
+        for motif in MOTIFS {
+            for layout in ["branch", "joined"] {
+                for (size, n) in [(50.0, 4), (70.0, 2)] {
+                    let o = FamilyOptions { layout: layout.into(), motif: motif.into(), bar: "plain".into(), size, hole_d: 4.0, inner: "engrave".into() };
+                    let v = family_deco(&o, &word(55.0), &vec![word(30.0); n]).unwrap();
+                    let parts = v["parts"].as_array().unwrap();
+                    if v["error"] != "" || parts.len() != if layout == "joined" { 1 } else { n + 1 } {
+                        bad.push(format!("{motif} {layout} {size}: {} parts {}", parts.len(), v["error"]));
+                    }
+                    for p in parts {
+                        let cut = multi_of(&p["cut"]).unwrap();
+                        let thin = crate::flatkit::thinnest(&cut).unwrap();
+                        // beim Herz misst es nur in der Spitze unten
+                        if cut.len() != 1 || (thin.0 < 1.45 && motif != "heart") {
+                            bad.push(format!("{motif} {layout} {size}: {} pieces, {thin:?}", cut.len()));
+                        }
+                    }
+                }
+            }
+        }
+        assert!(bad.is_empty(), "{bad:#?}");
     }
 
     #[test]

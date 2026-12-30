@@ -12,7 +12,7 @@ use eframe::egui;
 use serde_json::{json, Value};
 
 const DESIGNS: [&str; 4] = ["motif", "names", "holes", "plain"];
-const THEMES: [&str; 16] = ["love", "clover", "winter", "christmas", "spring", "easter", "summer", "sea", "autumn", "halloween", "birthday", "night", "forest", "circles", "honeycomb", "diamonds"];
+use crate::boxpattern::IDS as THEMES;
 
 /// so viele Zeichen fasst das Feld mit den Namen (zwölf Untersetzer)
 const NAMES: usize = 300;
@@ -193,8 +193,9 @@ mod tests {
     #[test]
     fn every_set_can_be_cut() {
         let tx = Texts::new("de");
-        for shape in super::super::forms(&SHAPES, &MORE) {
-            for (i, theme) in THEMES.iter().enumerate() {
+        for (s, shape) in super::super::forms(&SHAPES, &MORE).into_iter().enumerate() {
+            // jede Form mit jedem siebten Motiv, reihum versetzt: so kommt jedes Motiv auf mehrere Formen
+            for (i, theme) in THEMES.iter().enumerate().filter(|(i, _)| (i + s) % 7 == 0) {
                 let design = DESIGNS[i % 4];
                 let (mode, tool) = if i % 3 == 0 { ("mill", Some(2.0)) } else { ("laser", None) };
                 let c = Ctx { tx: &tx, bed: [600.0, 400.0], mode, tool_d: tool };

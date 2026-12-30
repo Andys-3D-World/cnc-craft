@@ -9,7 +9,7 @@ use std::f64::consts::PI;
 
 pub const STYLES: [&str; 5] = ["bars", "wave", "circle", "form", "record"];
 /// Umrisse, durch die jede senkrechte Linie nur einmal geht: so wird jeder Balken ein Stück
-pub const FORMS: [&str; 6] = ["heart", "cloud", "drop", "egg", "shield", "hexagon"];
+pub const FORMS: [&str; 18] = ["heart", "cloud", "drop", "egg", "shield", "hexagon", "leaf", "house", "cat", "octagon", "arch", "gem", "bell", "ghost", "tulip", "dog", "fox", "fish"];
 pub const MAKES: [&str; 3] = ["piece", "cutout", "engrave"];
 /// so viele Werte kommen für die Bilder ins Projekt
 pub const VALUES: usize = 600;

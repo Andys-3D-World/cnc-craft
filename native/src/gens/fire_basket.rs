@@ -10,7 +10,7 @@ use crate::jsmath::to_fixed;
 use eframe::egui;
 use serde_json::{json, Value};
 
-const PATTERNS: [&str; 18] = ["flames", "none", "love", "clover", "winter", "christmas", "spring", "easter", "summer", "sea", "autumn", "halloween", "birthday", "night", "forest", "circles", "honeycomb", "diamonds"];
+const PATTERNS: [&str; crate::boxpattern::IDS.len() + 2] = crate::boxpattern::list(&["flames", "none"]);
 
 pub struct FireBasket {
     pub o: Opts,
@@ -170,7 +170,7 @@ mod tests {
             for big in [false, true] {
                 let c = Ctx { tx: &tx, bed: [1250.0, 1250.0], mode: "plasma", tool_d: None };
                 let mut g = FireBasket::default();
-                g.load(&format!(r#"{{"pattern":"{pattern}","big":{big},"grips":{},"w":{}}}"#, i % 2 == 0, 250 + 20 * i));
+                g.load(&format!(r#"{{"pattern":"{pattern}","big":{big},"grips":{},"w":{}}}"#, i % 2 == 0, 250 + 20 * (i % 12)));
                 let m = g.made(0.0).unwrap();
                 let name = format!("{pattern} {big}");
                 super::super::build3d::check_kit(&name, &m.pieces, g.o.t);

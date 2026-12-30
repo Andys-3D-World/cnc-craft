@@ -4,6 +4,13 @@
 
 **New**
 - **Three more languages: Brazilian Portuguese, Czech and Turkish.** The whole program and the manual are now available in 11 languages. The texts were translated with AI and read a second time, but no native speaker has checked them yet. If something sounds wrong, please tell us with the [translation form](https://github.com/Andys-3D-World/cnc-craft/issues/new?template=translation.yml).
+- **The same shapes and motifs in all generators.** Until now it depended on the generator how much there was to choose from. Now they all draw from one collection, wherever a shape really holds and can be cut: 40 outlines instead of 17 (crown, bell, fox, owl, penguin, butterfly, pumpkin, pear …), 49 motif patterns instead of 16 (pets, farm, dinosaurs, space, kitchen, vehicles, music, sport, workshop …) and 9 top edges instead of 3 (pointed arch, battlements, steps …). You choose them from pictures instead of a list of words. All are our own drawings. None of the new shapes has been cut on a real machine yet.
+- **81 more symbols, 223 in all**, with two new groups: food and drink, and tools. You can put them on the parts of every generator, engraved or cut out, and spread each one as a pattern.
+- **More for the *Decorate* card in every generator:** 9 new line patterns (basket weave, cubes, flower of life, wood grain, contour lines …), 7 new border lines (rope, scallops, chains of hearts, stars or leaves …) and holes at the sides, at the ends or at the bottom.
+- **More suggested sayings:** friends, door signs, kitchen, garden, workshop, pets, school and sport, in all 11 languages. The button for them is now also at the text on box lids and on table cards.
+
+**Improved**
+- **Generators react faster.** With the many new shapes some windows would have become slow, so two measurements that nearly all generators use now take shortcuts, with exactly the same result: how much room there is inside a shape, and where the thinnest wall is. You notice it most in the tray and the wall clock.
 
 **Fixed**
 - **Images can follow the fill settings of their laser layer.** Line interval, angle and crosshatch of the layer had no effect on images; they only applied to closed shapes, and the layer window hardly said so (issue #43). There is now a tick *Use the fill settings of the laser layer* in the *Image engraving* window. It is on for newly inserted images, including the ones from generators and LightBurn projects. Images in projects you have already saved keep their own line interval, so their G-code stays the same. *Rings* is not possible for images, they get lines there. Not tried on a real laser yet.

@@ -2,6 +2,7 @@
 //! Rechnung `vent()` aus core/src/generators.rs. Sterne, Schuppen, Voronoi-Zellen und Bilder aus Löchern rechnet
 //! core/src/holepat.rs; ihre Felder stehen in `e`, das Bild klein gerechnet als Text (`holePic`).
 use super::{check, form, num, pick, random_seed, take_bool, take_enum, take_num, Ctx, Generator, Line, Out, Part};
+use crate::contours::ALL as MORE;
 use crate::generators::{vent, vent_with, VentOptions};
 use crate::holepat::{self, Extra, Pic};
 use crate::jsmath::to_fixed;
@@ -9,8 +10,6 @@ use eframe::egui;
 use serde_json::{json, Value};
 
 const SHAPES: [&str; 2] = ["rect", "circle"];
-/// weitere Umrisse aus contours.rs
-const MORE: [&str; 17] = ["heart", "star", "flower", "clover", "sun", "leaf", "drop", "cloud", "egg", "apple", "shield", "house", "tree", "cat", "bear", "octagon", "hexagon"];
 const PATTERNS: [&str; 8] = ["hex", "round", "square", "slot", "star", "scales", "voronoi", "image"];
 
 pub struct Vent {

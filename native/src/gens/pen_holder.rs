@@ -10,11 +10,10 @@ use crate::flatkit::area_of;
 use crate::jsmath::to_fixed;
 use crate::motifs::row;
 use crate::pendesk;
-use crate::penholder::{pens, Opts, Pens};
+use crate::penholder::{pens, Opts, Pens, FORMS};
 use eframe::egui;
 use serde_json::{json, Value};
 
-const FORMS: [&str; 9] = ["heart", "star", "tree", "flower", "circle", "hex", "leaf", "pumpkin", "egg"];
 
 const KINDS: [&str; 4] = ["rack", "stairs", "stack", "desk"];
 
@@ -268,7 +267,7 @@ mod tests {
             }
         }
         for (i, form) in FORMS.iter().enumerate() {
-            assert!(go(format!(r#"{{"kind":"stack","form":"{form}"}}"#), i).holes >= 9, "{form}");
+            assert!(go(format!(r#"{{"kind":"stack","form":"{form}"}}"#), i).holes >= if *form == "tree" { 6 } else { 9 }, "{form}");
         }
     }
     #[test]

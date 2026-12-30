@@ -62,13 +62,12 @@ fn job(id: &str) -> Option<Job> {
         "gmb-game" => j("gameBoard", "game", r#"{"size":260,"men":false}"#, View::Part(0)),
         "crk-kind" => j("coatRack", "kind", "{}", View::Solid),
         "wtr-kind" => j("tray", "kind", "{}", View::Solid),
-        "wtr-shape" => j("tray", "shape", r#"{"w":200,"d":140,"layers":1}"#, View::Solid),
+        "wtr-shape" => j("tray", "shape", r#"{"w":200,"d":170,"grip":"none","layers":1}"#, View::Stack),
         "wtr-grip" => j("tray", "grip", r#"{"w":200,"d":140,"layers":1}"#, View::Part(1)),
         "gdh-kind" => j("gardenHouse", "kind", "{}", View::Solid),
         "clk-shape" => j("wallClock", "shape", r#"{"nums":"none","wreath":"none","minutes":false,"marks":"strokes"}"#, View::Part(0)),
         "clk-nums" => j("wallClock", "nums", r#"{"wreath":"none","minutes":false,"numH":38}"#, View::Part(0)),
         "clk-marks" => j("wallClock", "marks", r#"{"nums":"none","wreath":"none"}"#, View::Part(0)),
-        "clk-wreath" => j("wallClock", "wreath", r#"{"nums":"none","minutes":false,"movement":20,"layers":0}"#, View::Part(0)),
         "cst-shape" => j("coasters", "shape", r#"{"design":"plain"}"#, View::Part(0)),
         "cst-design" => j("coasters", "design", r#"{"theme":"love","text":"Emma","hole":18}"#, View::Part(0)),
         "grw-top" => j("growthChart", "top", r#"{"parts":1,"from":60,"to":85,"text":"","theme":"none"}"#, View::Part(0)),
@@ -176,7 +175,7 @@ fn job(id: &str) -> Option<Job> {
         "mpt-kind" => j("metalPart", "kind", r#"{"w":null,"h":null,"radius":null,"bore":null,"n":null,"hole":null,"edge":null,"slot":null}"#, View::Part(0)),
         "lsg-shape" => j("ledSign", "shape", r#"{"text":"","w":110,"h":100}"#, View::Part(0)),
         "rga-shape" => j("ringArt", "shape", r#"{"rings":4,"width":14,"gap":6,"size":160}"#, View::Part(0)),
-        "rga-heights" => j("ringArt", "heights", r#"{"rings":5,"width":14,"gap":4,"size":170,"step":10}"#, View::Solid),
+        "rga-heights" => j("ringArt", "heights", r#"{"rings":7,"width":10,"gap":3,"size":170,"step":10}"#, View::Solid),
         "sna-style" => j("soundArt", "style", r#"{"n":24,"w":120,"h":70}"#, View::Part(0)),
         "sna-form" => j("soundArt", "form", r#"{"style":"form","n":24,"h":110}"#, View::Part(0)),
         "lstn-form" => j("letterStencil", "form", r#"{"what":"form","h":90,"margin":8,"holes":"0","marks":false}"#, View::Part(0)),
@@ -214,6 +213,34 @@ fn job(id: &str) -> Option<Job> {
         "bh-ent" => j("birdhouse", "ornament.entrance", BIRD, View::Part(0)),
         "bh-hanger" => j("birdhouse", "ornament.hanger", BIRD, View::Part(8)),
         "bh-base" => j("birdhouse", "ornament.base", BIRD, View::Part(4)),
+        "bx-grip" => j("boxgen", "grip", r#"{"type":"drawer","w":120,"d":90,"h":80}"#, View::Solid),
+        "bx-lgrip" => j("boxgen", "lidGrip", r#"{"type":"lidbox","w":120,"d":90,"h":60}"#, View::Solid),
+        "bx-sgrip" => j("boxgen", "sideGrip", r#"{"type":"open","w":130,"d":170,"h":110}"#, View::Solid),
+        "bx-fcut" => j("boxgen", "fileCut", r#"{"type":"file","w":90,"d":240,"h":280}"#, View::Solid),
+        "bx-bcut" => j("boxgen", "binCut", r#"{"type":"bin","w":120,"d":180,"h":100}"#, View::Solid),
+        "bx-base" => j("boxgen", "base", r#"{"type":"kitflat","w":240,"d":160,"h":110,"baseh":40,"baseCut":"arch"}"#, View::Solid),
+        "bx-flid" => j("boxgen", "flatLid", r#"{"type":"kitflat","w":240,"d":160,"h":90}"#, View::Solid),
+        "ch-fill" => j("candyHolder", "fill", r#"{"theme":"all","build":"layers"}"#, View::Part(0)),
+        "ch-build" => j("candyHolder", "build", r#"{"theme":"all","shape":"heart"}"#, View::Flat),
+        "ch-hang" => j("candyHolder", "hanger", r#"{"theme":"all","build":"layers"}"#, View::Part(0)),
+        "orn-hang" => j("ornament", "hanger", ORN, View::Part(0)),
+        "lo-hang" => j("layerOrnament", "hanger", r#"{"theme":"all","shape":"star","layers":2,"scene":"none","fill":"none"}"#, View::Part(0)),
+        "lo-topper" => j("layerOrnament", "topper", r#"{"theme":"all","shape":"ball","layers":2,"scene":"none","fill":"none"}"#, View::Part(0)),
+        "lo-rim" => j("layerOrnament", "rim", r#"{"theme":"all","shape":"ball","layers":2,"scene":"none","fill":"none"}"#, View::Part(1)),
+        "lo-sky" => j("layerOrnament", "sky", r#"{"theme":"all","shape":"ball","scene":"village","rim":"none","fill":"none"}"#, View::Stack),
+        "sb-sky" => j("shadowBox", "sky", r#"{"theme":"all","shape":"arch","scene":"village"}"#, View::Stack),
+        "sb-wall" => j("shapeBox", "wall", r#"{"kind":"heart","w":120,"h":70}"#, View::Solid),
+        "lstn-holes" => j("letterStencil", "holes", r#"{"what":"form","form":"heart","h":90,"margin":14,"marks":false}"#, View::Part(0)),
+        "osg-holes" => j("oneSign", "holes", r#"{"style":"form","text":"A","size":160,"bar":14}"#, View::Part(0)),
+        "lt-mount" => j("letterTopper", "mount", r#"{"text":"A"}"#, View::Flat),
+        "qr-form" => j("qrCode", "form", r#"{"text":"CNC"}"#, View::Flat),
+        "sw-dir" => j("slatWall", "dir", r#"{"w":300,"h":300,"n":12,"t":10,"dMin":15,"dMax":70,"back":"none"}"#, View::Solid),
+        "sw-back" => j("slatWall", "back", r#"{"w":300,"h":300,"n":9,"t":10,"dMin":15,"dMax":60}"#, View::Solid),
+        "tbc-shape" => j("tubeCut", "shape", "{}", View::Solid),
+        "wa-kind" => j("wordArt", "kind", r#"{"words":"Love,Home,Joy,Hope,Fun","w":120,"h":120,"frame":4,"gap":1.2,"min":6,"shape":"heart"}"#, View::Flat),
+        "wt-shape" => j("wordTiles", "shape", r#"{"words":"A","size":60}"#, View::Part(0)),
+        "ng-hang" => j("nameGen", "hanger", r#"{"name":"Emma"}"#, View::Part(0)),
+        "mpt-n" => j("metalPart", "n", r#"{"kind":"plate","w":120,"h":90,"hole":12,"bore":0}"#, View::Part(0)),
         "gr-kind" => j("gear", "kind", "", View::Flat),
         "gr-bore" => j("gear", "bore", "", View::Flat),
         _ => None,
@@ -338,7 +365,17 @@ fn picture(g: Option<&mut Box<dyn super::Generator>>, c: &Ctx, j: &Job, value: &
     }
     match j.field.split_once('.') {
         Some((a, b)) => v[a][b] = value.into(),
+        // Auswahl-Werte sind Text, im Generator kann das Feld eine Zahl sein (Zahl der Löcher)
+        None if v[j.field].is_number() => v[j.field] = value.parse::<i64>().map_or(Value::Null, Value::from),
         None => v[j.field] = value.into(),
+    }
+    // zwei Kisten sähen im kleinen Bild sonst aus wie andere: Pflanzkasten und Baukasten stehen dort auf Füßen
+    let extra = match (j.gen, j.field, value) {
+        ("boxgen", "type", "planter" | "kitflat") => r#"{"base":"feet","baseh":22}"#,
+        _ => "{}",
+    };
+    if let (Some(o), Ok(Value::Object(b))) = (v.as_object_mut(), serde_json::from_str(extra)) {
+        o.extend(b);
     }
     g.load(&v.to_string());
     let body = if j.view == View::Solid {
@@ -505,6 +542,7 @@ fn paint(ui: &egui::Ui, key: (&str, &str), r: Rect) -> bool {
 #[cfg(test)]
 mod tests {
     use super::*;
+    use serde_json::json;
 
     const IDS: [&str; 45] = [
         "tir-kind", "wtr-kind", "gst-kind",
@@ -519,15 +557,23 @@ mod tests {
     #[test]
     fn every_value_has_a_picture() {
         let tx = crate::texts::Texts::new("en");
-        let c = Ctx { tx: &tx, bed: [1000.0, 1000.0], mode: "laser", tool_d: None };
         let ctx = egui::Context::default();
         crate::theme::apply(&ctx);
-        for g in super::super::all().iter_mut() {
-            for extra in [r#"{"theme":"all"}"#, r#"{"kind":"ornament","layers":2}"#] {
-                let mut v: Value = serde_json::from_str(&g.save()).unwrap();
-                let b: Value = serde_json::from_str(extra).unwrap();
-                for (k, x) in b.as_object().unwrap() {
-                    if v.get(k).is_some_and(|o| o.is_string() == x.is_string()) && (k != "kind" || g.key() == "birdhouse") {
+        // an der Fräse steht in manchen Fenstern mehr zur Wahl
+        for (mode, mut g) in ["laser", "mill"].into_iter().flat_map(|m| super::super::all().into_iter().map(move |g| (m, g))) {
+            let c = Ctx { tx: &tx, bed: [1000.0, 1000.0], mode, tool_d: (mode == "mill").then_some(3.0) };
+            let mut sets = vec![json!({}), json!({ "theme": "all" }), json!({ "layers": 2 })];
+            for (k, v) in super::super::limits_of(g.as_mut()).into_iter().filter(|(k, _)| ["kind", "type", "build", "base"].contains(&k.as_str())) {
+                sets.extend(v["options"].as_array().into_iter().flatten().map(|x| json!({ k.clone(): x, "lid": true, "layers": 2 })));
+            }
+            if g.key() == "birdhouse" {
+                sets.push(json!({ "kind": "ornament", "layers": 2 }));
+            }
+            let start = g.save();
+            for extra in sets {
+                let mut v: Value = serde_json::from_str(&start).unwrap();
+                for (k, x) in extra.as_object().unwrap() {
+                    if v.get(k).is_some_and(|o| std::mem::discriminant(o) == std::mem::discriminant(x)) {
                         v[k] = x.clone();
                     }
                 }
@@ -541,7 +587,7 @@ mod tests {
         }
         let start = std::time::Instant::now();
         while lock().values().any(Option::is_none) {
-            assert!(start.elapsed().as_secs() < 240, "still drawing");
+            assert!(start.elapsed().as_secs() < 900, "still drawing");
             std::thread::sleep(std::time::Duration::from_millis(50));
         }
         let m = lock();
@@ -550,6 +596,17 @@ mod tests {
         }
         let empty: Vec<&Key> = m.iter().filter(|(_, v)| matches!(v, Some(None))).map(|(k, _)| k).collect();
         assert!(empty.iter().all(|k| k.1 == "custom" || *k == &("bh-hanger".into(), "none".into()) || *k == &("bh-base".into(), "none".into())), "{empty:?}");
+        // zwei gleiche Bilder in einer Auswahl helfen niemandem: dann lieber Wörter
+        let mut same: Vec<String> = vec![];
+        let mut seen: std::collections::HashMap<(&str, &[Color32]), &str> = Default::default();
+        // die eigene Datei fehlt hier noch: dann steht das erste Bild da
+        let own = |id: &str, v: &str| matches!((id, v), ("lo-scene", "own") | ("wg-foil", "file"));
+        for ((id, v), p) in m.iter().filter(|(k, _)| !own(&k.0, &k.1)).filter_map(|(k, v)| Some((k, v.as_ref()?.as_ref()?))) {
+            if let Some(o) = seen.insert((id, p.pixels()), v) {
+                same.push(format!("{id}: {o} = {v}"));
+            }
+        }
+        same.sort();
         if let Ok(file) = std::env::var("THUMB_SHEET") {
             let mut all: Vec<(&Key, &ColorImage)> = m.iter().filter_map(|(k, v)| Some((k, v.as_ref()?.as_ref()?))).collect();
             all.sort_by_key(|x| x.0);
@@ -573,5 +630,6 @@ mod tests {
             let size = resvg::tiny_skia::IntSize::from_wh(w as u32, h as u32).unwrap();
             resvg::tiny_skia::Pixmap::from_vec(raw, size).unwrap().save_png(file).unwrap();
         }
+        assert!(same.is_empty(), "{same:#?}");
     }
 }

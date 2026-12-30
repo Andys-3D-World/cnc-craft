@@ -15,9 +15,10 @@ use eframe::egui;
 use serde_json::{json, Value};
 
 /// SLOT_SHAPES aus slotOrnament.ts (src-ui/slot.rs)
-pub const SLOT_SHAPES: [&str; 25] = [
-    "snowflake", "tree", "star", "ball", "bell", "heart", "egg", "bunny", "pumpkin", "ghost", "bat", "flower", "butterfly", "sun", "shell",
-    "leaf", "acorn", "mushroom", "clover", "drop", "cloud", "shield", "house", "cat", "bear",
+pub const SLOT_SHAPES: [&str; 40] = [
+    "snowflake", "tree", "star", "ball", "bell", "heart", "egg", "bunny", "pumpkin", "ghost", "bat", "flower", "butterfly", "sun", "shell", "leaf", "acorn", "mushroom",
+    "clover", "drop", "cloud", "apple", "shield", "house", "cat", "bear", "badge", "crown", "gem", "pear", "strawberry", "tulip", "dog", "fox", "pig", "frog", "owl", "penguin", "fish",
+    "whale",
 ];
 const HANGERS: [&str; 2] = ["hole", "ring"];
 

@@ -7,6 +7,7 @@
 //! Alle Motive sind eigene Zeichnungen aus Kreisen, Ellipsen und Bändern. Gerechnet wird in mm, Y nach oben; die
 //! Figuren werden zuerst in Einheiten (Höhe 1) gebaut und dann auf ihre Größe gebracht.
 
+use crate::contours::{join, ALL};
 use crate::nameconnect::{bounds, clip_lines, edge_dist, grow, in_region, outline_lines, union, Bounds, ScoreLine, XY};
 use crate::ornament::{biggest, capsule, fit_text, line_baselines, motif, OrnamentText};
 use crate::polyclip::{self, Multi, Op};
@@ -16,7 +17,7 @@ use std::f64::consts::PI;
 pub const OCCASIONS: [&str; 14] = [
     "valentine", "wedding", "birthday", "christmas", "easter", "mother", "father", "baby", "school", "halloween", "home", "anniversary", "thanks", "neutral",
 ];
-pub const FRAMES: [&str; 17] = ["heart", "circle", "oval", "arch", "star", "tree", "egg", "cloud", "house", "flower", "clover", "drop", "apple", "shield", "cat", "bear", "hexagon"];
+pub const FRAMES: [&str; ALL.len() - 1] = join(&["heart", "circle", "oval", "arch", "star", "tree", "egg", "cloud", "house", "flower"], &["heart", "arch", "star", "tree", "egg", "cloud", "house", "flower", "sun", "bell", "butterfly"]);
 /// davon hier gezeichnet, der Rest kommt aus contours.rs
 const OWN: usize = 10;
 pub const FIGURES: [&str; 14] = ["none", "teddy", "bunny", "snowman", "cake", "rings", "pram", "flowers", "mug", "cone", "pumpkin", "key", "glasses", "gift"];
@@ -337,7 +338,7 @@ fn frame_raw(kind: &str, p: &Pen) -> Multi {
             un(&parts)
         }
         // Größe in mm: danach richtet sich die Zahl der Punkte
-        _ => FRAMES[OWN..].contains(&kind).then(|| crate::contours::contour(kind, p.k)).flatten().map_or_else(|| p.heart(0.0, 0.5, 1.0), poly),
+        _ => crate::contours::contour(kind, p.k).map_or_else(|| p.heart(0.0, 0.5, 1.0), poly),
     };
     to_unit(&m)
 }

@@ -1,6 +1,7 @@
 //! ETAGERE: runde (oder eckige) Böden auf einem Kreuz aus zwei Platten, die mit halben Schlitzen ineinander stecken. Das Kreuz wird nach
 //! oben schmaler: Jeder Boden wird von oben darübergeschoben und liegt auf einem Absatz, darum gibt es keine Schrauben.
 //! Mitte = (0, 0), z = 0 ist der Tisch, die Füße gehören zum Kreuz.
+use crate::contours::{all_but, ALL};
 use crate::flatkit::{area_of, circle, round_rect, slot, soften, union, XY};
 use crate::kit::{plate, with_tenons, Piece, Place};
 use crate::motifs::{put, widest};
@@ -9,7 +10,7 @@ use std::f64::consts::PI;
 
 pub const SHAPES: [&str; 5] = ["round", "scallop", "flower", "octagon", "square"];
 /// weitere Umrisse aus contours.rs
-pub const MORE: [&str; 9] = ["hexagon", "heart", "clover", "star", "sun", "leaf", "egg", "apple", "shield"];
+pub const MORE: [&str; ALL.len() - 2] = all_but(&["flower", "octagon"]);
 pub const TOPS: [&str; 3] = ["ring", "heart", "plain"];
 
 #[derive(Clone, Debug, PartialEq)]

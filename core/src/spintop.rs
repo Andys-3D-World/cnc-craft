@@ -1,6 +1,7 @@
 //! KREISEL: eine Scheibe mit graviertem Muster, das sich beim Drehen verändert. Der Stiel ist ein Rundstab mit zwei kleinen Ringen
 //! oder besteht aus zwei gekreuzten Platten. Alle Muster sind so gebaut, dass der Schwerpunkt praktisch in der Mitte bleibt.
 //! Welt: z nach oben, die Kreisel stehen auf der Spitze nebeneinander.
+use crate::contours::{join, ALL};
 use crate::flatkit::{area_of, circle, cut, filleted, slot, steps, union, XY};
 use crate::kit::{plate, Piece, Place};
 use crate::polyclip::Multi;
@@ -8,7 +9,9 @@ use std::f64::consts::PI;
 
 pub const PATTERNS: [&str; 7] = ["spiral", "arcs", "check", "cone", "swirl", "star", "dots"];
 /// Scheiben, deren Schwerpunkt in der Mitte liegt („round“ = rund, dazu Umrisse aus contours.rs)
-pub const FORMS: [&str; 6] = ["round", "flower", "star", "sun", "hexagon", "octagon"];
+pub const FORMS: [&str; ALL.len() + 1] = join(&["round"], &[]);
+/// rundum gleich gebaut: das Muster bleibt im größten Kreis darin
+const EVEN: [&str; 6] = ["flower", "clover", "star", "sun", "hexagon", "octagon"];
 pub const STEMS: [&str; 2] = ["rod", "cross"];
 
 #[derive(Clone, Debug, PartialEq)]
@@ -103,6 +106,16 @@ pub fn pattern(id: &str, r0: f64, r1: f64) -> Result<Multi, String> {
     })
 }
 
+/// Schwerpunkt der Fläche
+fn heavy(r: &[XY]) -> XY {
+    let (mut s, mut a) = ([0.0; 2], 0.0);
+    for i in 0..r.len() {
+        let (p, q) = (r[i], r[(i + 1) % r.len()]);
+        let c = p[0] * q[1] - q[0] * p[1];
+        (s, a) = ([s[0] + (p[0] + q[0]) * c, s[1] + (p[1] + q[1]) * c], a + 3.0 * c);
+    }
+    [s[0] / a, s[1] / a]
+}
 /// kleinster Abstand vom Rand zur Mitte
 fn near(r: &[XY]) -> f64 {
     (0..r.len()).map(|i| {
@@ -119,13 +132,23 @@ pub fn tops(o: &Opts) -> Result<Tops, String> {
     let neck = t + 2.0 * (0.8 * t).max(2.6);
     let hub = if rod { o.rod / 2.0 + (1.1 * t).max(4.5) } else { neck / 2.0 };
     // Blume, Stern und Co.: das Muster bleibt in dem Kreis, der in die Form passt
-    let form = (o.form != "round").then(|| crate::contours::contour(&o.form, d)).flatten().map(|r| crate::flatkit::soften(&r, 0.0, o.tool / 2.0));
+    let form = (o.form != "round").then(|| crate::contours::contour(&o.form, d)).flatten().map(|r| {
+        // der Stiel steht im Schwerpunkt, sonst eiert der Kreisel
+        let r = crate::flatkit::soften(&r, 0.0, o.tool / 2.0);
+        let c = heavy(&r);
+        r.into_iter().map(|q| [q[0] - c[0], q[1] - c[1]]).collect::<Vec<XY>>()
+    });
     let round = form.as_ref().map_or(d / 2.0, |r| near(r));
-    let (r0, r1) = (hub + if rod { 1.5 } else { 3.0 }, round - if o.wave && form.is_none() { 0.075 * d } else { (0.045 * d).max(2.0) });
-    if r1 - r0 < 8.0 || !(t > 0.0) {
+    let edge = if o.wave && form.is_none() { 0.075 * d } else { (0.045 * d).max(2.0) };
+    // Herz, Katze und Co. sind nicht rundum gleich: dort füllt das Muster die ganze Form
+    let far = form.iter().flatten().map(|q| q[0].hypot(q[1])).fold(0.0, f64::max);
+    let filled = form.is_some() && !EVEN.contains(&o.form.as_str());
+    let (r0, r1) = (hub + if rod { 1.5 } else { 3.0 }, if filled { far } else { round - edge });
+    if r1 - r0 < 8.0 || (filled && round < r0 + edge) || !(t > 0.0) {
         return Err("small".into());
     }
-    let low = (0.24 * d).max(t + 8.0);
+    // ragt eine Form weit hinaus, braucht sie unten mehr Platz zum Kippen
+    let low = (0.24 * d).max(if far > 0.53 * d { 0.48 * far } else { 0.0 }).max(t + 8.0);
     let grip = 26.0;
     let mut out = Tops { low, ..Default::default() };
     let n = o.n.max(1);
@@ -144,10 +167,14 @@ pub fn tops(o: &Opts) -> Result<Tops, String> {
         let (a, b) = ((neck + p) / 2.0, (t + p) / 2.0);
         union(area_of(slot(-a, -b, a, b, o.tool, [true; 4])), &[area_of(slot(-b, -a, b, a, o.tool, [true; 4]))])?
     };
+    let inset = if filled { Some(crate::flatkit::shifted(&body, -edge)?) } else { None };
     let body = plate(body, &[hole])?;
     let first = PATTERNS.iter().position(|q| *q == o.pattern);
     for i in 0..n {
-        let marks = first.map(|f| pattern(PATTERNS[(f + i) % PATTERNS.len()], r0, r1)).transpose()?.unwrap_or_default();
+        let mut marks = first.map(|f| pattern(PATTERNS[(f + i) % PATTERNS.len()], r0, r1)).transpose()?.unwrap_or_default();
+        if let Some(q) = &inset {
+            marks = crate::flatkit::common(marks, q.clone())?;
+        }
         out.pieces.push(Piece { marks, ..Piece::new("sptDisc", body.clone(), vec![Place::flat([x(i), 0.0, low])]) });
     }
     if rod {
@@ -235,7 +262,7 @@ mod tests {
         assert!(tops(&Opts { d: 30.0, ..preset() }).is_err());
         assert!(tops(&Opts { pattern: "none".into(), ..preset() }).unwrap().pieces.iter().all(|p| p.marks.is_empty()));
     }
-    /// Blume, Stern und Co. sind rundum gleich gebaut: ihr Schwerpunkt liegt in der Mitte des Stiels
+    /// bei jeder Form liegt der Schwerpunkt in der Mitte des Stiels
     #[test]
     fn every_form_is_balanced() {
         for form in &FORMS[1..] {
@@ -248,8 +275,7 @@ mod tests {
                     assert!(m[0].hypot(m[1]) / w < 0.002 * d, "{form} {stem} {d}: {:?}", [m[0] / w, m[1] / w]);
                     assert!(thinnest(&q.area).map_or(9.0, |t| t.0) > 1.6, "{form} {stem} {d}");
                     // das Muster hält Abstand vom Rand
-                    let r = near(&q.area[0][0]);
-                    assert!(!q.marks.is_empty() && q.marks.iter().flatten().flatten().all(|v| v[0].hypot(v[1]) < r - 1.9), "{form} {stem} {d}");
+                    assert!(!q.marks.is_empty() && q.marks.iter().flatten().flatten().all(|v| crate::motifs::gap(&q.area[0][0], *v) > 1.9), "{form} {stem} {d}");
                 }
             }
         }

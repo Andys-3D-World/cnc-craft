@@ -1,10 +1,14 @@
 //! TEELICHTHALTER in drei Arten: `stack` = eine Form aus aufeinander geleimten Lagen, `row` = flache Kiste mit mehreren Lichtern in einer
 //! Reihe, `screen` = Platte mit Motiven, das Licht steht dahinter. Welt wie in kit.rs, unten ist z = 0.
+use crate::contours::{join, ALL};
 use crate::flatkit::{area_of, circle, round_rect, soften, XY};
 use crate::kit::{closed_box, mortises, plate, tabs, tenons, with_tenons, Piece, Place};
 use crate::motifs::{bounds, gap, panel, put, scatter, widest};
 use crate::polyclip::Multi;
 
+
+/// Umrisse der Schale aus Lagen: eigene aus boxpattern.rs, dahinter die aus contours.rs
+pub const FORMS: [&str; ALL.len() + 1] = join(&["circle", "hex", "moon"], &["hexagon", "butterfly"]);
 
 #[derive(Clone, Debug, PartialEq)]
 pub struct Opts {
@@ -190,7 +194,7 @@ mod tests {
     }
     #[test]
     fn every_stack_holds_its_light() {
-        for form in ["heart", "star", "tree", "flower", "circle", "hex", "moon", "leaf", "pumpkin"] {
+        for form in FORMS {
             for (t, tool) in [(4.0, 0.0), (6.0, 6.0)] {
                 let o = Opts { form: crate::boxpattern::tile(form).unwrap(), w: 200.0, t, tool, ..defaults("stack") };
                 let l = light(&o).unwrap();

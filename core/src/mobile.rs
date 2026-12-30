@@ -304,14 +304,16 @@ fn ring(b: &mut Build) -> Result<(), String> {
     }
     b.out.strings.push([[0.0, 0.0, up + o.t], [0.0, 0.0, up + 0.3 * o.w]]);
     let m = b.figs.len();
+    // jede Figur gleichmäßig verteilt hängt gerade; sonst hängen gegenüber gleiche, wenn die Anzahl gerade ist
+    let which = |i: usize| if (n % m == 0 && n / m > 1) || n % 2 == 1 { i % m } else { i % (n / 2) % m };
     let mut sum = [0.0; 2];
     let mut all = 0.0;
     for (i, q) in figs.iter().enumerate() {
         // abwechselnd kurz und lang
-        let a = material(&b.figs[i % m].0);
+        let a = material(&b.figs[which(i)].0);
         sum = [sum[0] + a * q[0], sum[1] + a * q[1]];
         all += a;
-        b.hang(i, [q[0], q[1], 0.0], o.drop + o.step * (i % 2) as f64, 2.0 * PI * i as f64 / n as f64 + PI / 2.0);
+        b.hang(which(i), [q[0], q[1], 0.0], o.drop + o.step * (i % 2) as f64, 2.0 * PI * i as f64 / n as f64 + PI / 2.0);
     }
     all += material(&b.out.pieces[0].area);
     b.out.off = sum[0].hypot(sum[1]) / all;
@@ -519,6 +521,10 @@ mod tests {
         let t = tiles("love");
         assert!(mobile(&Opts { size: 200.0, ..preset("ring") }, &t).unwrap().tight);
         assert!(mobile(&Opts { n: 2, ..preset("ring") }, &t).is_err() && mobile(&preset("ring"), &[]).is_err());
+        // drei verschiedene Figuren an vier Stellen: gegenüber hängen gleiche, also gerade
+        for n in [4, 6, 8, 10] {
+            assert!(mobile(&Opts { n, ..preset("ring") }, &tiles("fruit")).unwrap().off < 0.01, "{n}");
+        }
         // ein ungerader Ring mit zwei verschieden schweren Figuren hängt schief
         assert!(mobile(&Opts { n: 5, ..preset("ring") }, &tiles("halloween")).unwrap().off > 0.5);
     }

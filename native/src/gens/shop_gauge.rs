@@ -110,7 +110,7 @@ impl Generator for ShopGauge {
         super::form::card(ui, tx, "content");
         let o = &mut self.o;
         if listed(&kind) {
-            super::deco_text(ui, tx, tx.t(&format!("wsg.list.{kind}")), &mut self.list, LONG, "5 10 15");
+            super::text_hint(ui, tx.t(&format!("wsg.list.{kind}")), &mut self.list, LONG, "5 10 15");
             hint(ui, tx.t("wsg.listHint"));
         }
         match kind.as_str() {

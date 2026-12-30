@@ -6,7 +6,9 @@ use crate::polyclip::Multi;
 use crate::seasonshapes::{ellipse, star_points};
 use std::f64::consts::PI;
 
-pub const SPORTS: [&str; 9] = ["run", "bike", "swim", "ball", "gym", "climb", "cup", "medal", "star"];
+pub const SPORTS: [&str; 20] = [
+    "run", "bike", "swim", "ball", "gym", "climb", "cup", "medal", "star", "racket", "bowling", "target", "knight", "pawn", "horseshoe", "car", "plane", "note", "crown", "flame",
+];
 
 /// Strich mit runden Enden, fein genug für 300 mm große Zeichen
 fn stroke(a: XY, b: XY, w: f64) -> Multi {
@@ -111,6 +113,7 @@ fn draw(id: &str, web: f64) -> Result<Multi, String> {
             let ribbon = cut(all(vec![band(1.0), band(-1.0)])?, &[dot([0.0, -0.2], 0.33)])?;
             [disc, ribbon].concat()
         }
+        id if crate::symbols::known(id) => crate::symbols::area(id),
         _ => area_of(star_points(0.0, 0.0, 5, 0.5, 0.22)),
     };
     // Mitte auf (0, 0), größte Seite genau 1

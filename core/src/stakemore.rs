@@ -1,5 +1,6 @@
 //! WEGWEISER UND STECKFIGUREN FÜR DEN GARTEN: ein Pfosten mit Spitze und je Name ein Pfeil, abwechselnd nach rechts und links; oder eine
 //! Figur aus zwei Teilen über Kreuz, die von allen Seiten zu sehen ist. x = 0 ist die Mitte des Pfostens, y = 0 der Boden.
+use crate::contours::{all_but, ALL};
 use crate::flatkit::{area_of, circle, cut, moved, slot, soften, span, union, XY};
 use crate::kit::{Piece, Place};
 use crate::letterstencil::hold;
@@ -88,7 +89,7 @@ pub fn signpost(o: &Post, texts: &[Multi], wide: f64, high: f64) -> Result<Made,
 }
 
 /// Umrisse aus contours.rs, die in der Mitte von unten bis oben voll sind
-pub const FIGURES: [&str; 9] = ["flower", "tree", "heart", "star", "clover", "sun", "drop", "egg", "hexagon"];
+pub const FIGURES: [&str; ALL.len() - 8] = all_but(&["leaf", "apple", "badge", "acorn", "pear", "bunny", "owl", "penguin"]);
 #[derive(Clone, Debug, PartialEq)]
 pub struct Cross {
     /// Umriss, 1 hoch oder breit; Größe

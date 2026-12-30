@@ -1,6 +1,7 @@
 //! WANDUHR: Zifferblatt in einer von fünf Formen, Zahlen, Striche oder Punkte graviert oder durchgeschnitten, auf Wunsch ein Kranz
 //! aus Motiven. Dahinter Abstandsringe um das Uhrwerk, damit die Uhr an der Wand nicht auf ihm aufliegt.
 //! Mitte des Zifferblatts = (0, 0), y nach oben.
+use crate::contours::{all_but, ALL};
 use crate::flatkit::{area_of, circle, cut, moved, round_rect, soften, span, thinnest, XY};
 use crate::kit::{Piece, Place};
 use crate::letterstencil::hold;
@@ -10,7 +11,7 @@ use std::f64::consts::{PI, TAU};
 
 pub const SHAPES: [&str; 5] = ["round", "square", "twelve", "wave", "sun"];
 /// weitere Umrisse aus contours.rs
-pub const MORE: [&str; 13] = ["hexagon", "octagon", "heart", "flower", "clover", "star", "cloud", "egg", "apple", "shield", "house", "cat", "bear"];
+pub const MORE: [&str; ALL.len() - 1] = all_but(&["sun"]);
 pub const MARKS: [&str; 3] = ["none", "strokes", "dots"];
 
 #[derive(Clone, Debug, PartialEq)]

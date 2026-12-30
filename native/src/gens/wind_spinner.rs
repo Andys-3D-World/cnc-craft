@@ -5,21 +5,20 @@ use super::one_sign::least;
 use super::platelist::{bed_warnings, count, take_count};
 use super::{check, num, pick, take_bool, take_enum, take_num, Ctx, Generator, Layout, Out};
 use crate::boxpattern::tile;
-use crate::contours::ALL;
+use crate::contours::{join, ALL};
 use crate::flatkit::{area_of, circle, cut};
 use crate::jsmath::to_fixed;
 use crate::windchime::{chime, chime_preset, lengths, spiral, spiral_preset, Chime, Made, Spiral, NODE, SCALES};
-use crate::windspin::{spin, Opts, Spin};
+use crate::windspin::{spin, Opts, Spin, FORMS};
 use eframe::egui;
 use serde_json::{json, Value};
 
 const KINDS: [&str; 4] = ["bend", "thread", "spiral", "chime"];
-const FORMS: [&str; 9] = ["circle", "heart", "star", "flower", "hex", "diamond", "egg", "tree", "pumpkin"];
 /// Mitte: wie außen oder eine eigene Form
-const CORES: [&str; 6] = ["same", "heart", "star", "flower", "circle", "diamond"];
+const CORES: [&str; ALL.len() + 3] = join(&["same", "circle", "diamond"], &[]);
 
 /// Ausschnitt im Segel des Klangspiels; ohne ist dort Platz für Text
-const CUTS: [&str; 7] = ["none", "heart", "star", "flower", "circle", "diamond", "tree"];
+const CUTS: [&str; ALL.len() + 3] = join(&["none", "circle", "diamond"], &[]);
 
 pub struct WindSpinner {
     kind: String,
@@ -289,7 +288,7 @@ mod tests {
         let tx = Texts::new("de");
         for (i, form) in FORMS.iter().enumerate() {
             for kind in ["bend", "thread"] {
-                let set = format!(r#"{{"kind":"{kind}","form":"{form}","core":"{}","n":3,"low":{},"size":400}}"#, CORES[i % 6], i % 2 == 0);
+                let set = format!(r#"{{"kind":"{kind}","form":"{form}","core":"{}","n":3,"low":{},"size":400}}"#, CORES[(i * 7 + kind.len()) % CORES.len()], i % 2 == 0);
                 let (mode, tool) = if kind == "bend" { ("plasma", None) } else { ("mill", Some(2.0)) };
                 let c = Ctx { tx: &tx, bed: [1200.0, 1200.0], mode, tool_d: tool };
                 let mut g = WindSpinner::default();
@@ -330,10 +329,10 @@ mod tests {
             test(set, mode, tool, 1);
         }
         for (i, form) in ALL.iter().enumerate() {
-            let set = format!(r#"{{"kind":"chime","top":"{form}","sail":"{form}","cut":"{}","text":"Emma","tubes":{}}}"#, CUTS[i % 7], 3 + i % 6);
+            let set = format!(r#"{{"kind":"chime","top":"{form}","sail":"{form}","cut":"{}","text":"Emma","tubes":{}}}"#, CUTS[i % CUTS.len()], 3 + i % 6);
             let (mode, tool) = if i % 2 == 0 { ("laser", None) } else { ("mill", Some(3.0)) };
             let m = test(&set, mode, tool, 3);
-            assert_eq!(!m.pieces[2].marks.is_empty(), i % 7 == 0, "{set}");
+            assert_eq!(!m.pieces[2].marks.is_empty(), i == 0, "{set}");
         }
         // Längen und Löcher stehen im Text: 400 mm, das Loch 90 mm vom Ende
         let c = Ctx { tx: &tx, bed: [1200.0, 1200.0], mode: "laser", tool_d: None };

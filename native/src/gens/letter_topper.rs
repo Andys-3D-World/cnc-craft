@@ -6,6 +6,7 @@
 //! Stecker eine Gruppe; Schnitt als Fläche (außen/Löcher), Gravurlinien des doppelten Rands als Ritzlinien.
 use super::boxkit::area_lines;
 use super::{check, num, pick, take_bool, take_enum, take_num_clamped, take_text, Ctx, Generator, Layout, Line, Out, Part, XY};
+use crate::contours::{all_but, ALL};
 use crate::fontlib::{self, Fail};
 use crate::jsmath::to_fixed;
 use crate::lettertopper::{run, Job, TopperOptions};
@@ -20,7 +21,7 @@ use std::collections::HashMap;
 
 const SHAPES: [&str; 5] = ["oval", "circle", "square", "hexagon", "heart"];
 /// weitere Umrisse aus contours.rs
-const MORE: [&str; 15] = ["star", "flower", "clover", "sun", "leaf", "drop", "cloud", "egg", "apple", "shield", "house", "tree", "cat", "bear", "octagon"];
+const MORE: [&str; ALL.len() - 2] = all_but(&["hexagon", "heart"]);
 const EDGES: [&str; 7] = ["plain", "scallop", "beads", "double", "spikes", "leaves", "hearts"];
 const MOUNTS: [&str; 4] = ["stick", "hole", "garland", "none"];
 /// Abstand der Stecker auf dem Bett (lt_place)

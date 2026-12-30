@@ -17,43 +17,43 @@ pub struct ThemeSet {
 /// THEME_SETS aus themes.ts
 const SETS: [(&str, ThemeSet); 7] = [
     ("christmas", ThemeSet {
-        shapes: &["ball", "star", "tree", "bell", "snowflake", "arch", "heart", "house", "bear"],
+        shapes: &["ball", "star", "tree", "bell", "snowflake", "arch", "heart", "house", "bear", "penguin", "owl", "crown"],
         decos: &["stars", "flakes", "trees", "hearts", "dots", "mixed"],
         toppers: &["antlers", "bow", "cap"],
         scenes: &["trees", "village", "gifts", "hills"],
     }),
     ("easter", ThemeSet {
-        shapes: &["egg", "bunny", "flower", "arch", "heart", "clover"],
+        shapes: &["egg", "bunny", "flower", "arch", "heart", "clover", "tulip"],
         decos: &["eggs", "flowers", "butterflies", "dots"],
         toppers: &["bunny", "bow", "flower"],
         scenes: &["easter", "spring", "hills"],
     }),
     ("halloween", ThemeSet {
-        shapes: &["pumpkin", "ghost", "bat", "arch", "ball", "cat"],
+        shapes: &["pumpkin", "ghost", "bat", "arch", "ball", "cat", "owl", "frog"],
         decos: &["bats", "pumpkins", "stars", "dots"],
         toppers: &["witch", "cat"],
         scenes: &["halloween", "hills"],
     }),
     ("spring", ThemeSet {
-        shapes: &["flower", "butterfly", "egg", "arch", "heart", "clover", "cloud", "drop"],
+        shapes: &["flower", "butterfly", "egg", "arch", "heart", "clover", "cloud", "drop", "tulip", "frog"],
         decos: &["flowers", "butterflies", "hearts", "dots"],
         toppers: &["flower", "bow"],
         scenes: &["spring", "easter", "hills"],
     }),
     ("summer", ThemeSet {
-        shapes: &["sun", "shell", "flower", "arch", "ball", "cloud", "drop"],
+        shapes: &["sun", "shell", "flower", "arch", "ball", "cloud", "drop", "fish", "whale", "strawberry"],
         decos: &["suns", "flowers", "stars", "dots"],
         toppers: &["flower", "bow"],
         scenes: &["summer", "hills"],
     }),
     ("autumn", ThemeSet {
-        shapes: &["leaf", "acorn", "mushroom", "pumpkin", "arch", "ball", "apple", "house"],
+        shapes: &["leaf", "acorn", "mushroom", "pumpkin", "arch", "ball", "apple", "house", "pear", "fox", "owl"],
         decos: &["leaves", "pumpkins", "dots"],
         toppers: &["leaves", "bow"],
         scenes: &["autumn", "hills"],
     }),
     ("love", ThemeSet {
-        shapes: &["heart", "ball", "arch", "flower", "clover", "cat", "bear", "shield"],
+        shapes: &["heart", "ball", "arch", "flower", "clover", "cat", "bear", "shield", "gem", "crown", "badge", "dog", "pig"],
         decos: &["hearts", "flowers", "dots", "stars"],
         toppers: &["bow", "flower"],
         scenes: &["spring", "hills"],

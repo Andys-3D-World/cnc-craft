@@ -4,7 +4,7 @@ use crate::flatkit::XY;
 use std::f64::consts::PI;
 
 #[cfg(test)]
-const MORE: [&str; 4] = ["pencil", "rocket", "castle", "cat"];
+const MORE: [&str; 8] = ["pencil", "rocket", "castle", "cat", "gothic", "wave", "steps", "bear"];
 
 #[derive(Clone, Debug, Default, PartialEq)]
 pub struct Crown {
@@ -65,7 +65,11 @@ pub fn crown(top: &str, w: f64, tool: f64) -> Option<Crown> {
             let ear = vec![[0.93 * w, 0.42 * h], [0.92 * w, 0.8 * h], [0.79 * w, 0.52 * h]];
             Crown { high: h, ring, lines: vec![ear.clone(), ear.iter().map(|q| [w - q[0], q[1]]).collect()] }
         }
-        _ => return None,
+        id => {
+            let high = crate::motifs::ridge_high(id) * w;
+            let ring = crate::motifs::ridge(id, w, high)?.into_iter().map(|q| [q[0] + w / 2.0, q[1]]).filter(|q| q[1] > 0.0 || (q[0] > 0.0 && q[0] < w)).collect();
+            Crown { high, ring, lines: vec![] }
+        }
     })
 }
 
