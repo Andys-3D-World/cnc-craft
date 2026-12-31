@@ -1067,6 +1067,7 @@
   "strips.close": "[Joining strips] {n} part(s) lie closer than the tool is wide: the cut goes into the neighbour.",
   "nest.tooBig": "[Nesting] {n} parts are larger than the bed – they are on {name}.",
   "nest.spread": "[Nesting] Spread over: {list}",
+  "nest.changed": "[Nesting] Stopped: the drawing was changed in the meantime",
   "tip.cmd.duplicateDialog": "Duplicate: number of copies or fill the bed, nested automatically (Ctrl+D = one quick copy)",
   "dup.title": "Duplicate",
   "dup.scope": "{n} shape(s) selected.",

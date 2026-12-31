@@ -1067,6 +1067,7 @@
   "strips.close": "[Attaches] {n} pièce(s) plus proches que la largeur de l'outil : la coupe entame la voisine.",
   "nest.tooBig": "[Imbrication] {n} pièces sont plus grandes que le plateau – elles sont sur {name}.",
   "nest.spread": "[Imbrication] Réparti : {list}",
+  "nest.changed": "[Imbrication] Annulée : le dessin a été modifié entre-temps",
   "tip.cmd.duplicateDialog": "Dupliquer : nombre de copies ou remplir le plateau, imbriqué automatiquement (Ctrl+D = une copie rapide)",
   "dup.title": "Dupliquer",
   "dup.scope": "{n} forme(s) sélectionnée(s).",

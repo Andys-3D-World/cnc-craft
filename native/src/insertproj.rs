@@ -374,7 +374,7 @@ impl App {
         pr.active = bed;
         let from = crate::twowin::bed_setup(&pr);
         let list = std::mem::take(&mut pr.beds[bed]);
-        pr.beds = vec![list];
+        pr.beds = vec![list].into();
         pr.active = 0;
         if !self.lists_insert(&mut pr) {
             return;

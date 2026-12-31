@@ -1067,6 +1067,7 @@
   "strips.close": "[连接条] {n} 个零件的间距小于刀具宽度：切削会切进相邻零件。",
   "nest.tooBig": "[排版] {n} 个零件比台面大——它们在 {name} 上。",
   "nest.spread": "[排版] 分布情况：{list}",
+  "nest.changed": "[排版] 已取消：图形在计算期间被修改",
   "tip.cmd.duplicateDialog": "复制：指定份数或铺满台面，自动排版（Ctrl+D = 快速复制一份）",
   "dup.title": "创建副本",
   "dup.scope": "已选择 {n} 个形状。",

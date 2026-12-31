@@ -141,6 +141,10 @@ struct Gpu {
     oinst: Option<wgpu::Buffer>,
     ocount: u32,
     oversion: u64,
+    /// Linien der Auswahl
+    sinst: Option<wgpu::Buffer>,
+    scount: u32,
+    sversion: u64,
     /// Füllung der Laser-Ebenen: Dreiecke, Farben je Ebene (Zahl der Punkte je Ebene kommt mit dem Bild)
     fan_pipe: wgpu::RenderPipeline,
     cover_pipe: wgpu::RenderPipeline,
@@ -230,7 +234,7 @@ pub fn init(rs: &egui_wgpu::RenderState) {
         layout: &bgl,
         entries: &[wgpu::BindGroupEntry { binding: 0, resource: ubuf.as_entire_binding() }],
     });
-    rs.renderer.write().callback_resources.insert(Gpu { pipeline, ubuf, bind, inst: None, count: 0, version: u64::MAX, oinst: None, ocount: 0, oversion: u64::MAX, fan_pipe, cover_pipe, fan: None, cover: None, fversion: u64::MAX });
+    rs.renderer.write().callback_resources.insert(Gpu { pipeline, ubuf, bind, inst: None, count: 0, version: u64::MAX, oinst: None, ocount: 0, oversion: u64::MAX, sinst: None, scount: 0, sversion: u64::MAX, fan_pipe, cover_pipe, fan: None, cover: None, fversion: u64::MAX });
 }
 
 /// Ein Bild: neue Linien (nur wenn sich die Zeichnung geändert hat) und die Lage
@@ -319,6 +323,31 @@ impl egui_wgpu::CallbackTrait for Paint {
     }
 }
 
+/// Die Auswahl über allem: eigene Linien, dieselbe Lage wie die Zeichnung (die Lage hat `Paint` schon geschrieben)
+struct PaintSel {
+    lines: Arc<Vec<Inst>>,
+    version: u64,
+}
+impl egui_wgpu::CallbackTrait for PaintSel {
+    fn prepare(&self, device: &wgpu::Device, queue: &wgpu::Queue, _sd: &egui_wgpu::ScreenDescriptor, _enc: &mut wgpu::CommandEncoder, res: &mut egui_wgpu::CallbackResources) -> Vec<wgpu::CommandBuffer> {
+        let Some(g) = res.get_mut::<Gpu>() else { return Vec::new() };
+        if g.sversion != self.version {
+            g.sinst = upload(device, queue, &self.lines);
+            g.scount = self.lines.len() as u32;
+            g.sversion = self.version;
+        }
+        Vec::new()
+    }
+    fn paint(&self, _info: egui::PaintCallbackInfo, pass: &mut wgpu::RenderPass<'static>, res: &egui_wgpu::CallbackResources) {
+        let Some(g) = res.get::<Gpu>() else { return };
+        let Some(inst) = &g.sinst else { return };
+        pass.set_bind_group(0, &g.bind, &[]);
+        pass.set_pipeline(&g.pipeline);
+        pass.set_vertex_buffer(0, inst.slice(..));
+        pass.draw(0..6, 0..g.scount);
+    }
+}
+
 /// Lage der Ansicht: Bildschirm-Punkt = Welt-Pixel × scale + off (Y gespiegelt um die Bett-Höhe)
 pub struct View {
     pub scale: f32,
@@ -327,6 +356,9 @@ pub struct View {
     pub fit: bool,
     lines: Arc<Vec<Inst>>,
     version: u64,
+    /// Linien der Auswahl (shell.rs setzt sie, wenn sich Auswahl oder Formen ändern)
+    sel: Arc<Vec<Inst>>,
+    sel_version: u64,
     /// Bett in Welt-Pixeln
     pub(crate) bed: [f32; 2],
     /// Mauszeiger in mm (für die Statuszeile)
@@ -462,7 +494,7 @@ impl View {
     }
 
     pub fn new() -> Self {
-        View { scale: 1.0, off: Vec2::ZERO, fit: true, lines: Arc::new(Vec::new()), version: 0, bed: [600.0, 600.0], cursor_mm: None, rect: Rect::NOTHING, images: Vec::new(), zones: Vec::new(), camera: None, mat_tiles: Vec::new(), mat_fills: Vec::new(), d3: None, others: Arc::new(Vec::new()), others_version: 0, fills: Arc::default(), fills_version: 0, grid: Default::default(), fit_box: None, fit_top: 0.0, rulers: false }
+        View { scale: 1.0, off: Vec2::ZERO, fit: true, lines: Arc::new(Vec::new()), version: 0, sel: Arc::new(Vec::new()), sel_version: 0, bed: [600.0, 600.0], cursor_mm: None, rect: Rect::NOTHING, images: Vec::new(), zones: Vec::new(), camera: None, mat_tiles: Vec::new(), mat_fills: Vec::new(), d3: None, others: Arc::new(Vec::new()), others_version: 0, fills: Arc::default(), fills_version: 0, grid: Default::default(), fit_box: None, fit_top: 0.0, rulers: false }
     }
 
     pub fn version(&self) -> u64 {
@@ -485,6 +517,18 @@ impl View {
         // die anderen Betten nur in 2D (der 3D-Entwurf der App zeigt sie nicht)
         let others = persp.is_none().then(|| (self.others.clone(), self.others_version));
         p.add(egui_wgpu::Callback::new_paint_callback(r, Paint { lines: self.lines.clone(), version: self.version, others, fills: (self.fills.clone(), self.fills_version), u }));
+    }
+
+    /// Linien der Auswahl, `width` in Bildschirm-Punkten
+    pub(crate) fn set_sel(&mut self, segs: &[Seg], width: f32) {
+        self.sel = Arc::new(segs.iter().map(|s| Inst { a: s.a, b: s.b, rgba: s.rgba, w: [1e-9, width] }).collect());
+        self.sel_version += 1;
+    }
+    /// zeichnet die Auswahl auf der Grafikkarte (nach `paint_lines` im selben Bild)
+    pub(crate) fn paint_sel(&self, p: &egui::Painter, r: Rect) {
+        if !self.sel.is_empty() {
+            p.add(egui_wgpu::Callback::new_paint_callback(r, PaintSel { lines: self.sel.clone(), version: self.sel_version }));
+        }
     }
 
     /// Füllung der Laser-Ebenen (leer = keine)

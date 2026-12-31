@@ -57,6 +57,8 @@ pub struct MeasureState {
     hover: Option<([f64; 2], [f64; 2])>,
     /// offenes Eingabefeld: Maß, Text, Fokus schon gesetzt, danach Hinweis „kreuzt sich“ prüfen
     edit: Option<(DimRef, String, bool)>,
+    /// Stand der Formen (und Bett), für den die Bedingungen schon gelöst sind
+    solved: Option<(u64, usize)>,
 }
 
 fn s_str<'a>(v: &'a Value, k: &str) -> &'a str {
@@ -436,15 +438,29 @@ impl App {
         self.refresh(false);
     }
 
+    /// Bedingungen und Maße lösen – nur nach einer Änderung an den Formen: das läuft vor jedem Bild
+    fn ms_solve(&mut self) {
+        let key = |p: &crate::project::Project| Some((p.beds.rev(), p.active));
+        if self.ms.solved == key(&self.project) {
+            return;
+        }
+        if self.project.shapes().iter().any(|s| !arr(s, "cons").is_empty()) {
+            let before = crate::patterns::has_path(self.project.shapes()).then(|| self.project.shapes().to_vec());
+            if solve(self.project.shapes_mut()) {
+                self.ed.refresh_patterns(&mut self.project, before.as_deref());
+                self.refresh(false);
+                // bewegt: im nächsten Bild noch einmal, bis alles steht
+                return;
+            }
+        }
+        self.ms.solved = key(&self.project);
+    }
+
     /// Maus auf der Zeichenfläche bei Bemaßung, Linie bemaßen, Bedingung (und Auswahl: Maßzahlen/Zeichen anklicken).
     /// true = verbraucht (die Auswahl soll nichts tun)
     pub fn ms_input(&mut self, ui: &egui::Ui, resp: &Response, vr: Rect) -> bool {
         // Bedingungen und Maße lösen (in der App vor jedem Zeichnen)
-        let before = crate::patterns::has_path(self.project.shapes()).then(|| self.project.shapes().to_vec());
-        if solve(self.project.shapes_mut()) {
-            self.ed.refresh_patterns(&mut self.project, before.as_deref());
-            self.refresh(false);
-        }
+        self.ms_solve();
         if self.ms_edit_field(ui) {
             return true;
         }
@@ -796,6 +812,35 @@ mod tests {
         let mut s = edit::polyline(&mut seed, &shapes::make_rect_points(x, y, x + w, y + h, 0.0), true, "outside");
         s["id"] = json!(id);
         s
+    }
+
+    #[test]
+    fn distances_are_solved_after_a_change_and_only_then() {
+        let mut t = crate::slots::tests::app();
+        t.app.project = crate::project::Project::empty();
+        *t.app.project.shapes_mut() = vec![rect("a", 0.0, 0.0, 20.0, 20.0), rect("b", 50.0, 0.0, 10.0, 10.0)];
+        // ohne Maße: kein Schreiben, die Kennung der Formen bleibt
+        let rev = t.app.project.beds.rev();
+        t.app.ms_solve();
+        t.app.ms_solve();
+        assert_eq!(t.app.project.beds.rev(), rev);
+        let l = t.app.project.shapes_mut();
+        let (a, b) = (nearest_anchor(&l[0], [19.0, 1.0]).unwrap(), nearest_anchor(&l[1], [51.0, 1.0]).unwrap());
+        add_distance(l, &a, &b, "x", -20.0);
+        t.app.ms_solve();
+        let rev = t.app.project.beds.rev();
+        for _ in 0..3 {
+            t.app.ms_solve();
+        }
+        assert_eq!(t.app.project.beds.rev(), rev);
+        // die Bezugsform wandert: die andere folgt, danach ist wieder Ruhe
+        shapes::translate_shape(&mut t.app.project.shapes_mut()[0], 10.0, 0.0);
+        t.app.ms_solve();
+        t.app.ms_solve();
+        assert_eq!(shapes::shape_bounds(&t.app.project.shapes()[1]).unwrap().min_x, 60.0);
+        let rev = t.app.project.beds.rev();
+        t.app.ms_solve();
+        assert_eq!(t.app.project.beds.rev(), rev);
     }
 
     #[test]

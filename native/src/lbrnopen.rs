@@ -255,7 +255,7 @@ pub fn project(mut d: Doc, file: &str, bed: [f64; 2], tx: &Texts, seed: &mut u64
         msg.push_str(&tx.t("imp.moved"));
     }
     lines.push(msg);
-    pr.beds = vec![made];
+    pr.beds = vec![made].into();
     crate::drawlayers::restamp(&mut pr);
     if used.iter().any(|&i| !d.cuts[i].off) {
         lines.push(tx.t("lb.check"));

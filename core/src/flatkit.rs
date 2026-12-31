@@ -96,6 +96,14 @@ pub fn soften(ring: &[XY], out: f64, inner: f64) -> Vec<XY> {
     step(-inner);
     crate::polyoffset::simplify_polygon(&p, 0.003)
 }
+/// Flächen-Rechnung wie `polyclip::run`; nur wenn sie abbricht, noch einmal mit winzig verschobenen Teilen
+pub fn sure(op: Op, g: &[Multi]) -> Result<Multi, String> {
+    match polyclip::run(op, g) {
+        Err(e) if g.len() < 2 || g[0].is_empty() => Err(e),
+        Err(_) => calc(op, g[0].clone(), &g[1..]),
+        ok => ok,
+    }
+}
 /// Rechnung mit Flächen; fast gleiche Punkte können sie abbrechen: dann mit um Zehntausendstel mm verschobenen Teilen
 /// (jede Rechnung, die bisher ging, bleibt genau gleich)
 fn calc(op: Op, a: Multi, b: &[Multi]) -> Result<Multi, String> {

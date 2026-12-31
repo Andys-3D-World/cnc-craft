@@ -1067,6 +1067,7 @@
   "strips.close": "[Mostki łączące] {n} część/części leżą bliżej niż szerokość narzędzia: cięcie wchodzi w sąsiada.",
   "nest.tooBig": "[Rozmieszczanie] {n} części jest większych niż stół – leżą na {name}.",
   "nest.spread": "[Rozmieszczanie] Rozłożono: {list}",
+  "nest.changed": "[Rozmieszczanie] Przerwano: rysunek został w międzyczasie zmieniony",
   "tip.cmd.duplicateDialog": "Duplikuj: liczba kopii lub zapełnij stół, automatycznie ułożone (Ctrl+D = szybka jedna kopia)",
   "dup.title": "Duplikuj",
   "dup.scope": "Zaznaczono kształtów: {n}.",

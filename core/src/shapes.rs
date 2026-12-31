@@ -200,10 +200,24 @@ pub fn arc_geometry(s: &Value) -> Option<ArcGeo> {
     Some(ArcGeo { cx, cy, r, start, sweep, clockwise })
 }
 
+/// wie shape_to_paths, bei einer Polylinie mit den Punkten der Form, wie sie sind
+pub fn shape_to_paths_raw(s: &Value) -> Vec<Path> {
+    let mut v = shape_to_paths(s);
+    if kind(s) == "polyline" {
+        if let Some(p) = v.first_mut() {
+            p.raw = Some(s.get("points").and_then(|p| p.as_array()).cloned().unwrap_or_default());
+        }
+    }
+    v
+}
+
+/// Punktezüge einer Form (`raw` bleibt leer: das Kopieren der JSON-Punkte kostet mehr als alles andere hier)
 pub fn shape_to_paths(s: &Value) -> Vec<Path> {
+    if kind(s) == "polyline" {
+        return vec![Path { pts: points_of(s), closed: truthy(s.get("closed")), raw: None }];
+    }
     let (x, y, w, h) = (num(s, "x"), num(s, "y"), num(s, "w"), num(s, "h"));
     match kind(s) {
-        "polyline" => vec![Path { pts: points_of(s), closed: truthy(s.get("closed")), raw: Some(s.get("points").and_then(|p| p.as_array()).cloned().unwrap_or_default()) }],
         "line" => vec![Path { pts: vec![pt(x, y), pt(x + w, y + h)], closed: false, raw: None }],
         "circle" => {
             let r = w.abs();
@@ -398,7 +412,7 @@ pub fn translate_shape(s: &mut Value, dx: f64, dy: f64) {
 
 /// Wandelt eine Form in eine Polylinie um
 pub fn convert_to_polyline(s: &mut Value) {
-    let paths = shape_to_paths(s);
+    let paths = shape_to_paths_raw(s);
     let Some(p) = paths.first() else { return };
     let pts: Vec<Value> = match &p.raw {
         Some(raw) => raw.iter().map(copy_xy).collect(),
@@ -755,7 +769,7 @@ mod tests {
         for i in all["info"].as_array().unwrap() {
             let s = &i["s"];
             let at = format!("shape {}", s["id"]);
-            same(&digest(&paths_json(&shape_to_paths(s))), &i["paths"], &format!("{at} paths"));
+            same(&digest(&paths_json(&shape_to_paths_raw(s))), &i["paths"], &format!("{at} paths"));
             same(&shape_bounds_json(s), &i["bounds"], &format!("{at} bounds"));
             assert_eq!(json!(is_closed_shape(s)), i["closed"], "{at} closed");
             let d: Vec<f64> = [(0.0, 0.0), (12.0, 7.0), (-40.0, 60.0), (50.0, 52.0)].iter().map(|(x, y)| distance_to_shape(*x, *y, s)).collect();

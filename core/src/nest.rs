@@ -7,9 +7,11 @@
 
 use crate::jsmath::js_round;
 use serde::Deserialize;
-use serde_json::{json, Value};
+#[cfg(test)]
+use serde_json::json;
+use serde_json::Value;
 
-#[derive(Deserialize, Clone)]
+#[derive(Deserialize, Clone, Debug, Default, PartialEq)]
 pub struct MaskData {
     pub cols: i64,
     pub rows: i64,
@@ -145,26 +147,39 @@ impl Bed {
         }
         false
     }
-    /// unterste, dann linkeste freie Stelle im Bereich lo … hi
-    fn find(&self, m: &MaskData, h: &mut Hint, lo: i64, hi_x: i64, hi_y: i64) -> Option<(i64, i64)> {
+    /// unterste, dann linkeste freie Stelle im Bereich lo … hi. Höher als `top` (Oberkante der besten Stelle bisher)
+    /// lohnt nicht: dann hört die Suche auf, und die nächste macht dort weiter
+    fn find(&self, m: &MaskData, h: &mut Hint, lo: i64, hi_x: i64, hi_y: i64, top: i64) -> Option<(i64, i64)> {
         if h.none {
             return None;
         }
         let mut y = lo.max(h.y);
+        // Zeile der Maske, an der es zuletzt klemmte: sie zuerst prüfen. Jeder Sprung überspringt nur Stellen, an denen
+        // genau dieser Lauf weiter auf Belegtem läge – die Reihenfolge der Zeilen ändert die Fundstelle deshalb nicht
+        let mut stuck = 0;
         while y + m.rows <= hi_y {
+            if y + m.rows > top {
+                if y > h.y {
+                    (h.x, h.y) = (lo, y);
+                }
+                return None;
+            }
             let mut x = if y == h.y { lo.max(h.x) } else { lo };
             while x + m.cols <= hi_x {
                 let mut jump = -1i64;
-                let mut r = 0;
-                while r < m.rows && jump < 0 {
+                let mut k = 0;
+                while k < m.rows && jump < 0 {
+                    // erst die Zeile von eben, dann alle der Reihe nach
+                    let r = if k == 0 { stuck } else if k <= stuck { k - 1 } else { k };
                     let (pre, last) = (&self.pre[(y + r) as usize], &self.last[(y + r) as usize]);
                     for &(a, b) in &m.runs[r as usize] {
                         if pre[(x + b + 1) as usize] - pre[(x + a) as usize] > 0 {
                             jump = last[(x + b) as usize] as i64 - a + 1;
+                            stuck = r;
                             break;
                         }
                     }
-                    r += 1;
+                    k += 1;
                 }
                 if jump < 0 {
                     h.x = x;
@@ -232,7 +247,7 @@ fn dilate(m: &[u8], cols: usize, rows: usize, r: f64) -> Vec<u8> {
 
 const ROTATABLE: [&str; 5] = ["polyline", "circle", "arc", "line", "rect"];
 
-fn closed_paths(members: &[Value]) -> Vec<Vec<crate::shapes::Pt>> {
+fn closed_paths<'a>(members: impl Iterator<Item = &'a Value>) -> Vec<Vec<crate::shapes::Pt>> {
     let mut out = Vec::new();
     for s in members {
         for p in crate::shapes::shape_to_paths(s) {
@@ -246,28 +261,34 @@ fn closed_paths(members: &[Value]) -> Vec<Vec<crate::shapes::Pt>> {
 
 /// Gruppen bleiben zusammen; ein kleines Teil ganz in einer geschlossenen Kontur eines größeren gehört dazu
 pub fn build_units(list: &[Value]) -> Vec<(Vec<Value>, bool)> {
-    use crate::shapes::{group_bounds, path_area, point_in_path, Bounds};
+    let refs: Vec<&Value> = list.iter().collect();
+    units_at(&refs)
+        .into_iter()
+        .map(|(m, rot)| (m.into_iter().map(|i| list[i].clone()).collect(), rot))
+        .collect()
+}
+/// wie `build_units`, aber die Stellen in der Liste statt Kopien der Formen (bei großen Zeichnungen viel schneller)
+pub fn units_at(list: &[&Value]) -> Vec<(Vec<usize>, bool)> {
+    use crate::shapes::{bounds_of, path_area, point_in_path, Bounds};
     let key = |s: &Value| -> Value {
         match s.get("groupId") {
             Some(g) if crate::rules::is_truthy(Some(g)) => g.clone(),
             _ => s.get("id").cloned().unwrap_or(Value::Null),
         }
     };
-    let mut keys: Vec<Value> = Vec::new();
-    let mut groups: Vec<Vec<Value>> = Vec::new();
-    for s in list {
-        let k = key(s);
-        match keys.iter().position(|x| *x == k) {
-            Some(i) => groups[i].push(s.clone()),
-            None => {
-                keys.push(k);
-                groups.push(vec![s.clone()]);
-            }
+    let mut keys: std::collections::HashMap<String, usize> = std::collections::HashMap::new();
+    let mut groups: Vec<Vec<usize>> = Vec::new();
+    for (at, s) in list.iter().enumerate() {
+        // Text und Zahl bleiben verschieden: Texte stehen als JSON in Anführungszeichen
+        let i = *keys.entry(key(s).to_string()).or_insert(groups.len());
+        if i == groups.len() {
+            groups.push(Vec::new());
         }
+        groups[i].push(at);
     }
-    let mut units: Vec<(Vec<Value>, Bounds, f64)> = Vec::new();
+    let mut units: Vec<(Vec<usize>, Bounds, f64)> = Vec::new();
     for members in groups {
-        if let Some(b) = group_bounds(&members) {
+        if let Some(b) = bounds_of(members.iter().map(|&i| list[i])) {
             let area = (b.max_x - b.min_x) * (b.max_y - b.min_y);
             units.push((members, b, area));
         }
@@ -276,7 +297,7 @@ pub fn build_units(list: &[Value]) -> Vec<(Vec<Value>, bool)> {
     let inside = |a: &Bounds, b: &Bounds| a.min_x >= b.min_x && a.max_x <= b.max_x && a.min_y >= b.min_y && a.max_y <= b.max_y;
     let mut merged = vec![false; units.len()];
     for i in 0..units.len() {
-        let probe = crate::shapes::shape_to_paths(&units[i].0[0])
+        let probe = crate::shapes::shape_to_paths(list[units[i].0[0]])
             .first()
             .and_then(|p| p.pts.first().map(|q| (q.x, q.y)))
             .unwrap_or((units[i].1.min_x, units[i].1.min_y));
@@ -286,7 +307,7 @@ pub fn build_units(list: &[Value]) -> Vec<(Vec<Value>, bool)> {
             if merged[j] || ua >= va * 0.999 || !inside(&ub, &vb) {
                 continue;
             }
-            let closed = closed_paths(&units[j].0);
+            let closed = closed_paths(units[j].0.iter().map(|&i| list[i]));
             let max_area = closed.iter().fold(0.0, |m: f64, pts| crate::gcodesim::mx(m, path_area(pts).abs()));
             if max_area <= 0.0 {
                 continue;
@@ -304,19 +325,64 @@ pub fn build_units(list: &[Value]) -> Vec<(Vec<Value>, bool)> {
         .enumerate()
         .filter(|(i, _)| !merged[*i])
         .map(|(_, (members, _, _))| {
-            let rot = members.iter().all(|s| s.get("type").and_then(|t| t.as_str()).is_some_and(|t| ROTATABLE.contains(&t)));
+            let rot = members.iter().all(|&i| list[i].get("type").and_then(|t| t.as_str()).is_some_and(|t| ROTATABLE.contains(&t)));
             (members, rot)
         })
         .collect()
 }
 
+/// Ein gelegtes (oder nicht gelegtes) Teil: Stelle in Zellen, Drehung und Verschiebung in Welt-Pixeln
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub struct Spot {
+    pub a: f64,
+    pub x: i64,
+    pub y: i64,
+    pub dx: f64,
+    pub dy: f64,
+}
+/// Block am Ende mittig schieben: Zellen, und die Verschiebung, wenn er dabei nirgends aneckt
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub struct Centre {
+    pub sx: i64,
+    pub sy: i64,
+    pub by: Option<(f64, f64)>,
+}
+
+/// Antwort als JSON, wie sie das alte Fenster bekam (für den Vergleich in den Tests)
+#[cfg(test)]
 pub fn run(job: &Job) -> Value {
+    let masks: Vec<&MaskData> = job.masks.iter().collect();
+    let (placed, centre) = place(job, &masks, &mut |_| true);
+    let placed: Vec<Value> = placed
+        .iter()
+        .map(|(ui, s)| match s {
+            None => json!({ "unit": ui, "placed": false }),
+            Some(s) => json!({ "unit": ui, "placed": true, "a": s.a, "x": s.x, "y": s.y, "dx": s.dx, "dy": s.dy }),
+        })
+        .collect();
+    let centre = match centre {
+        None => Value::Null,
+        Some(Centre { sx, sy, by: None }) => json!({ "sx": sx, "sy": sy, "moved": false }),
+        Some(Centre { sx, sy, by: Some((dx, dy)) }) => json!({ "sx": sx, "sy": sy, "moved": true, "dx": dx, "dy": dy }),
+    };
+    let units: Vec<Value> = job
+        .sets
+        .iter()
+        .flat_map(|set| build_units(set))
+        .map(|(members, rot)| json!({ "ids": members.iter().map(|s| s.get("id").cloned().unwrap_or(Value::Null)).collect::<Vec<_>>(), "canRotate": rot }))
+        .collect();
+    json!({ "placed": placed, "centre": centre, "units": units })
+}
+
+/// Plätze suchen; `masks` statt der Masken im Auftrag. `step` wird nach jedem Teil gefragt (true = es liegt),
+/// false als Antwort bricht ab.
+pub fn place(job: &Job, masks: &[&MaskData], step: &mut dyn FnMut(bool) -> bool) -> (Vec<(usize, Option<Spot>)>, Option<Centre>) {
     let mut grid = Bed::new(job.cols, job.rows);
     let mut obst = Bed::new(job.cols, job.rows);
     let n = grid.occ.len();
     // Hindernisse: auf beiden Nachbarzellen eintragen (lieber etwas zu viel Abstand)
     for o in &job.obstacles {
-        let Some(m) = job.masks.get(o.mask) else { continue };
+        let Some(&m) = masks.get(o.mask) else { continue };
         for (ax, ay) in [(0, 0), (1, 0), (0, 1), (1, 1)] {
             grid.mark(m, o.x + ax, o.y + ay);
             obst.mark(m, o.x + ax, o.y + ay);
@@ -347,7 +413,7 @@ pub fn run(job: &Job) -> Value {
         let (x, y) = if job.tr { (dy, dx) } else { (dx, dy) };
         (if job.mx { -x } else { x }, if job.my { -y } else { y })
     };
-    let mut hints = vec![Hint::default(); job.masks.len()];
+    let mut hints = vec![Hint::default(); masks.len()];
     // größte Teile zuerst (stabil sortiert wie im Fenster)
     let mut order: Vec<usize> = (0..job.units.len()).collect();
     order.sort_by(|&a, &b| job.units[b].size.partial_cmp(&job.units[a].size).unwrap_or(std::cmp::Ordering::Equal));
@@ -357,13 +423,14 @@ pub fn run(job: &Job) -> Value {
         let u = &job.units[ui];
         let mut best: Option<(usize, i64, i64)> = None; // Index in u.masks, x, y
         for (k, um) in u.masks.iter().enumerate() {
-            let Some(m) = job.masks.get(um.mask) else { continue };
-            let Some((x, y)) = grid.find(m, &mut hints[um.mask], job.lo, job.hi_x, job.hi_y) else { continue };
+            let Some(&m) = masks.get(um.mask) else { continue };
+            let most = best.map_or(i64::MAX, |(bk, _, by)| by + masks[u.masks[bk].mask].rows);
+            let Some((x, y)) = grid.find(m, &mut hints[um.mask], job.lo, job.hi_x, job.hi_y, most) else { continue };
             let top = y + m.rows;
             let better = match best {
                 None => true,
                 Some((bk, bx, by)) => {
-                    let bm = &job.masks[u.masks[bk].mask];
+                    let bm = masks[u.masks[bk].mask];
                     let best_top = by + bm.rows;
                     top < best_top || (top == best_top && x + m.cols < bx + bm.cols)
                 }
@@ -373,23 +440,29 @@ pub fn run(job: &Job) -> Value {
             }
         }
         let Some((k, x, y)) = best else {
-            placed.push(json!({ "unit": ui, "placed": false }));
+            placed.push((ui, None));
+            if !step(false) {
+                break;
+            }
             continue;
         };
         let um = &u.masks[k];
-        let m = &job.masks[um.mask];
+        let m = masks[um.mask];
         let (dx, dy) = back(x as f64 * job.cell - um.ox, y as f64 * job.cell - um.oy);
-        placed.push(json!({ "unit": ui, "placed": true, "a": um.a, "x": x, "y": y, "dx": dx, "dy": dy }));
+        placed.push((ui, Some(Spot { a: um.a, x, y, dx, dy })));
         grid.mark(m, x, y);
         done.push((um.mask, x, y));
+        if !step(true) {
+            break;
+        }
     }
 
     // mittig schieben – nur, wenn der Block dabei nirgends aneckt
-    let mut centre = Value::Null;
+    let mut centre = None;
     if !done.is_empty() && (job.cx || job.cy) {
         let (mut x0, mut x1, mut y0, mut y1) = (i64::MAX, i64::MIN, i64::MAX, i64::MIN);
         for &(mi, x, y) in &done {
-            let m = &job.masks[mi];
+            let m = masks[mi];
             x0 = x0.min(x);
             x1 = x1.max(x + m.cols);
             y0 = y0.min(y);
@@ -397,19 +470,10 @@ pub fn run(job: &Job) -> Value {
         }
         let sx = if job.cx { js_round((job.lo + job.hi_x - x0 - x1) as f64 / 2.0) as i64 } else { 0 };
         let sy = if job.cy { js_round((job.lo + job.hi_y - y0 - y1) as f64 / 2.0) as i64 } else { 0 };
-        centre = json!({ "sx": sx, "sy": sy, "moved": false });
-        if (sx != 0 || sy != 0) && !done.iter().any(|&(mi, x, y)| obst.hits(&job.masks[mi], x + sx, y + sy)) {
-            let (dx, dy) = back(sx as f64 * job.cell, sy as f64 * job.cell);
-            centre = json!({ "sx": sx, "sy": sy, "moved": true, "dx": dx, "dy": dy });
-        }
+        let free = (sx != 0 || sy != 0) && !done.iter().any(|&(mi, x, y)| obst.hits(masks[mi], x + sx, y + sy));
+        centre = Some(Centre { sx, sy, by: free.then(|| back(sx as f64 * job.cell, sy as f64 * job.cell)) });
     }
-    let units: Vec<Value> = job
-        .sets
-        .iter()
-        .flat_map(|set| build_units(set))
-        .map(|(members, rot)| json!({ "ids": members.iter().map(|s| s.get("id").cloned().unwrap_or(Value::Null)).collect::<Vec<_>>(), "canRotate": rot }))
-        .collect();
-    json!({ "placed": placed, "centre": centre, "units": units })
+    (placed, centre)
 }
 
 #[cfg(test)]

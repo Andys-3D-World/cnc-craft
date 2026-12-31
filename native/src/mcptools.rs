@@ -1698,7 +1698,7 @@ mod tests {
             "links": [{ "from": "r", "out": "shapes", "to": "o", "inp": "shapes" }] });
         let r = ask(&mut t, "run_node_graph", json!({ "graph": g }));
         assert!(r["dropped"].to_string().contains("params.shapes"), "{r}");
-        assert!(!json!([t.app.project.beds, t.app.project.data["nodeGraph"]]).to_string().contains("laserOverride"));
+        assert!(!json!([*t.app.project.beds, t.app.project.data["nodeGraph"]]).to_string().contains("laserOverride"));
     }
 
     /// limits count every copy, also of several shapes, and the size of the result

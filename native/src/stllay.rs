@@ -16,7 +16,7 @@ use crate::theme::{MUTED, TEXT, WARNING};
 use crate::{edit, App};
 use eframe::egui::{self, pos2, vec2, Color32, Sense, Stroke};
 use serde_json::{json, Map, Value};
-use std::sync::Arc;
+use std::sync::{mpsc, Arc};
 
 pub const KEY: &str = "cnc_craft_stl_layers";
 const MARGIN: f64 = 10.0;
@@ -169,6 +169,23 @@ impl LayOpts {
     }
 }
 
+/// Nicht alles passt aufs Bett: Geht es auf mehreren Betten („Verschachteln“), oder ist ein Teil allein schon zu groß?
+fn bed_note(l: &Layers, bed: [f64; 2], tx: &Texts) -> Option<String> {
+    if !l.too_wide && l.h <= bed[1] - MARGIN + 1e-6 {
+        return None;
+    }
+    let size = |s: &meshlayers::Sheet| {
+        let b = s.outers.iter().flatten().fold([f64::MAX, f64::MAX, f64::MIN, f64::MIN], |b, p| [b[0].min(p[0]), b[1].min(p[1]), b[2].max(p[0]), b[3].max(p[1])]);
+        (b[2] - b[0], b[3] - b[1])
+    };
+    let sizes: Vec<(f64, f64)> = l.sheets.iter().map(size).collect();
+    let num = |v: f64| crate::jsmath::js_num(v);
+    Some(match crate::gens::platelist::beds_for(&sizes, bed.map(|v| v - 2.0 * MARGIN)) {
+        Some(n) => tx.tv("sw.warn.bed", &[("n", n.max(2).to_string())]),
+        None => tx.tv("stl.lay.bed", &[("w", num(bed[0])), ("h", num(bed[1]))]),
+    })
+}
+
 /// Rechnen: Platten oder Fehler-Text; dazu Info und Warnungen
 pub fn compute(m: &Model, vc: &View, scale: f64, o: &LayOpts, bed: [f64; 2], tx: &Texts) -> (Option<Layers>, String, Vec<String>) {
     if o.woven().is_some() {
@@ -188,9 +205,7 @@ pub fn compute(m: &Model, vc: &View, scale: f64, o: &LayOpts, bed: [f64; 2], tx:
             let plates = l.sheets.iter().filter(|s| !s.spacer).count();
             let info = tx.tv("stl.lay.info", &[("n", plates.to_string()), ("w", num(l.w.ceil())), ("h", num(l.h.ceil()))]);
             let mut w = vec![];
-            if l.too_wide || l.h > bed[1] - MARGIN + 1e-6 {
-                w.push(tx.tv("stl.lay.bed", &[("w", num(bed[0])), ("h", num(bed[1]))]));
-            }
+            w.extend(bed_note(&l, bed, tx));
             if l.open > 0 {
                 w.push(tx.t("stl.lay.open"));
             }
@@ -292,9 +307,7 @@ pub fn compute_woven(m: &Model, vc: &View, scale: f64, o: &LayOpts, bed: [f64; 2
                 tx.tv("stl.lay.infoW", &[("n", l.sheets.len().to_string()), ("s", r.slots.to_string()), ("w", num(l.w.ceil())), ("h", num(l.h.ceil()))])
             };
             let mut w = vec![];
-            if l.too_wide || l.h > bed[1] - MARGIN + 1e-6 {
-                w.push(tx.tv("stl.lay.bed", &[("w", num(bed[0])), ("h", num(bed[1]))]));
-            }
+            w.extend(bed_note(&l, bed, tx));
             if l.open > 0 {
                 w.push(tx.t("stl.lay.open"));
             }
@@ -397,8 +410,19 @@ pub fn scene_stack(l: &Layers, thick: f64, pin_dia: f64, explode: f64) -> Scene3
     Scene3::new(&Value::Array(panels), thick, explode)
 }
 
-/// 3D-Vorschau: jedes Teil an seinem Platz im Modell (Platten wie in gens/box3d.rs)
-pub fn scene_of(r: &Weave, thick: f64, explode: f64, step: usize) -> Scene3 {
+/// Ober- und Unterseite eines Teils in Feldern: je Stück seine Ringe
+type Pieces = Vec<Vec<Vec<[f64; 2]>>>;
+
+/// Ober- und Unterseite je Teil feldweise zerlegen. Das dauert, hängt aber nicht vom Auseinanderziehen ab
+pub fn pieces_of(r: &Weave) -> Vec<Pieces> {
+    crate::par::each(r.parts.len(), |i| {
+        let p = &r.parts[i];
+        p.cells.iter().filter_map(|c| crate::polyclip::run(crate::polyclip::Op::Intersection, &[vec![p.rings.clone()], vec![c.clone()]]).ok()).flatten().collect()
+    })
+}
+
+/// 3D-Vorschau: jedes Teil an seinem Platz im Modell (Platten wie in gens/box3d.rs); `pieces` aus `pieces_of`
+pub fn scene_of(r: &Weave, pieces: &[Pieces], thick: f64, explode: f64, step: usize) -> Scene3 {
     let pt = |q: &[f64; 2]| json!({ "x": q[0], "y": q[1] });
     let panel = |rings: &[Vec<[f64; 2]>], at: &meshweave::Place, only: &str, pivot: [f64; 2]| {
         let mut it = rings.iter();
@@ -408,22 +432,18 @@ pub fn scene_of(r: &Weave, thick: f64, explode: f64, step: usize) -> Scene3 {
     };
     let mut panels: Vec<Value> = vec![];
     // Zusammenbau Schritt für Schritt: nur die ersten `step` Teile in der Reihenfolge des Zusammenbaus
-    let shown: Vec<&meshweave::Part3> = if step >= r.parts.len() { r.parts.iter().collect() } else { r.order.iter().take(step).filter_map(|i| r.parts.get(*i)).collect() };
-    for p in shown {
+    let shown: Vec<usize> = if step >= r.parts.len() { (0..r.parts.len()).collect() } else { r.order.iter().take(step).copied().collect() };
+    for i in shown {
+        let Some(p) = r.parts.get(i) else { continue };
         let Some(outer) = p.rings.first().filter(|o| !o.is_empty()) else { continue };
         let pivot = outer.iter().fold([0.0, 0.0], |s, q| [s[0] + q[0], s[1] + q[1]]).map(|v| v / outer.len() as f64);
         panels.push(panel(&p.rings, &p.at, "edges", pivot));
         // Ober- und Unterseite feldweise; geht das Zerlegen schief, die ganze Fläche
-        let pieces: Vec<Vec<Vec<[f64; 2]>>> = p
-            .cells
-            .iter()
-            .filter_map(|c| crate::polyclip::run(crate::polyclip::Op::Intersection, &[vec![p.rings.clone()], vec![c.clone()]]).ok())
-            .flatten()
-            .collect();
+        let pieces: &[_] = pieces.get(i).map_or(&[], Vec::as_slice);
         if pieces.is_empty() {
             panels.push(panel(&p.rings, &p.at, "faces", pivot));
         }
-        for q in &pieces {
+        for q in pieces {
             panels.push(panel(q, &p.at, "faces", pivot));
         }
     }
@@ -521,17 +541,86 @@ pub fn shapes_of(l: &Layers, thick: f64, pin_dia: f64, mode: &str, cut: Option<&
     made
 }
 
-pub struct LayWin {
-    model: Arc<Model>,
-    view: View,
-    scale: f64,
-    o: LayOpts,
+/// Platten, Texte und (Steckmodell) die Teile im Raum zu einem Satz Einstellungen
+#[derive(Default)]
+pub struct Made {
     res: Option<Layers>,
+    woven: Option<Weave>,
+    pieces: Vec<Pieces>,
     info: String,
     warn: Vec<String>,
-    /// Steckmodell: 3D-Vorschau statt der Teile auf dem Bett
+}
+impl Made {
+    /// es gibt etwas, das aufs Bett kann
+    fn any(&self) -> bool {
+        self.res.as_ref().is_some_and(|l| !l.sheets.is_empty())
+    }
+}
+struct Answer {
+    made: Arc<Made>,
     scene: Option<Scene3>,
-    woven: Option<Weave>,
+    mesh: Option<Arc<crate::mesh3d::GpuMesh>>,
+}
+/// Was der Faden zum Rechnen braucht. `made` = nur die Ansicht neu bauen (auseinanderziehen, Zusammenbau)
+struct Ask {
+    model: Arc<Model>,
+    view: Arc<View>,
+    scale: f64,
+    o: LayOpts,
+    bed: [f64; 2],
+    lang: String,
+    explode: f64,
+    step: usize,
+    made: Option<Arc<Made>>,
+}
+impl Ask {
+    fn run(self) -> Answer {
+        let o = &self.o;
+        let made = self.made.unwrap_or_else(|| {
+            let tx = Texts::new(&self.lang);
+            Arc::new(if o.woven().is_some() {
+                let (woven, info, warn) = compute_woven(&self.model, &self.view, self.scale, o, self.bed, &tx);
+                Made { res: woven.as_ref().map(|r| r.layers.clone()), pieces: woven.as_ref().map(pieces_of).unwrap_or_default(), woven, info, warn }
+            } else {
+                let (res, info, warn) = compute(&self.model, &self.view, self.scale, o, self.bed, &tx);
+                Made { res, info, warn, ..Default::default() }
+            })
+        });
+        let scene = match (&made.woven, &made.res) {
+            (Some(r), _) => Some(scene_of(r, &made.pieces, o.thick, self.explode, self.step)),
+            (None, Some(l)) => Some(scene_stack(l, o.thick, o.pin_dia, self.explode)),
+            _ => None,
+        };
+        let face = box3d::fill_of(false, 1.0);
+        let mesh = scene.as_ref().filter(|_| crate::mesh3d::ready()).map(|s| Arc::new(s.gpu_mesh(crate::mesh3d::new_id(), None, face, box3d::fill_of(true, 0.3), face, face)));
+        Answer { made, scene, mesh }
+    }
+}
+
+/// Nummer der Ansicht auf der Grafikkarte; ihre Bilder werden mit dem Fenster frei
+struct Gid(u64);
+impl Drop for Gid {
+    fn drop(&mut self) {
+        crate::mesh3d::forget(self.0);
+    }
+}
+
+pub struct LayWin {
+    model: Arc<Model>,
+    view: Arc<View>,
+    scale: f64,
+    o: LayOpts,
+    /// letztes fertiges Ergebnis; bleibt stehen, bis das nächste da ist
+    made: Arc<Made>,
+    /// 3D-Vorschau statt der Teile auf dem Bett, dazu ihr Netz für die Grafikkarte
+    scene: Option<Scene3>,
+    mesh: Option<Arc<crate::mesh3d::GpuMesh>>,
+    gid: Gid,
+    /// rechnet gerade (seit wann), und was danach noch ansteht: Some(true) = neu schneiden, Some(false) = nur die Ansicht
+    run: Option<(std::time::Instant, mpsc::Receiver<Answer>)>,
+    next: Option<bool>,
+    /// „Aufs Bett“ gedrückt, während noch gerechnet wurde
+    place: bool,
     show3d: bool,
     explode: f64,
     /// Zusammenbau: so viele Teile zeigen (usize::MAX = alle)
@@ -652,8 +741,7 @@ impl App {
         if stored.as_ref().and_then(|v| v.get("bone")).is_none() {
             o.bone = self.project.bed_mode(self.project.active) == "mill";
         }
-        let mut w = LayWin { model: m, view: vc, scale, o, res: None, info: String::new(), warn: vec![], scene: None, woven: None, show3d: true, explode: 0.0, step: usize::MAX, cam: Cam::default(), drawn: None, drag_pt: None };
-        self.layers_recompute(&mut w);
+        let w = LayWin { model: m, view: Arc::new(vc), scale, o, made: Default::default(), scene: None, mesh: None, gid: Gid(crate::mesh3d::new_id()), run: None, next: Some(true), place: false, show3d: true, explode: 0.0, step: usize::MAX, cam: Cam::default(), drawn: None, drag_pt: None };
         self.st.models.lay = Some(w);
     }
 
@@ -665,27 +753,34 @@ impl App {
         }
     }
 
-    fn layers_recompute(&self, w: &mut LayWin) {
-        w.scene = None;
-        w.woven = None;
-        if w.o.woven().is_some() {
-            let (r, info, warn) = compute_woven(&w.model, &w.view, w.scale, &w.o, self.project.bed, &self.tx);
-            w.scene = r.as_ref().map(|r| scene_of(r, w.o.thick, w.explode, w.step));
-            w.res = r.as_ref().map(|r| r.layers.clone());
-            w.woven = r;
-            w.info = info;
-            w.warn = warn;
-            return;
+    /// Rechnen lassen, was ansteht, und fertige Antworten übernehmen: immer nur ein Faden, danach gelten die neuesten Werte
+    fn layers_run(&self, ctx: &egui::Context, w: &mut LayWin) {
+        if let Some((_, rx)) = &w.run {
+            match rx.try_recv() {
+                Ok(a) => {
+                    (w.made, w.scene, w.mesh, w.run) = (a.made, a.scene, a.mesh, None);
+                }
+                Err(mpsc::TryRecvError::Empty) => return,
+                // der Faden ist ohne Antwort weg: nichts vorzeigen, was nicht zu den Einstellungen passt
+                Err(mpsc::TryRecvError::Disconnected) => {
+                    (w.made, w.scene, w.mesh, w.run) = (Default::default(), None, None, None);
+                }
+            }
         }
-        let (r, info, warn) = compute(&w.model, &w.view, w.scale, &w.o, self.project.bed, &self.tx);
-        w.scene = r.as_ref().map(|l| scene_stack(l, w.o.thick, w.o.pin_dia, w.explode));
-        w.res = r;
-        w.info = info;
-        w.warn = warn;
+        let Some(cut) = w.next.take() else { return };
+        let ask = Ask { model: w.model.clone(), view: w.view.clone(), scale: w.scale, o: w.o.clone(), bed: self.project.bed, lang: self.tx.lang.clone(), explode: w.explode, step: w.step, made: (!cut).then(|| w.made.clone()) };
+        let (tx, rx) = mpsc::channel();
+        let ctx = ctx.clone();
+        std::thread::spawn(move || {
+            let _ = tx.send(ask.run());
+            ctx.request_repaint();
+        });
+        w.run = Some((std::time::Instant::now(), rx));
     }
 
     pub(crate) fn layers_window(&mut self, ctx: &egui::Context) {
         let Some(mut w) = self.st.models.lay.take() else { return };
+        self.layers_run(ctx, &mut w);
         let tx = &self.tx;
         let mut open = true;
         let (mut place, mut close, mut changed, mut rescene) = (false, false, false, false);
@@ -863,7 +958,7 @@ impl App {
                                             wo.hand.clear();
                                             w.drawn = Some((key, meshweave::curve_area(&w.model.welded, &w.view, &wo)));
                                         }
-                                        let auto: Vec<[f64; 2]> = w.woven.as_ref().filter(|_| w.o.hand.len() < 2).map(|r| r.curve2.clone()).unwrap_or_default();
+                                        let auto: Vec<[f64; 2]> = w.made.woven.as_ref().filter(|_| w.o.hand.len() < 2).map(|r| r.curve2.clone()).unwrap_or_default();
                                         if let Some((_, area)) = &w.drawn {
                                             if draw_curve(ui, area, &auto, &mut w.o.hand, &mut w.drag_pt) {
                                                 ch.set(true);
@@ -965,7 +1060,7 @@ impl App {
                             }
                         });
                         if w.show3d {
-                            if let Some(r) = &w.woven {
+                            if let Some(r) = &w.made.woven {
                                 let n = r.parts.len();
                                 ui.horizontal(|ui| {
                                     let mut k = w.step.min(n);
@@ -987,20 +1082,38 @@ impl App {
                             w.cam.input(&resp, ui);
                             let p = ui.painter_at(rect);
                             p.rect_filled(rect, 8.0, Color32::from_rgb(0x12, 0x12, 0x16));
-                            box3d::paint(&p, rect.shrink(6.0), sc, w.cam);
+                            let area = rect.shrink(6.0);
+                            match &w.mesh {
+                                Some(m) => {
+                                    // auf der Grafikkarte: Drehen kostet nichts, egal wie viele Scheiben es sind
+                                    box3d::paint_floor(&p, area, sc, w.cam);
+                                    let cam = sc.gpu_cam(w.cam, area.width().max(10.0) as f64, area.height().max(10.0) as f64);
+                                    let f = crate::mesh3d::Frame { cam: &cam, bounds: sc.bounds6(), model: crate::matlook::IDENTITY, eye: box3d::gpu_eye(w.cam) };
+                                    crate::mesh3d::paint(&p, area, w.gid.0, m, &box3d::gpu_styles(None), &f);
+                                }
+                                None => box3d::paint(&p, area, sc, w.cam),
+                            }
                         } else {
-                            preview(ui, pic, w.res.as_ref());
+                            preview(ui, pic, w.made.res.as_ref());
                         }
                     } else {
-                        preview(ui, pic, w.res.as_ref());
+                        preview(ui, pic, w.made.res.as_ref());
                     }
-                    ui.label(egui::RichText::new(&w.info).color(TEXT).small());
+                    ui.horizontal(|ui| {
+                        // erst nach einem Augenblick: kurze Rechnungen sollen nicht flackern
+                        if w.run.as_ref().is_some_and(|r| r.0.elapsed().as_millis() > 200) {
+                            ui.add(egui::Spinner::new().size(12.0));
+                            ui.label(egui::RichText::new(tx.t("mesh.busy")).color(MUTED).small());
+                        } else {
+                            ui.label(egui::RichText::new(&w.made.info).color(TEXT).small());
+                        }
+                    });
                 });
             });
-            if !w.warn.is_empty() {
-                ui.label(egui::RichText::new(w.warn.join(" ")).color(WARNING));
+            if !w.made.warn.is_empty() {
+                ui.label(egui::RichText::new(w.made.warn.join(" ")).color(WARNING));
             }
-            let ok = w.res.as_ref().is_some_and(|l| !l.sheets.is_empty());
+            let ok = w.made.any() || w.run.is_some();
             let (c, k) = crate::pagelook::footer(ui, &tx.t("dlg.cancel"), &tx.t("stl.lay.place"), ok, |_| {});
             if k {
                 place = true;
@@ -1009,19 +1122,24 @@ impl App {
                 close = true;
             }
         });
-        if changed {
-            self.layers_recompute(&mut w);
-        } else if rescene {
-            // nur auseinanderziehen: nicht neu schneiden
-            w.scene = match &w.woven {
-                Some(r) => Some(scene_of(r, w.o.thick, w.explode, w.step)),
-                None => w.res.as_ref().map(|l| scene_stack(l, w.o.thick, w.o.pin_dia, w.explode)),
-            };
+        if changed || rescene {
+            w.next = Some(changed || w.next == Some(true));
+            self.layers_run(ctx, &mut w);
+        }
+        if w.run.is_some() {
+            ctx.request_repaint_after(std::time::Duration::from_millis(100));
         }
         if !open || close {
             return;
         }
-        if place {
+        // „Aufs Bett“ gilt für die Werte, die im Fenster stehen: erst fertig rechnen
+        w.place |= place;
+        if w.place && w.run.is_none() && w.next.is_none() {
+            w.place = false;
+            if !w.made.any() {
+                self.st.models.lay = Some(w);
+                return;
+            }
             self.layers_place(&w);
             // „Aufs Bett“ schließt auch das Import-Fenster
             self.st.models.stl = None;
@@ -1034,7 +1152,7 @@ impl App {
         let mut s = crate::natstore::Store::load();
         s.set(KEY, w.o.stored_text());
         let _ = s.save();
-        let Some(l) = &w.res else { return };
+        let Some(l) = &w.made.res else { return };
         let mode = self.project.bed_mode(self.project.active).to_string();
         let (mut cut, mut mark) = (None, None);
         if mode == "laser" {
@@ -1141,6 +1259,68 @@ mod tests {
         assert!(back.ring && back.wall == 2.0 && !back.solid_ends);
     }
 
+    /// Zu viele Schichten für ein Bett: der Hinweis nennt „Verschachteln“; nur wenn eine Schicht allein zu groß ist, muss das
+    /// Modell kleiner werden
+    #[test]
+    fn many_layers_go_on_several_beds() {
+        let tx = Texts::new("en");
+        let (m, _) = read(&tx, "c.stl", &stl_bytes(&cube(0.0, 0.0, 0.0, 80.0, 60.0, 60.0))).unwrap();
+        let vc = stlslice::view_coords(&m.welded, "top").unwrap();
+        let warn = |bed: [f64; 2], split: bool, kind: &str| compute(&m, &vc, 1.0, &LayOpts { split, kind: kind.into(), ..LayOpts::load(None) }, bed, &tx).2;
+        let start = |k: &str| tx.t(k).split('{').next().unwrap().to_string();
+        assert!(warn([1000.0, 1000.0], false, "stack").is_empty());
+        for kind in ["stack", "grid"] {
+            let w = warn([200.0, 200.0], false, kind);
+            assert!(w.iter().any(|w| w.starts_with(&start("sw.warn.bed"))) && !w.iter().any(|w| w.starts_with(&start("stl.lay.bed"))), "{kind} {w:?}");
+        }
+        // 20 Schichten, vier je Bett von 200 × 200
+        assert_eq!(warn([200.0, 200.0], false, "stack"), vec![tx.tv("sw.warn.bed", &[("n", "5".into())])]);
+        assert!(warn([70.0, 50.0], false, "stack").iter().any(|w| w.starts_with(&start("stl.lay.bed"))));
+    }
+
+    /// Das Fenster rechnet nebenher: Es gelten immer die letzten Einstellungen, und „Aufs Bett“ wartet auf sie
+    #[test]
+    fn the_window_slices_in_its_own_thread() {
+        let mut t = crate::slots::tests::app();
+        t.app.project = crate::project::Project::empty();
+        t.app.project.bed = [600.0, 600.0];
+        let (m, _) = read(&t.app.tx, "c.stl", &stl_bytes(&cube(0.0, 0.0, 0.0, 60.0, 40.0, 30.0))).unwrap();
+        let m = Arc::new(m);
+        t.app.open_layers(m.clone(), "top", 1.0);
+        let ctx = egui::Context::default();
+        let run = |app: &mut crate::App, done: &dyn Fn(&crate::App) -> bool| {
+            let t0 = std::time::Instant::now();
+            while !done(app) {
+                assert!(t0.elapsed().as_secs() < 60);
+                let _ = ctx.run_ui(Default::default(), |ui| app.layers_window(ui.ctx()));
+            }
+        };
+        let idle = |app: &crate::App| app.st.models.lay.as_ref().is_none_or(|w| w.run.is_none() && w.next.is_none());
+        run(&mut t.app, &idle);
+        let sheets = |app: &crate::App| app.st.models.lay.as_ref().unwrap().made.res.as_ref().map_or(0, |l| l.sheets.len());
+        assert_eq!(sheets(&t.app), 10);
+        assert!(t.app.st.models.lay.as_ref().unwrap().scene.is_some());
+        // dreimal schnell hintereinander geändert: am Ende steht der letzte Wert da
+        for thick in [2.0, 5.0, 6.0] {
+            let w = t.app.st.models.lay.as_mut().unwrap();
+            (w.o.thick, w.next) = (thick, Some(true));
+            let _ = ctx.run_ui(Default::default(), |ui| t.app.layers_window(ui.ctx()));
+        }
+        run(&mut t.app, &idle);
+        assert_eq!(sheets(&t.app), 5);
+        // noch einmal geändert und gleich „Aufs Bett“: auf dem Bett liegen die neuen Scheiben
+        let w = t.app.st.models.lay.as_mut().unwrap();
+        (w.o.thick, w.next, w.place) = (10.0, Some(true), true);
+        run(&mut t.app, &|a| a.st.models.lay.is_none());
+        let all: Vec<&serde_json::Value> = t.app.project.beds.iter().flatten().collect();
+        let mut o = LayOpts::load(None);
+        (o.thick, o.bone) = (10.0, true);
+        let vc = stlslice::view_coords(&m.welded, "top").unwrap();
+        let (l, _, _) = compute(&m, &vc, 1.0, &o, [600.0, 600.0], &t.app.tx);
+        let want = shapes_of(&l.unwrap(), 10.0, o.pin_dia, "mill", None, None, "c.stl", &mut 1).len();
+        assert_eq!(all.len(), want);
+    }
+
     #[test]
     fn hidden_pins_and_split_sheets_in_the_window() {
         let tx = Texts::new("en");
@@ -1217,7 +1397,7 @@ mod tests {
             let (r, info, warn) = compute_woven(&m, &vc, 1.0, &o, [600.0, 400.0], &tx);
             let r = r.unwrap_or_else(|| panic!("{kind}: {warn:?}"));
             assert!(r.slots > 0 && warn.is_empty(), "{kind}: {info} {warn:?}");
-            assert!(!scene_of(&r, 3.0, 0.5, usize::MAX).is_empty());
+            assert!(!scene_of(&r, &pieces_of(&r), 3.0, 0.5, usize::MAX).is_empty());
             // assembly order: B parts first
             assert!(kind == "fold" || r.parts[r.order[0]].name.starts_with('B'));
             assert_eq!(r.order.len(), r.parts.len());

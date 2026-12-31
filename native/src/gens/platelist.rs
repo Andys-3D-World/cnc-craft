@@ -88,6 +88,11 @@ pub fn lay(list: Vec<(Vec<Line>, String)>, bed: XY) -> Laid {
         .collect();
     Laid { parts, beds, big }
 }
+/// Wie viele Betten brauchen Teile dieser Größen etwa? None: eins ist größer als das Bett
+pub fn beds_for(sizes: &[(f64, f64)], bed: XY) -> Option<usize> {
+    let fits = |q: &(f64, f64)| (q.0 <= bed[0] && q.1 <= bed[1]) || (q.1 <= bed[0] && q.0 <= bed[1]);
+    sizes.iter().all(fits).then(|| packed(sizes, bed).2)
+}
 /// Hinweise, wenn nicht alles auf ein Bett passt
 pub fn bed_warnings(tx: &crate::texts::Texts, l: &Laid) -> Vec<String> {
     if l.big > 0 {

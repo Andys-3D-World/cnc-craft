@@ -230,8 +230,10 @@ fn shorten(name: &str, fits: impl Fn(&str) -> bool) -> String {
 #[derive(Default)]
 pub struct GridCache {
     key: Option<u64>,
-    /// Teile je Bett (das aktive zählt jedes Bild neu: es ändert sich beim Bearbeiten an Ort und Stelle)
+    /// Teile je Bett (das aktive steht in `own`: es ändert sich beim Bearbeiten an Ort und Stelle)
     counts: Vec<usize>,
+    /// Teile des aktiven Bettes: gezählt bei diesem Stand der Formen (Beds::rev), auf diesem Bett
+    own: Option<(u64, usize, usize)>,
     pub(crate) beds: Vec<OtherBed>,
     /// Linien je Bett, ungeschoben (others_cached)
     lines: Vec<Option<BedLines>>,
@@ -303,13 +305,19 @@ impl App {
         self.view.fit_top = if p.beds.len() > 1 { 24.0 } else { 0.0 };
     }
 
-    /// Teile je Bett für die Reiter (das aktive Bett jedes Bild neu gezählt)
+    /// Teile je Bett für die Reiter
     pub(crate) fn bed_parts(&mut self) -> Vec<usize> {
         self.grid_frame();
         let mut c = self.view.grid.counts.clone();
         c.resize(self.project.beds.len(), 0);
-        if let Some(x) = c.get_mut(self.project.active) {
-            *x = parts(self.project.shapes());
+        let (rev, a) = (self.project.beds.rev(), self.project.active);
+        let own = match self.view.grid.own {
+            Some((r, b, n)) if (r, b) == (rev, a) => n,
+            _ => parts(self.project.shapes()),
+        };
+        self.view.grid.own = Some((rev, a, own));
+        if let Some(x) = c.get_mut(a) {
+            *x = own;
         }
         c
     }

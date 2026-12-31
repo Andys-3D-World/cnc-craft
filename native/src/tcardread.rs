@@ -21,6 +21,8 @@ const CARD: &str = "testCard";
 thread_local! {
     /// liegt eine Karte auf dem Bett (Knopf „Letzte Karte ablesen“ im Generator)? – und wurde er gedrückt?
     static HAS_OLD: Cell<bool> = const { Cell::new(false) };
+    /// Stand der Formen und Bett, für die HAS_OLD gilt
+    static SEEN: Cell<(u64, usize)> = const { Cell::new((0, 0)) };
     static WANT: Cell<bool> = const { Cell::new(false) };
 }
 
@@ -208,7 +210,10 @@ impl App {
     pub(crate) fn card_read_window(&mut self, ctx: &egui::Context) {
         // Knopf im Generator: die zuletzt erstellte Karte auf diesem Bett (tc_latest_card)
         let last = || self.project.shapes().iter().rev().find(|s| s["gen"]["type"] == CARD);
-        HAS_OLD.with(|h| h.set(last().is_some()));
+        let now = (self.project.beds.rev(), self.project.active);
+        if SEEN.with(|s| s.replace(now)) != now {
+            HAS_OLD.with(|h| h.set(last().is_some()));
+        }
         if WANT.with(|w| w.replace(false)) {
             if let Some((id, s)) = last().map(|s| (s["gen"]["id"].clone(), s["gen"]["s"].clone())) {
                 self.card_open(&id, &s);

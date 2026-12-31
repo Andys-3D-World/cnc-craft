@@ -18,7 +18,8 @@ const TYPES: [&str; 35] = [
 ];
 /// Arten mit Deckel (`lid` im Ergebnis)
 const LIDDED: [&str; 5] = ["closed", "lantern", "coin", "tissue", "bird"];
-const MAX: f64 = 100000.0;
+/// größtes Maß (mm) wie bei den anderen Generatoren. Bei 100 m, wie es hier einmal stand, rechnete eine Kiste minutenlang
+const MAX: f64 = 5000.0;
 
 #[derive(Clone, Debug, PartialEq)]
 struct Opts {
@@ -218,12 +219,11 @@ impl Opts {
     fn norm(&self) -> Opts {
         let mut o = self.clone();
         for v in [&mut o.w, &mut o.d, &mut o.h, &mut o.t, &mut o.finger, &mut o.kerf, &mut o.nx, &mut o.ny, &mut o.overhang, &mut o.shelves, &mut o.radius, &mut o.sides, &mut o.tool] {
-            if !(v.is_finite() && *v >= 0.0) {
-                *v = 0.0;
-            }
+            *v = if v.is_finite() { v.clamp(0.0, MAX) } else { 0.0 };
         }
-        o.nx = js_round(o.nx);
-        o.ny = js_round(o.ny);
+        o.kerf = o.kerf.min(5.0);
+        o.nx = js_round(o.nx).min(100.0);
+        o.ny = js_round(o.ny).min(100.0);
         o.shelves = 20f64.min(js_round(o.shelves));
         o.sides = 3f64.max(12f64.min(js_round(o.sides)));
         o.rows = 1f64.max(10f64.min(js_round(if o.rows.is_finite() { o.rows } else { 1.0 })));
@@ -1910,7 +1910,7 @@ impl Generator for BoxGen {
         if !is(&["flex", "flexcup", "money"]) {
             num(ui, tx.t("box.tool"), &mut o.tool, 0.0, MAX, 0.5, "mm");
         }
-        num(ui, tx.t("box.kerf"), &mut o.kerf, 0.0, MAX, 0.01, "mm");
+        num(ui, tx.t("box.kerf"), &mut o.kerf, 0.0, 5.0, 0.01, "mm");
         if k != "money" {
             check(ui, tx.t("box.fit"), &mut o.fit);
             hint(ui, tx.t("box.fitTip"));

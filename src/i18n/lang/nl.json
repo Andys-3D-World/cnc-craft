@@ -1067,6 +1067,7 @@
   "strips.close": "[Verbindingsstrips] {n} deel/delen liggen dichter bij elkaar dan het gereedschap breed is: de snede gaat in de buur.",
   "nest.tooBig": "[Nesten] {n} onderdelen zijn groter dan het bed – ze liggen op {name}.",
   "nest.spread": "[Nesten] Verdeeld: {list}",
+  "nest.changed": "[Nesten] Afgebroken: de tekening is intussen gewijzigd",
   "tip.cmd.duplicateDialog": "Dupliceren: aantal kopieën of het bed vullen, automatisch genest (Ctrl+D = snel één kopie)",
   "dup.title": "Dupliceren",
   "dup.scope": "{n} vorm(en) geselecteerd.",

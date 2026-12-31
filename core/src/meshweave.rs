@@ -12,8 +12,9 @@
 //! Nur Rechnung, keine Oberfläche (die ist native/src/stllay.rs). Achsen wie im Fenster „3D-Modell in Schichten“:
 //! u, v liegen, w ist oben.
 
+use crate::flatkit::sure;
 use crate::meshlayers::{arrange, clearance, label_spot, number_lines, Layers, Opts, Sheet};
-use crate::polyclip::{self, Multi, Op, Poly};
+use crate::polyclip::{Multi, Op, Poly};
 use crate::polyoffset::{offset_polygon, point_in_poly};
 use crate::stlslice::{slab_index, slice_mesh, View, Welded};
 
@@ -233,7 +234,7 @@ fn section(m: &Welded, pts: &[V3], pl: &Plane) -> (Multi, usize) {
         }
     }
     // überlappende Umrisse (undichte Modelle) zu einer Fläche
-    let area = if outers.len() > 1 { polyclip::run(Op::Union, &outers.iter().map(|p| vec![p.clone()]).collect::<Vec<Multi>>()).unwrap_or(outers) } else { outers };
+    let area = if outers.len() > 1 { sure(Op::Union, &outers.iter().map(|p| vec![p.clone()]).collect::<Vec<Multi>>()).unwrap_or(outers) } else { outers };
     (area, s.open_count)
 }
 
@@ -739,18 +740,18 @@ fn band_of(area: Multi, bw: f64) -> Result<Multi, String> {
     if inner.is_empty() {
         return Ok(area);
     }
-    let inner = polyclip::run(Op::Union, &inner).map_err(|_| "clip".to_string())?;
+    let inner = sure(Op::Union, &inner).map_err(|_| "clip".to_string())?;
     let inner = if grown.is_empty() {
         inner
     } else {
         let mut list = vec![inner];
         list.extend(grown);
-        polyclip::run(Op::Difference, &list).map_err(|_| "clip".to_string())?
+        sure(Op::Difference, &list).map_err(|_| "clip".to_string())?
     };
     if inner.is_empty() {
         return Ok(area);
     }
-    polyclip::run(Op::Difference, &[area, inner]).map_err(|_| "clip".to_string())
+    sure(Op::Difference, &[area, inner]).map_err(|_| "clip".to_string())
 }
 
 /// Band-Gitter anlegen: Ringe quer zu X (A), quer zu Y (B) und waagerecht (C). Antwort: Zahl der A-Ringe und
@@ -871,7 +872,7 @@ fn plaque_plates(m: &Welded, pts: &[V3], o: &WOpts, lo: &[f64; 3], hi: &[f64; 3]
         } else {
             let mut list = vec![area];
             list.extend(teeth.into_iter().map(|q| vec![q]));
-            polyclip::run(Op::Union, &list).map_err(|_| "clip".to_string())?
+            sure(Op::Union, &list).map_err(|_| "clip".to_string())?
         };
         plates.push(Plate { name: format!("A{}", i + 1), plane, area, cuts: vec![], cells: vec![], ends });
     }
@@ -1058,7 +1059,7 @@ fn curve_plates(m: &Welded, pts: &[V3], o: &WOpts, lo: &[f64; 3], hi: &[f64; 3],
             if !cuts.is_empty() && !area.is_empty() {
                 let mut list = vec![area];
                 list.extend(cuts);
-                area = piece_at(polyclip::run(Op::Difference, &list).map_err(|_| "clip".to_string())?, [0.0, 0.0]);
+                area = piece_at(sure(Op::Difference, &list).map_err(|_| "clip".to_string())?, [0.0, 0.0]);
             }
         }
         let sa = dot(a3, nn);
@@ -1256,7 +1257,7 @@ pub fn weave(m: &Welded, vc: &View, o: &WOpts) -> Result<Weave, String> {
                 open += op;
                 // nur die Hälfte in Blickrichtung, ab dem Abstand zur Achse
                 let half: Multi = vec![vec![vec![[r0, lo[2] - big], [big, lo[2] - big], [big, hi[2] + big], [r0, hi[2] + big]]]];
-                let area = if a.is_empty() { a } else { polyclip::run(Op::Intersection, &[a, half]).map_err(|_| "clip".to_string())? };
+                let area = if a.is_empty() { a } else { sure(Op::Intersection, &[a, half]).map_err(|_| "clip".to_string())? };
                 plates.push(Plate { name: format!("A{}", i + 1), plane, area, cuts: vec![], cells: strips(&zs, false), ends: vec![] });
             }
             for (j, z) in zs.iter().enumerate() {
@@ -1354,7 +1355,7 @@ pub fn weave(m: &Welded, vc: &View, o: &WOpts) -> Result<Weave, String> {
         } else {
             let mut list: Vec<Multi> = vec![p.area];
             list.extend(p.cuts.iter().map(|c| vec![c.clone()]));
-            polyclip::run(Op::Difference, &list).map_err(|_| "clip".to_string())?
+            sure(Op::Difference, &list).map_err(|_| "clip".to_string())?
         };
         let mut pieces: Vec<Poly> = area.into_iter().filter(|q| q.first().is_some_and(|r| r.len() >= 3 && ring_area(r).abs() >= 1.0)).collect();
         // größtes Stück zuerst; mehrere Stücke einer Scheibe heißen A3a, A3b …
@@ -1485,6 +1486,40 @@ mod tests {
 
     fn area_of(s: &Sheet) -> f64 {
         s.outers.iter().map(|r| ring_area(r).abs()).sum::<f64>() - s.holes.iter().map(|r| ring_area(r).abs()).sum::<f64>()
+    }
+
+    /// Beulen-Kugel: Bei manchen Zahlen liegen zwei Kanten fast genau aufeinander, und die Flächen-Rechnung brach ab
+    /// („Die Schlitze ließen sich nicht ausschneiden“). Jetzt gibt es für jede Zahl ein Ergebnis
+    #[test]
+    fn a_lumpy_ball_can_always_be_cut() {
+        let (nu, nv) = (141usize, 70usize);
+        let mut w = Welded { x: vec![], y: vec![], z: vec![], tris: vec![], ..Default::default() };
+        for i in 0..nu {
+            for j in 0..=nv {
+                let (a, b) = (i as f64 / nu as f64 * std::f64::consts::TAU, j as f64 / nv as f64 * std::f64::consts::PI);
+                let r = 85.0 + 9.0 * (5.0 * a).sin() * b.sin() + 6.0 * (7.0 * b).cos();
+                w.x.push(r * b.sin() * a.cos());
+                w.y.push(r * b.sin() * a.sin());
+                w.z.push(-r * b.cos());
+            }
+        }
+        let at = |i: usize, j: usize| (i % nu * (nv + 1) + j) as u32;
+        for i in 0..nu {
+            for j in 0..nv {
+                w.tris.extend([at(i, j), at(i + 1, j), at(i + 1, j + 1), at(i, j), at(i + 1, j + 1), at(i, j + 1)]);
+            }
+        }
+        let vc = view(&w);
+        let mut bad = vec![];
+        for (a, b) in [(24, 8), (12, 6), (16, 10), (32, 5), (7, 12)] {
+            for kind in [Kind::Radial, Kind::Grid] {
+                match weave(&w, &vc, &opts(kind, a, b)) {
+                    Ok(r) => assert!(r.slots > a, "{kind:?} {a} {b}: {}", r.slots),
+                    Err(e) => bad.push(format!("{kind:?} {a} {b}: {e}")),
+                }
+            }
+        }
+        assert!(bad.is_empty(), "{bad:?}");
     }
 
     #[test]

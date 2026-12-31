@@ -470,8 +470,8 @@ pub fn owner(list: &[Value], sel: &BTreeSet<usize>) -> Option<(usize, bool)> {
         return Some((first, false));
     }
     let g = list[first].get("groupId").and_then(Value::as_str).filter(|g| !g.is_empty())?;
-    let all: BTreeSet<usize> = (0..list.len()).filter(|&k| list[k].get("groupId").and_then(Value::as_str) == Some(g)).collect();
-    if all != *sel {
+    let mine = |s: &Value| s.get("groupId").and_then(Value::as_str) == Some(g);
+    if !sel.iter().all(|&i| mine(&list[i])) || list.iter().filter(|s| mine(s)).count() != sel.len() {
         return None;
     }
     Some((sel.iter().copied().find(|&i| flag(&list[i], "grp")).unwrap_or(first), true))

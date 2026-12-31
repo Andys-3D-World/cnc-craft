@@ -140,11 +140,17 @@ pub struct Editor {
     /// Betten, die ein Schritt über mehrere Betten nicht mitnehmen konnte (dort seitdem geändert); die App meldet
     /// sie mit reimp.undoStuck
     pub stuck: Vec<usize>,
+    /// Rahmen der Auswahl: wird bei jedem Bild mehrmals gefragt, gerechnet wird nur nach einer Änderung (Beds::rev)
+    frame: std::cell::RefCell<Option<(SelKey, Option<Bounds>)>>,
 }
+
+/// Woraus sich alles zur Auswahl ergibt: Inhalt der Betten, aktives Bett, ausgewählte Stellen
+#[derive(Clone, PartialEq)]
+pub struct SelKey(u64, usize, BTreeSet<usize>);
 
 impl Editor {
     pub fn new(seed: u64) -> Self {
-        Editor { tool: Tool::Select, sel: BTreeSet::new(), steps: Vec::new(), pos: 0, clip: Vec::new(), line: Vec::new(), moving: None, seed: seed | 1, notes: Vec::new(), stuck: Vec::new() }
+        Editor { tool: Tool::Select, sel: BTreeSet::new(), steps: Vec::new(), pos: 0, clip: Vec::new(), line: Vec::new(), moving: None, seed: seed | 1, notes: Vec::new(), stuck: Vec::new(), frame: Default::default() }
     }
 
     /// neue Datei: Verlauf und Auswahl leeren
@@ -213,7 +219,8 @@ impl Editor {
 
     /// Eine Änderung über mehrere Betten als EIN Schritt (`before` = alle Betten vorher; neu angelegte Betten waren leer).
     /// Rückgängig nimmt die anderen Betten mit, wenn sie seitdem gleich blieben (move_tagged in src-ui/bedst.rs).
-    pub fn record_beds(&mut self, p: &mut Project, before: Vec<Vec<Value>>) {
+    pub fn record_beds(&mut self, p: &mut Project, before: impl Into<Vec<Vec<Value>>>) {
+        let before: Vec<Vec<Value>> = before.into();
         for i in 0..p.beds.len() {
             self.release_formulas(p, i);
         }
@@ -357,7 +364,7 @@ impl Editor {
             livevars::enforce(b, &vars);
             crate::patterns::enforce(b, &vars, gone, &mut self.seed);
         }
-        let recorded = p.beds != before;
+        let recorded = *p.beds != *before;
         self.record_beds(p, before);
         if !recorded {
             // keine Form betroffen: trotzdem ein Schritt, damit Rückgängig die Variable zurückholt
@@ -485,7 +492,7 @@ impl Editor {
         let list = f(p, &mut self.seed);
         drawlayers::replace(p, &list);
         let now = p.data.get(drawlayers::KEY).cloned();
-        let recorded = p.beds != before;
+        let recorded = *p.beds != *before;
         if !recorded && was == now {
             return;
         }
@@ -653,9 +660,24 @@ impl Editor {
         self.sel.iter().filter_map(|&i| p.shapes().get(i)).collect()
     }
 
-    /// Rahmen der Auswahl; wird bei jedem Bild mehrmals gefragt, deshalb ohne die Formen zu kopieren
+    /// Rahmen der Auswahl
     pub fn bounds(&self, p: &Project) -> Option<Bounds> {
-        shapes::bounds_of(self.selected(p))
+        let mut m = self.frame.borrow_mut();
+        match &*m {
+            Some((k, b)) if self.is_key(p, k) => *b,
+            _ => {
+                let b = shapes::bounds_of(self.selected(p));
+                *m = Some((self.key(p), b));
+                b
+            }
+        }
+    }
+    /// Merker für alles, was nur von den Formen und der Auswahl abhängt
+    pub fn key(&self, p: &Project) -> SelKey {
+        SelKey(p.beds.rev(), p.active, self.sel.clone())
+    }
+    pub fn is_key(&self, p: &Project, k: &SelKey) -> bool {
+        k.0 == p.beds.rev() && k.1 == p.active && k.2 == self.sel
     }
 
     // ------------------------------------------------------------------ Verschieben mit der Maus

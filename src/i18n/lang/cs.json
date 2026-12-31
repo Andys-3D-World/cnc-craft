@@ -1067,6 +1067,7 @@
   "strips.close": "[Spojovací pásky] Dílů, které leží blíž než je šířka nástroje: {n}. Řez zasahuje do souseda.",
   "nest.tooBig": "[Rozmístění] Dílů větších než stůl: {n} – jsou na {name}.",
   "nest.spread": "[Rozmístění] Rozloženo na: {list}",
+  "nest.changed": "[Rozmístění] Zrušeno: výkres se mezitím změnil",
   "tip.cmd.duplicateDialog": "Duplikovat: počet kopií nebo zaplnit stůl, automaticky rozmístit (Ctrl+D = jedna rychlá kopie)",
   "dup.title": "Duplikovat",
   "dup.scope": "Vybráno tvarů: {n}.",

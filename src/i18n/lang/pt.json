@@ -1067,6 +1067,7 @@
   "strips.close": "[Tiras de união] {n} peça(s) estão mais próximas do que a largura da ferramenta: o corte entra na vizinha.",
   "nest.tooBig": "[Aninhamento] {n} peças são maiores que a mesa – estão em {name}.",
   "nest.spread": "[Aninhamento] Distribuídas em: {list}",
+  "nest.changed": "[Aninhamento] Cancelado: o desenho foi alterado entretanto",
   "tip.cmd.duplicateDialog": "Duplicar: número de cópias ou encher a mesa, aninhadas automaticamente (Ctrl+D = uma cópia rápida)",
   "dup.title": "Duplicar",
   "dup.scope": "{n} forma(s) selecionada(s).",

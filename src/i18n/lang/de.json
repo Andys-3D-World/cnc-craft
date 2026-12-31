@@ -1067,6 +1067,7 @@
   "strips.close": "[Verbindungsstege] {n} Teil(e) liegen enger als das Werkzeug breit ist: der Schnitt geht in den Nachbarn.",
   "nest.tooBig": "[Verschachteln] {n} Teile sind größer als das Bett – sie liegen auf {name}.",
   "nest.spread": "[Verschachteln] Verteilt: {list}",
+  "nest.changed": "[Verschachteln] Abgebrochen: Die Zeichnung wurde inzwischen geändert",
   "tip.cmd.duplicateDialog": "Duplizieren: Anzahl Kopien oder Bett voll machen, automatisch verschachtelt (Strg+D = schnell eine Kopie)",
   "dup.title": "Duplizieren",
   "dup.scope": "{n} Form(en) ausgewählt.",

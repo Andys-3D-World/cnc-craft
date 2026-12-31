@@ -24,7 +24,8 @@ fn kinds() -> Vec<&'static str> {
 /// Formen, deren Name schon beim Deko-Anhänger steht (shapeLabelKey)
 const ORNAMENT_NAMED: [&str; 16] = ["heart", "star", "arch", "tree", "bell", "ball", "egg", "bunny", "pumpkin", "ghost", "flower", "sun", "shell", "leaf", "acorn", "mushroom"];
 const WALLS: [&str; 2] = ["flex", "segments"];
-const MAX: f64 = 100000.0;
+/// größtes Maß (mm); die Rechnung nimmt Kisten nur bis dahin. Ein riesiger Biegeradius hielt sie sonst endlos auf
+const MAX: f64 = 5000.0;
 
 fn label_key(k: &str) -> String {
     format!("{}{k}", if ORNAMENT_NAMED.contains(&k) { "orn.shape." } else if FORMS.contains(&k) { "form." } else { "fbx.shape." })
@@ -160,7 +161,10 @@ impl Opts {
             if !(v.is_finite() && *v >= 0.0) {
                 *v = dv;
             }
+            // etwas über der Grenze bleibt darüber: dann meldet die Rechnung „zu groß“
+            *v = v.min(MAX + 1.0);
         }
+        o.kerf = o.kerf.min(5.0);
         o.points = if o.points.is_finite() && o.points >= 0.0 { js_round(o.points) } else { d.points };
         o
     }
@@ -265,7 +269,7 @@ impl Generator for ShapeBox {
         }
         num(ui, tx.t("fbx.finger"), &mut o.finger, 1.0, MAX, 0.5, "mm");
         num(ui, tx.t("fbx.rim"), &mut o.rim, 1.0, MAX, 0.5, "mm");
-        num(ui, tx.t("box.kerf"), &mut o.kerf, 0.0, MAX, 0.01, "mm");
+        num(ui, tx.t("box.kerf"), &mut o.kerf, 0.0, 5.0, 0.01, "mm");
     }
     fn has3d(&self) -> bool {
         true

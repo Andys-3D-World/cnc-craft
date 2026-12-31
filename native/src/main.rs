@@ -1100,6 +1100,7 @@ mod nestprep;
 #[allow(dead_code)]
 mod bedmode;
 mod nestwin;
+mod par;
 #[path = "../../core/src/roundbit.rs"]
 mod roundbit;
 #[path = "../../core/src/tslot.rs"]

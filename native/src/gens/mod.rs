@@ -116,6 +116,8 @@ pub mod ring_art;
 pub mod sound_art;
 pub mod word_art;
 pub mod word_tiles;
+#[cfg(test)]
+mod lagtimes;
 
 use crate::edit::new_id;
 use crate::project::MM_TO_PX;
@@ -741,6 +743,9 @@ pub fn limits_of(g: &mut dyn Generator) -> Vec<(String, Value)> {
 
 /// Zahl aus gespeicherten Werten, nur wenn sie stimmt (endlich und im Bereich)
 pub fn take_num(s: &Value, k: &str, v: &mut f64, min: f64, max: f64) {
+    // Maße ohne eigene Obergrenze: 100 m reichen immer. Größere Zahlen (kaputte Datei, KI-Zugang) rechnen sonst ohne Ende.
+    // Eine eigene Grenze bleibt, wie sie ist (Zufallszahlen gehen bis 4 Milliarden)
+    let max = if max == f64::MAX { 1e5 } else { max };
     seen(k, || json!({ "min": min, "max": max }));
     if let Some(x) = s.get(k).and_then(|x| x.as_f64()).filter(|x| x.is_finite() && *x >= min && *x <= max) {
         *v = x;
@@ -989,6 +994,35 @@ pub struct GenWin {
     around: around::Around,
     /// gespeicherte Werte der zuletzt erstellten Box (Fächer-Einsatz: „Maße der letzten Box“)
     last_box: Option<Value>,
+    calm: Calm,
+}
+
+/// Rechnet ein Generator lange, soll ein gezogener Regler trotzdem weich laufen: Solange die Maustaste unten ist, bleibt
+/// dann das letzte Ergebnis stehen. Mittlere rechnen dabei höchstens die halbe Zeit, langsame erst, wenn der Regler kurz ruht
+#[derive(Default)]
+struct Calm {
+    /// so lange dauerten Rechnung, 3D-Flächen und Vorschau zuletzt (Sekunden) und wann die Rechnung fertig war
+    cost: [f64; 3],
+    at: f64,
+    /// Werte im letzten Bild und seit wann es sie gibt
+    last: String,
+    since: f64,
+    /// es gilt noch das Ergebnis zu dieser Kennung (`base_key`)
+    hold: Option<String>,
+}
+impl Calm {
+    /// ab hier merkt man es beim Ziehen, ab hier ruckelt es
+    const SOME: f64 = 0.025;
+    const MUCH: f64 = 0.12;
+    const REST: f64 = 0.2;
+    /// soll das Ergebnis zu den neuen Werten noch warten?
+    fn waits(&mut self, now: &str, t: f64, down: bool) -> bool {
+        if self.last != now {
+            (self.last, self.since) = (now.to_string(), t);
+        }
+        let cost: f64 = self.cost.iter().sum();
+        down && cost > Calm::SOME && if cost > Calm::MUCH { t - self.since < Calm::REST } else { t - self.at < cost }
+    }
 }
 
 /// Schlüssel der gemerkten Kisten-Vorschau (VIEW_KEY in src-ui/gglue.rs): "2d" oder "3d"
@@ -1094,6 +1128,7 @@ impl GenWin {
             s3: None,
             around: around::Around::default(),
             last_box,
+            calm: Calm::default(),
         }
     }
 
@@ -1131,6 +1166,23 @@ impl GenWin {
     }
     /// Kennung einer Rechnung ohne Symbole
     fn base_key(&self, i: usize) -> String {
+        match &self.calm.hold {
+            Some(k) => k.clone(),
+            None => self.fresh_key(i),
+        }
+    }
+    /// vor dem Zeichnen und nach den Feldern: gilt beim Ziehen eines Reglers noch das letzte Ergebnis?
+    fn keep_calm(&mut self, ctx: &egui::Context, i: usize) {
+        let (t, down) = ctx.input(|i| (i.time, i.pointer.any_down()));
+        let now = self.fresh_key(i);
+        let held = self.cache.as_ref().filter(|c| c.0 == i && c.1 != now).map(|c| c.1.clone());
+        let waits = self.calm.waits(&now, t, down);
+        self.calm.hold = held.filter(|_| waits);
+        if self.calm.hold.is_some() {
+            ctx.request_repaint_after(std::time::Duration::from_millis(30));
+        }
+    }
+    fn fresh_key(&self, i: usize) -> String {
         self.gens[i].cache_key() + &self.bit_of(i).map(|d| format!("|{d}")).unwrap_or_default()
     }
 
@@ -1246,16 +1298,22 @@ impl GenWin {
         self.open_k.clear();
         self.view = Default::default();
         self.s3 = None;
+        self.calm = Calm::default();
     }
     /// 3D-Flächen zu den aktuellen Werten (nur neu, wenn sich Werte oder „Auseinander“ geändert haben)
     fn scene3(&mut self, i: usize, c: &Ctx) -> Option<&box3d::Scene3> {
         let (now, ex) = (format!("{}|{:?}", self.key_of(i), self.open_k), self.explode.to_bits());
-        let fits = matches!(&self.s3, Some((k, s, e, _)) if *k == i && *s == now && *e == ex);
+        let held = self.calm.hold.is_some();
+        let fits = matches!(&self.s3, Some((k, s, e, _)) if *k == i && (held || *s == now && *e == ex));
         if !fits {
+            let t0 = std::time::Instant::now();
             let (mut ps, t) = self.gens[i].panels3d(c)?;
             let d = self.result(i, c);
             stamp::on_panels(&mut ps, &d);
+            // gehalten: die Platten gehören schon zu neueren Werten
+            let now = if held { now + "|held" } else { now };
             self.s3 = Some((i, now, ex, box3d::Scene3::new_open(&ps, t, self.explode, &self.open_k)));
+            self.calm.cost[1] = t0.elapsed().as_secs_f64();
         }
         self.s3.as_ref().map(|x| &x.3)
     }
@@ -1294,7 +1352,10 @@ impl GenWin {
                 return o.clone();
             }
         }
+        let t0 = std::time::Instant::now();
         let o = self.gens[i].build(&Ctx { tool_d: c.tool_d.or(self.bit_of(i)), ..*c });
+        self.calm.cost = [t0.elapsed().as_secs_f64(), 0.0, 0.0];
+        self.calm.at = self.calm.since + self.calm.cost[0];
         self.cache = Some((i, now, o.clone()));
         o
     }
@@ -1308,6 +1369,7 @@ impl GenWin {
                 return sc.clone();
             }
         }
+        let t0 = std::time::Instant::now();
         let sc = self.gens[i].sketch(c).filter(|_| !solid && self.stamps[i].is_empty()).unwrap_or_else(|| {
             let mut parts = out.parts.clone();
             // der Name des Teils stünde mitten im Symbol oder Muster
@@ -1325,6 +1387,7 @@ impl GenWin {
             };
             look::Scene::of(&parts, &lk)
         });
+        self.calm.cost[2] = t0.elapsed().as_secs_f64();
         self.scene = Some((i, now, sc.clone()));
         sc
     }
@@ -1333,6 +1396,7 @@ impl GenWin {
     fn fields(&mut self, ui: &mut egui::Ui, i: usize, c: &Ctx) {
         let tool_d = c.tool_d.or(self.bit_of(i));
         self.gens[i].fields(ui, &Ctx { tool_d, ..*c });
+        self.keep_calm(ui.ctx(), i);
         if stamp::allowed(self.gens[i].key()) {
             let now = self.result(i, c);
             self.stamps[i].fields(ui, c.tx, &now.out, c.mode);
@@ -1380,7 +1444,8 @@ impl GenWin {
             let (mut movable, mut apart) = (false, false);
             let mut toggle: Option<usize> = None;
             // Netz für die Grafikkarte nur neu, wenn sich Kiste, Auswahl oder Material ändern
-            let gkey = format!("{i}|{}|{:?}|{}|{:?}|{}", self.key_of(i), self.open_k, self.explode.to_bits(), sel, self.mat());
+            let shown = self.scene3(i, c).is_some().then_some(self.s3.as_ref()).flatten().map(|s| (&s.1, s.2));
+            let gkey = format!("{i}|{shown:?}|{sel:?}|{}", self.mat());
             let mut gpu = self.gpu.take();
             let gid = self.gid;
             if let Some(sc) = self.scene3(i, c) {
@@ -1594,6 +1659,7 @@ impl GenWin {
         self.plasma = c.mode == "plasma";
         let i = self.open?;
         self.gens[i].machine(self.no_z);
+        self.keep_calm(ctx, i);
         let tx = c.tx;
         let mut placed = None;
         let (mut open, mut close) = (true, false);
@@ -1680,6 +1746,51 @@ mod tests {
     fn out(layout: Layout) -> Out {
         let sq = |x: f64| Line::closed(vec![[x, 0.0], [x + 10.0, 0.0], [x + 10.0, 10.0], [x, 10.0]], "outside");
         Out { parts: vec![Part { lines: vec![sq(0.0)], label: "A".into() }, Part { lines: vec![sq(100.0)], label: "B".into() }], layout, ..Default::default() }
+    }
+
+    #[test]
+    fn only_sizes_without_a_limit_get_one() {
+        let s = json!({ "a": 4e9, "b": 2000.0 });
+        let read = |k: &str, max: f64| {
+            let mut v = 7.0;
+            take_num(&s, k, &mut v, 0.0, max);
+            v
+        };
+        assert_eq!((read("a", f64::MAX), read("b", f64::MAX), read("a", f64::from(u32::MAX)), read("a", 1e6)), (7.0, 2000.0, 4e9, 7.0));
+    }
+
+    /// Beim Ziehen eines Reglers: schnelle Generatoren rechnen immer, mittlere höchstens die halbe Zeit, langsame nach einer
+    /// kleinen Pause. Losgelassen gilt sofort der neue Wert
+    #[test]
+    fn a_slow_generator_waits_while_a_slider_is_dragged() {
+        let mut c = Calm { cost: [0.01, 0.005, 0.0], ..Default::default() };
+        assert!(!c.waits("a", 1.0, true));
+        c = Calm { cost: [0.05, 0.01, 0.0], at: 1.0, ..Default::default() };
+        assert!(c.waits("b", 1.03, true) && !c.waits("c", 1.07, true) && !c.waits("d", 1.03, false));
+        c = Calm { cost: [0.5, 0.0, 0.0], at: 1.0, ..Default::default() };
+        assert!(c.waits("a", 5.0, true) && c.waits("b", 5.15, true) && c.waits("b", 5.3, true) && !c.waits("b", 5.36, true));
+        assert!(!c.waits("e", 6.0, false));
+
+        // im Fenster: das gehaltene Ergebnis ist das alte, danach das neue
+        let mut w = GenWin::new(|_| None);
+        assert!(w.open("coasters"));
+        let i = w.open.unwrap();
+        let tx = Texts::new("en");
+        let x = Ctx { tx: &tx, bed: [600.0, 400.0], mode: "laser", tool_d: None };
+        let ctx = egui::Context::default();
+        let old = w.result(i, &x);
+        w.load_into(i, &json!({ "size": 71.0 }).to_string());
+        w.calm.cost = [1.0, 0.0, 0.0];
+        let press = |down: bool, time: f64| egui::RawInput {
+            time: Some(time),
+            events: vec![egui::Event::PointerMoved(egui::pos2(5.0, 5.0)), egui::Event::PointerButton { pos: egui::pos2(5.0, 5.0), button: egui::PointerButton::Primary, pressed: down, modifiers: Default::default() }],
+            ..Default::default()
+        };
+        let _ = ctx.run_ui(press(true, 1.0), |ui| w.keep_calm(ui.ctx(), i));
+        assert!(w.calm.hold.is_some() && std::rc::Rc::ptr_eq(&old, &w.result(i, &x)));
+        let _ = ctx.run_ui(press(false, 1.1), |ui| w.keep_calm(ui.ctx(), i));
+        let new = w.result(i, &x);
+        assert!(w.calm.hold.is_none() && !std::rc::Rc::ptr_eq(&old, &new));
     }
 
     /// Ebenen wie lay_last / lay_asc in src-ui/gens4.rs: Linien-Ebenen nach Leistung (stabil), erste Füll-Ebene

@@ -716,6 +716,8 @@ struct Panel {
     cache: Option<Cache>,
     /// Kennung des Projekt-Stands, für den die Listen gelten
     project_sig: usize,
+    /// Ebenen der Auswahl und Formen je Ebene (rp_list_body): Stand der Formen und der Ebenen, Auswahl, Ergebnis
+    used: Option<(u64, crate::edit::SelKey, BTreeSet<Option<usize>>, Vec<usize>)>,
 }
 
 thread_local! {
@@ -1379,14 +1381,26 @@ impl App {
         let key = if laser { "laserLayerId" } else { "plasmaCutId" };
         // Ebene einer Form: eigene, sonst Standard, sonst die erste (layerForShape / cutForShape)
         let of = |s: &Value| -> Option<usize> { s.get(key).and_then(Value::as_str).and_then(|id| items.iter().position(|x| libdata::id_of(x) == id)).or(active).or((!items.is_empty()).then_some(0)) };
-        let sel_used: BTreeSet<Option<usize>> = self.rp_selected().iter().map(|s| of(s)).collect();
-        let mut counts = vec![0usize; items.len()];
-        // Schritt 2 „Lasern“ einer Fräse: die gefrästen Formen gehören zu keiner Laser-Ebene
-        for s in self.project.shapes().iter().filter(|s| crate::laserstep::here(&self.project, s)) {
-            if let Some(i) = of(s) {
-                counts[i] += 1;
+        let sig = {
+            use std::hash::{Hash, Hasher};
+            let mut h = std::collections::hash_map::DefaultHasher::new();
+            (laser, active, self.project.laser_step(), self.project.bed_mode(self.project.active)).hash(&mut h);
+            items.iter().for_each(|x| libdata::id_of(x).hash(&mut h));
+            h.finish()
+        };
+        let known = p.used.as_ref().filter(|(s, k, ..)| *s == sig && self.ed.is_key(&self.project, k)).map(|(.., u, c)| (u.clone(), c.clone()));
+        let (sel_used, counts) = known.unwrap_or_else(|| {
+            let used: BTreeSet<Option<usize>> = self.rp_selected().iter().map(|s| of(s)).collect();
+            let mut counts = vec![0usize; items.len()];
+            // Schritt 2 „Lasern“ einer Fräse: die gefrästen Formen gehören zu keiner Laser-Ebene
+            for s in self.project.shapes().iter().filter(|s| crate::laserstep::here(&self.project, s)) {
+                if let Some(i) = of(s) {
+                    counts[i] += 1;
+                }
             }
-        }
+            p.used = Some((sig, self.ed.key(&self.project), used.clone(), counts.clone()));
+            (used, counts)
+        });
         let n_sel = self.ed.sel.len();
         let tip = self.tx.t(match (laser, n_sel > 0) {
             (true, true) => "laser.rowTipAssign",

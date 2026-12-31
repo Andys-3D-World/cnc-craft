@@ -411,8 +411,9 @@ fn build(panels: &[Panel], t: f64, explode: f64, open: &[f64]) -> (Vec<Face>, V3
         let turned = dot(up, at.n) * if far { 1.0 } else { -1.0 } < 0.0;
         let (lo, hi) = p.pts.iter().fold((f64::MAX, f64::MIN), |(l, h), q| (l.min(q.x), h.max(q.x)));
         // umdrehen geht nur bei einer Platte, die links und rechts gleich ist – sonst käme die Gravur nach innen
-        let same = rings.iter().flat_map(|r| r.iter()).all(|q| rings.iter().flat_map(|r| r.iter()).any(|r| (lo + hi - q.x - r.x).abs() < 0.05 && (q.y - r.y).abs() < 0.05));
-        let (outside, turned) = if p.marks_top { (true, false) } else if turned && !same { (!far, false) } else { (far, turned) };
+        // (jeder Punkt mit jedem verglichen: nur nachsehen, wenn es darauf ankommt)
+        let same = || rings.iter().flat_map(|r| r.iter()).all(|q| rings.iter().flat_map(|r| r.iter()).any(|r| (lo + hi - q.x - r.x).abs() < 0.05 && (q.y - r.y).abs() < 0.05));
+        let (outside, turned) = if p.marks_top || p.marks.is_empty() { (true, false) } else if turned && !same() { (!far, false) } else { (far, turned) };
         let (faces_too, edges_too) = match p.only.as_deref() {
             Some("faces") => (true, false),
             Some("edges") => (false, true),
@@ -459,6 +460,8 @@ pub struct Scene3 {
     radius: f64,
     /// Ausdehnung der zusammengebauten Kiste (für den Schatten)
     bounds: [V3; 2],
+    /// Rand aller Flächen, wie sie jetzt stehen (geöffnet, auseinandergezogen)
+    reach: [V3; 2],
     /// Name, Breite, Höhe jeder Platte
     names: Vec<(String, f64, f64)>,
     /// je Platte die Gruppe, die zusammen aufgeht (Deckel, Schublade), und deren Anzahl
@@ -495,9 +498,10 @@ impl Scene3 {
 
     /// wie `new`, dazu `open` je Gruppe (Deckel, Schublade) 0 … 1 = geöffnet
     pub fn new_open(panels: &Value, t: f64, explode: f64, open: &[f64]) -> Scene3 {
-        let ps: Vec<Panel> = serde_json::from_value(panels.clone()).unwrap_or_default();
+        let ps: Vec<Panel> = Vec::deserialize(panels).unwrap_or_default();
         let (group, ngroups) = groups(&ps, t);
         let (faces, center, radius, bounds) = build(&ps, t, explode, open);
+        let reach = faces.iter().flat_map(|f| f.pts.iter().flatten()).fold([[f64::MAX; 3], [f64::MIN; 3]], |[lo, hi], q| [std::array::from_fn(|k| lo[k].min(q[k])), std::array::from_fn(|k| hi[k].max(q[k]))]);
         let names = ps
             .iter()
             .map(|p| {
@@ -513,7 +517,7 @@ impl Scene3 {
         let paints = ps.iter().map(|p| (p.tint.map(|c| Color32::from_rgb(c[0], c[1], c[2])), p.mark_k)).collect();
         let clear = ps.iter().map(|p| p.clear && p.tint.is_some()).collect();
         let apart = ps.iter().any(|p| !p.still);
-        Scene3 { apart, faces, center, radius: if radius == 0.0 || radius.is_nan() { 1.0 } else { radius }, bounds, names, group, ngroups, paints, clear }
+        Scene3 { apart, faces, center, radius: if radius == 0.0 || radius.is_nan() { 1.0 } else { radius }, bounds, reach, names, group, ngroups, paints, clear }
     }
 
     /// Mitte und halbe Diagonale des Bildausschnitts (für Tests)
@@ -594,7 +598,7 @@ impl Scene3 {
             return (vec![], vec![]);
         }
         // Boden knapp unter dem tiefsten Punkt (auch auseinandergezogen)
-        let z = self.faces.iter().flat_map(|f| f.pts.iter().flatten()).fold(f64::MAX, |m, q| m.min(q[2])) - self.radius * 0.01;
+        let z = self.reach[0][2] - self.radius * 0.01;
         let to = self.viewer(cam.yaw, cam.elev, cam.zoom, w, h);
         let r = self.radius * 1.7;
         let step = [1.0, 2.0, 5.0, 10.0, 20.0, 25.0, 50.0, 100.0, 200.0, 500.0, 1000.0].into_iter().find(|s| r / s <= 7.0).unwrap_or(2000.0);
@@ -1080,14 +1084,8 @@ impl Scene3 {
 
     /// Rand aller Flächen (min x, y, z, max x, y, z)
     pub fn bounds6(&self) -> Option<[f64; 6]> {
-        let mut b = [f64::MAX, f64::MAX, f64::MAX, f64::MIN, f64::MIN, f64::MIN];
-        for q in self.faces.iter().flat_map(|f| f.pts.iter().flatten()) {
-            for k in 0..3 {
-                b[k] = b[k].min(q[k]);
-                b[k + 3] = b[k + 3].max(q[k]);
-            }
-        }
-        (b[0] <= b[3]).then_some(b)
+        let [a, b] = self.reach;
+        (a[0] <= b[0]).then_some([a[0], a[1], a[2], b[0], b[1], b[2]])
     }
 
     /// Netz für die Grafikkarte, Teile: 0 Flächen, 1 Kanten, 2 Gravur, 3 Flächen der ausgewählten Platte, 4 Flächen mit

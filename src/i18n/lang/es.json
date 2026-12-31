@@ -1067,6 +1067,7 @@
   "strips.close": "[Tiras de unión] {n} pieza(s) están más cerca que el ancho de la herramienta: el corte entra en la vecina.",
   "nest.tooBig": "[Anidar] {n} piezas son más grandes que la cama – están en {name}.",
   "nest.spread": "[Anidar] Repartido: {list}",
+  "nest.changed": "[Anidar] Cancelado: el dibujo se ha modificado mientras tanto",
   "tip.cmd.duplicateDialog": "Duplicar: número de copias o llenar la mesa, anidado automáticamente (Ctrl+D = una copia rápida)",
   "dup.title": "Duplicar",
   "dup.scope": "{n} forma(s) seleccionada(s).",

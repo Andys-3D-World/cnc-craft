@@ -18,7 +18,9 @@ const PLASMA: Color32 = Color32::from_rgb(0xf7, 0x67, 0x07);
 /// so viele Verlauf-Schritte zeigt die Leiste (SHOWN in src-ui/histbar.rs)
 const HIST_SHOWN: usize = 40;
 /// ab so vielen Linienstücken wird die Auswahl nur als Rahmen gezeigt
-const SEL_MAX_SEGS: usize = 40_000;
+const SEL_MAX_SEGS: usize = 1_000_000;
+/// gestrichelt (Materialansicht) nur bis hier: die Striche rechnet das Fenster selbst, mehr davon bremst jedes Bild
+const SEL_MAX_DASHED: usize = 3_000;
 
 /// Zeichen der Verlauf-Leiste (src-ui/histbar.rs, Strich 2)
 const HIST_ICONS: [(&str, &str); 9] = [
@@ -115,6 +117,9 @@ pub struct UiState {
     pub snap_grid: bool,
     pub grid_step: f64,
     pub hist_shown: bool,
+    /// Linien der Auswahl und wofür sie gebaut wurden (sel_lines)
+    sel_segs: Vec<Seg>,
+    sel_key: Option<(edit::SelKey, Color32)>,
     pub(crate) drag: Drag,
     /// Eingabefelder rechts: X-Mitte, Y-Mitte, Breite, Höhe, Drehen, Tiefe
     fields: [String; 6],
@@ -152,6 +157,8 @@ impl UiState {
             snap_grid: false,
             grid_step: 1.0,
             hist_shown: true,
+            sel_segs: Vec::new(),
+            sel_key: None,
             drag: Drag::None,
             fields: Default::default(),
             models: Default::default(),
@@ -1132,38 +1139,52 @@ impl App {
     }
 
     /// Auswahl, Rahmen, Vorschau beim Zeichnen und die Statuszeile über der Zeichenfläche
+    /// Linien der Auswahl für die Grafikkarte: nur neu, wenn sich die Formen, die Auswahl oder ihre Farbe ändern
+    fn sel_lines(&mut self) {
+        if self.ed.sel.is_empty() {
+            return;
+        }
+        let col = match self.a2.mat_view {
+            Some(_) => self.select_colors().0,
+            // weiß; im hellen Thema dunkel wie der Text, Weiß sähe man dort nicht (lighttheme.rs färbt nur um, was egui zeichnet)
+            None if self.light() => crate::lighttheme::map(TEXT),
+            None => Color32::WHITE,
+        };
+        if self.st.sel_key.as_ref().is_some_and(|(k, c)| *c == col && self.ed.is_key(&self.project, k)) {
+            return;
+        }
+        let mut segs = Vec::new();
+        for s in self.ed.selected(&self.project) {
+            project::shape_segments(s, col.to_srgba_unmultiplied(), &mut segs);
+            if segs.len() > SEL_MAX_SEGS {
+                segs.clear();
+                break;
+            }
+        }
+        // Rahmen eines Bildes ist grau: in der Auswahl wie alles andere
+        segs.iter_mut().for_each(|g| g.rgba = col.to_srgba_unmultiplied());
+        self.view.set_sel(&segs, 1.6);
+        self.st.sel_segs = segs;
+        self.st.sel_key = Some((self.ed.key(&self.project), col));
+    }
+
     fn canvas_overlay(&mut self, ui: &egui::Ui, vr: Rect) {
+        self.sel_lines();
         let p = ui.painter_at(vr);
         let v = &self.view;
         let scr = |w: [f32; 2]| v.to_screen(vr, w[0], w[1]);
-        let draw_segs = |segs: &[Seg], col: Color32, w: f32| {
-            for s in segs {
-                p.line_segment([scr(s.a), scr(s.b)], Stroke::new(w, col));
-            }
-        };
         // Hilfslinien (guides.rs)
         self.guide_overlay(ui.ctx(), &p, vr);
         // Auswahl
         if !self.ed.sel.is_empty() {
-            let mut segs = Vec::new();
-            for s in self.ed.selected(&self.project) {
-                project::shape_segments(s, [255; 4], &mut segs);
-                if segs.len() > SEL_MAX_SEGS {
-                    break;
+            if self.a2.mat_view.is_some() && self.st.sel_segs.len() <= SEL_MAX_DASHED {
+                // Materialansicht: Auswahl gestrichelt (wie drawMaterialShapes), Weiß sähe man auf hellem Holz kaum
+                let st = Stroke::new(1.5, self.select_colors().0);
+                for sg in &self.st.sel_segs {
+                    p.extend(egui::Shape::dashed_line(&[scr(sg.a), scr(sg.b)], st, 5.0, 4.0));
                 }
-            }
-            if segs.len() <= SEL_MAX_SEGS {
-                if self.a2.mat_view.is_some() {
-                    // Materialansicht: Auswahl gestrichelt (wie drawMaterialShapes), Weiß sähe man auf hellem Holz kaum
-                    let st = Stroke::new(1.5, self.select_colors().0);
-                    for sg in &segs {
-                        p.extend(egui::Shape::dashed_line(&[scr(sg.a), scr(sg.b)], st, 5.0, 4.0));
-                    }
-                } else {
-                    // weiß; im hellen Thema die Textfarbe (lighttheme.rs macht sie dunkel), Weiß sähe man dort nicht
-                    let col = if self.light() { TEXT } else { Color32::WHITE };
-                    draw_segs(&segs, col, 1.6);
-                }
+            } else {
+                self.view.paint_sel(&p, vr);
             }
             if let (Some(b), true) = (self.ed.bounds(&self.project), self.d3_on()) {
                 // schräg (3D): Rahmen als Viereck auf der Oberseite

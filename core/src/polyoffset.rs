@@ -16,7 +16,6 @@
 
 use crate::gcodesim::{hypot2, mn, mx};
 use crate::jsmath;
-use std::collections::HashMap;
 
 pub type P = [f64; 2];
 
@@ -346,14 +345,6 @@ fn surely_covered(pts: &[P], reach: f64) -> bool {
     if pts.len() < 3 || reach.is_nan() || reach <= 0.0 {
         return false;
     }
-    let n = pts.len();
-    let dist = |x: f64, y: f64| -> f64 {
-        let mut m = f64::INFINITY;
-        for i in 0..n {
-            m = mn(m, seg_dist(x, y, pts[i], pts[(i + 1) % n]));
-        }
-        m
-    };
     let (mut x0, mut y0, mut x1, mut y1) = (f64::INFINITY, f64::INFINITY, f64::NEG_INFINITY, f64::NEG_INFINITY);
     for p in pts {
         (x0, y0, x1, y1) = (mn(x0, p[0]), mn(y0, p[1]), mx(x1, p[0]), mx(y1, p[1]));
@@ -361,14 +352,16 @@ fn surely_covered(pts: &[P], reach: f64) -> bool {
     if !(x1 - x0).is_finite() || !(y1 - y0).is_finite() {
         return false;
     }
+    let grid = SegmentGrid::new(pts);
     let mut cells: Vec<(f64, f64, f64)> = vec![((x0 + x1) / 2.0, (y0 + y1) / 2.0, mx(x1 - x0, y1 - y0) / 2.0)];
     let mut budget = 40_000;
     while let Some((cx, cy, h)) = cells.pop() {
-        let (dc, diag) = (dist(cx, cy), h * std::f64::consts::SQRT_2);
+        let (dc, diag) = (grid.distance(cx, cy), h * std::f64::consts::SQRT_2);
         if dc + diag <= reach {
             continue; // ganzes Kästchen nah genug am Rand
         }
-        let inside = point_in_poly(cx, cy, pts);
+        // nah am Rand entscheidet die Seite noch nichts
+        let inside = (dc > diag || dc > reach) && point_in_poly(cx, cy, pts);
         if !inside && dc > diag {
             continue; // ganzes Kästchen außerhalb der Form
         }
@@ -618,6 +611,7 @@ fn build_raw_offset(pts: &[P], d: f64, arc_tol: f64) -> (Vec<P>, Vec<bool>) {
     (raw, arc)
 }
 
+#[derive(Clone)]
 struct Piece {
     a: P,
     b: P,
@@ -695,32 +689,142 @@ fn seg_intersect(a: P, b: P, c: P, d: P) -> Option<(f64, f64, P)> {
     Some((t, u, [a[0] + t * rx, a[1] + t * ry]))
 }
 
-/// Anfangspunkte der Stücke in einem Raster mit Zellen etwas größer als `tol`: Alles, was höchstens `tol` entfernt
-/// beginnt, liegt in einer der neun Zellen rundum
+/// Welche Stücke beginnen an einem Punkt? Alle Listen hintereinander, je Punkt nach der Nummer
+struct ByStart {
+    from: Vec<u32>,
+    list: Vec<usize>,
+}
+impl ByStart {
+    fn new(pieces: &[Piece]) -> Self {
+        let ids = pieces.iter().map(|p| p.a_id.max(p.b_id) + 1).max().unwrap_or(0);
+        let mut from = vec![0u32; ids + 1];
+        for p in pieces {
+            from[p.a_id + 1] += 1;
+        }
+        for k in 1..from.len() {
+            from[k] += from[k - 1];
+        }
+        let (mut at, mut list) = (from.clone(), vec![0; pieces.len()]);
+        for (i, p) in pieces.iter().enumerate() {
+            list[at[p.a_id] as usize] = i;
+            at[p.a_id] += 1;
+        }
+        ByStart { from, list }
+    }
+    fn at(&self, id: usize) -> &[usize] {
+        &self.list[self.from[id] as usize..self.from[id + 1] as usize]
+    }
+}
+
+/// Anfangspunkte der noch freien Stücke in einem Raster. Jede Zelle ist ein Abschnitt von `list`, vorne die freien Stücke, dahinter
+/// die verbrauchten: So kostet Nehmen und Zurückgeben nur einen Tausch, und gesucht wird nur unter den freien
 struct StartGrid {
-    cells: HashMap<(i64, i64), Vec<usize>>,
     size: f64,
+    min: [f64; 2],
+    n: [i64; 2],
+    from: Vec<u32>,
+    /// so viele Stücke der Zelle sind frei
+    free: Vec<u32>,
+    list: Vec<u32>,
+    /// Stelle in `list` und Zelle je Stück
+    at: Vec<u32>,
+    cell: Vec<u32>,
 }
 impl StartGrid {
-    fn new(pieces: &[Piece], tol: f64) -> Self {
-        let mut g = StartGrid { cells: HashMap::new(), size: tol * 1.01 };
-        for (i, pc) in pieces.iter().enumerate() {
-            g.cells.entry(g.key(pc.a)).or_default().push(i);
+    /// Zellen von etwa `want` mm
+    fn new(pieces: &[Piece], used: &[bool], want: f64) -> Self {
+        let (mut min, mut max) = ([f64::INFINITY; 2], [f64::NEG_INFINITY; 2]);
+        for p in pieces {
+            for k in 0..2 {
+                min[k] = min[k].min(p.a[k]);
+                max[k] = max[k].max(p.a[k]);
+            }
         }
+        let (w, h) = (max[0] - min[0], max[1] - min[1]);
+        // nie zu viele Zellen
+        let most = 2.0 * pieces.len().max(64) as f64;
+        let size = want.max((w * h / most).sqrt()).max(w.max(h) / most).max(1e-9);
+        let n = [(w / size).floor() as i64 + 1, (h / size).floor() as i64 + 1];
+        let mut g = StartGrid { size, min, n, from: vec![0; (n[0] * n[1]) as usize + 1], free: vec![], list: vec![0; pieces.len()], at: vec![0; pieces.len()], cell: vec![] };
+        g.cell = pieces.iter().map(|p| { let (x, y) = g.key(p.a); (x.clamp(0, n[0] - 1) * n[1] + y.clamp(0, n[1] - 1)) as u32 }).collect();
+        for &c in &g.cell {
+            g.from[c as usize + 1] += 1;
+        }
+        for k in 1..g.from.len() {
+            g.from[k] += g.from[k - 1];
+        }
+        g.free = vec![0; g.from.len() - 1];
+        for (i, &c) in g.cell.iter().enumerate() {
+            let q = g.from[c as usize] + g.free[c as usize];
+            g.free[c as usize] += 1;
+            (g.list[q as usize], g.at[i]) = (i as u32, q);
+        }
+        used.iter().enumerate().filter(|u| *u.1).for_each(|(i, _)| g.take(i));
         g
     }
     fn key(&self, p: P) -> (i64, i64) {
-        ((p[0] / self.size).floor() as i64, (p[1] / self.size).floor() as i64)
+        (((p[0] - self.min[0]) / self.size).floor() as i64, ((p[1] - self.min[1]) / self.size).floor() as i64)
     }
-    /// Alle Stücke, die höchstens `tol` von `p` entfernt beginnen, mit ihrem Abstand (in beliebiger Reihenfolge)
-    fn near(&self, pieces: &[Piece], p: P, tol: f64, mut each: impl FnMut(usize, f64)) {
+    fn swap(&mut self, k: usize, to: u32) {
+        let (here, other) = (self.at[k], self.list[to as usize]);
+        self.list.swap(here as usize, to as usize);
+        (self.at[k], self.at[other as usize]) = (to, here);
+    }
+    /// Stück verbraucht
+    fn take(&mut self, k: usize) {
+        let c = self.cell[k] as usize;
+        self.free[c] -= 1;
+        self.swap(k, self.from[c] + self.free[c]);
+    }
+    /// Stück wieder frei
+    fn give(&mut self, k: usize) {
+        let c = self.cell[k] as usize;
+        self.swap(k, self.from[c] + self.free[c]);
+        self.free[c] += 1;
+    }
+    /// freie Stücke der Zelle (x, y)
+    fn cell_free(&self, x: i64, y: i64) -> &[u32] {
+        if x < 0 || y < 0 || x >= self.n[0] || y >= self.n[1] {
+            return &[];
+        }
+        let c = (x * self.n[1] + y) as usize;
+        &self.list[self.from[c] as usize..(self.from[c] + self.free[c]) as usize]
+    }
+    /// Das freie Stück, das am nächsten bei `p` beginnt (höchstens `tol` entfernt); bei gleichem Abstand das mit der größten Nummer
+    fn nearest(&self, pieces: &[Piece], p: P, tol: f64) -> Option<usize> {
         let (kx, ky) = self.key(p);
-        for x in kx.saturating_sub(1)..=kx.saturating_add(1) {
-            for y in ky.saturating_sub(1)..=ky.saturating_add(1) {
-                for &k in self.cells.get(&(x, y)).map_or(&[][..], Vec::as_slice) {
-                    let dd = hypot2(pieces[k].a[0] - p[0], pieces[k].a[1] - p[1]);
-                    if dd <= tol {
-                        each(k, dd);
+        let (mut best, mut found) = (tol, None);
+        let mut r = 0i64;
+        // alles in Ring r ist mindestens (r − 1) Zellen entfernt
+        while (r - 1) as f64 * self.size <= best * (1.0 + 1e-9) {
+            for x in kx - r..=kx + r {
+                let step = if x == kx - r || x == kx + r { 1 } else { (2 * r).max(1) };
+                let mut y = ky - r;
+                while y <= ky + r {
+                    for &k in self.cell_free(x, y) {
+                        let k = k as usize;
+                        let dd = hypot2(pieces[k].a[0] - p[0], pieces[k].a[1] - p[1]);
+                        if dd < best || (dd == best && found.is_none_or(|n| k > n)) {
+                            (best, found) = (dd, Some(k));
+                        }
+                    }
+                    y += step;
+                }
+            }
+            r += 1;
+        }
+        found
+    }
+    /// Alle freien Stücke, die höchstens `tol` von `p` entfernt beginnen (in beliebiger Reihenfolge)
+    fn near(&self, pieces: &[Piece], p: P, tol: f64, mut each: impl FnMut(usize)) {
+        let (kx, ky) = self.key(p);
+        let r = (tol / self.size).floor() as i64 + 1;
+        for x in kx - r..=kx + r {
+            for y in ky - r..=ky + r {
+                for &k in self.cell_free(x, y) {
+                    let a = pieces[k as usize].a;
+                    if hypot2(a[0] - p[0], a[1] - p[1]) <= tol {
+                        each(k as usize);
                     }
                 }
             }
@@ -728,21 +832,57 @@ impl StartGrid {
     }
 }
 
+/// Dieselben Stücke in einem groben Raster (Zellen etwa `tol` groß: ist überhaupt etwas in der Nähe?) und in einem feinen (liegen
+/// Hunderte in der Nähe, findet es das nächste schnell)
+struct Starts {
+    wide: StartGrid,
+    fine: StartGrid,
+}
+impl Starts {
+    fn new(pieces: &[Piece], used: &[bool], tol: f64) -> Self {
+        Starts { wide: StartGrid::new(pieces, used, tol * 1.01), fine: StartGrid::new(pieces, used, tol / 40.0) }
+    }
+    fn take(&mut self, k: usize) {
+        self.wide.take(k);
+        self.fine.take(k);
+    }
+    fn give(&mut self, k: usize) {
+        self.wide.give(k);
+        self.fine.give(k);
+    }
+    fn nearest(&self, pieces: &[Piece], p: P, tol: f64) -> Option<usize> {
+        let (x, y) = self.wide.key(p);
+        let many: usize = (x - 1..=x + 1).flat_map(|x| (y - 1..=y + 1).map(move |y| (x, y))).map(|(x, y)| self.wide.cell_free(x, y).len()).sum();
+        match many {
+            0 => None,
+            1..=60 => self.wide.nearest(pieces, p, tol),
+            _ => self.fine.nearest(pieces, p, tol),
+        }
+    }
+}
+
 /// Von welchen Stücken aus kann ein Weg überhaupt wieder am eigenen Anfang ankommen? Weitergehen darf er höchstens an ein
 /// Stück, das am selben Punkt beginnt oder höchstens tol entfernt. Was keinen Vorgänger oder keinen Nachfolger hat, liegt auf
 /// keinem Rundweg; es fällt weg, danach das nächste usw. Übrig bleibt mindestens jedes Stück, das auf einem Rundweg liegt.
-fn on_a_loop(pieces: &[Piece], by_start: &[Vec<usize>], grid: Option<&StartGrid>, tol: f64) -> Vec<bool> {
+/// Bereits verbrauchte Stücke zählen nicht mehr mit. Liegen so viele Anfänge dicht beieinander, dass sich das Aussortieren nicht
+/// lohnt, bleibt alles stehen
+fn on_a_loop(pieces: &[Piece], used: &[bool], by_start: &ByStart, grid: Option<&Starts>, tol: f64) -> Vec<bool> {
     let n = pieces.len();
     let mut next: Vec<Vec<usize>> = vec![vec![]; n];
     let mut prev: Vec<Vec<usize>> = vec![vec![]; n];
-    for (i, pc) in pieces.iter().enumerate() {
-        next[i].extend(&by_start[pc.b_id]);
+    let mut ways = 0;
+    for (i, pc) in pieces.iter().enumerate().filter(|(i, _)| !used[*i]) {
+        next[i].extend(by_start.at(pc.b_id).iter().filter(|&&k| !used[k]));
         if let Some(g) = grid {
-            g.near(pieces, pc.b, tol, |k, _| {
+            g.wide.near(pieces, pc.b, tol, |k| {
                 if pieces[k].a_id != pc.b_id {
                     next[i].push(k);
                 }
             });
+        }
+        ways += next[i].len();
+        if ways > 50 * n {
+            return used.iter().map(|u| !u).collect();
         }
         for &k in &next[i] {
             prev[k].push(i);
@@ -775,14 +915,12 @@ fn on_a_loop(pieces: &[Piece], by_start: &[Vec<usize>], grid: Option<&StartGrid>
 /// tol: liegen zwei Kreuzungspunkte fast aufeinander, fällt das winzige Stück dazwischen weg – dann darf am
 /// nächsten Stück weitergemacht werden, das höchstens tol entfernt beginnt.
 fn chain_pieces(pieces: &[Piece], tol: f64) -> Vec<Vec<P>> {
-    let ids = pieces.iter().map(|p| p.a_id.max(p.b_id) + 1).max().unwrap_or(0);
-    let mut by_start: Vec<Vec<usize>> = vec![vec![]; ids];
-    for (i, pc) in pieces.iter().enumerate() {
-        by_start[pc.a_id].push(i);
-    }
+    let by_start = ByStart::new(pieces);
     // erst bauen, wenn ein Weg wirklich in einer Sackgasse endet
-    let mut grid: Option<StartGrid> = None;
+    let mut grid: Option<Starts> = None;
     let mut may_close: Option<Vec<bool>> = None;
+    // Schritte auf gescheiterten Wegen und ob seit dem letzten Aussortieren eine Kontur fertig wurde
+    let (mut lost, mut newer) = (0usize, false);
     let mut used = vec![false; pieces.len()];
     let mut loops: Vec<Vec<P>> = Vec::new();
 
@@ -803,13 +941,16 @@ fn chain_pieces(pieces: &[Piece], tol: f64) -> Vec<Vec<P>> {
         loop {
             if let Some(c) = cur.filter(|&c| !used[c]) {
                 used[c] = true;
+                if let Some(g) = &mut grid {
+                    g.take(c);
+                }
                 walk.push((c, std::mem::take(&mut alts)));
                 let (end_id, end_p) = (pieces[c].b_id, pieces[c].b);
                 if end_id == start_id {
                     ok = true;
                     break;
                 }
-                let mut free = by_start[end_id].iter().copied().filter(|&k| !used[k]);
+                let mut free = by_start.at(end_id).iter().copied().filter(|&k| !used[k]);
                 let mut next = free.next();
                 let others: Vec<usize> = free.collect();
                 if next.is_none() && tol > 0.0 {
@@ -817,14 +958,7 @@ fn chain_pieces(pieces: &[Piece], tol: f64) -> Vec<Vec<P>> {
                         ok = true;
                         break;
                     }
-                    // das nächste freie Stück; bei gleichem Abstand das mit der größten Nummer
-                    let mut best = tol;
-                    grid.get_or_insert_with(|| StartGrid::new(pieces, tol)).near(pieces, end_p, tol, |k, dd| {
-                        if !used[k] && (dd < best || (dd == best && next.is_none_or(|n| k > n))) {
-                            best = dd;
-                            next = Some(k);
-                        }
-                    });
+                    next = grid.get_or_insert_with(|| Starts::new(pieces, &used, tol)).nearest(pieces, end_p, tol);
                 }
                 if next.is_some() {
                     cur = next;
@@ -837,6 +971,9 @@ fn chain_pieces(pieces: &[Piece], tol: f64) -> Vec<Vec<P>> {
             while back < 64 && walk.len() > 1 {
                 let (c, mut other) = walk.pop().unwrap_or((s, Vec::new()));
                 used[c] = false;
+                if let Some(g) = &mut grid {
+                    g.give(c);
+                }
                 other.retain(|&k| !used[k]);
                 if !other.is_empty() {
                     cur = Some(other.remove(0));
@@ -851,26 +988,40 @@ fn chain_pieces(pieces: &[Piece], tol: f64) -> Vec<Vec<P>> {
             }
         }
         if ok {
+            newer = true;
             loops.push(clean_polygon(&walk.iter().map(|(c, _)| pieces[*c].a).collect::<Vec<P>>()));
         } else {
             // gescheiterter Weg: seine Stücke bleiben für die anderen Konturen frei (als Start wird jedes Stück nur einmal versucht)
             for (c, _) in &walk {
                 used[*c] = false;
-            }
-            if may_close.is_none() {
-                if tol > 0.0 && grid.is_none() {
-                    grid = Some(StartGrid::new(pieces, tol));
+                if let Some(g) = &mut grid {
+                    g.give(*c);
                 }
-                may_close = Some(on_a_loop(pieces, &by_start, grid.as_ref(), tol));
+            }
+            // einmal nach dem ersten gescheiterten Weg, danach wieder, wenn sich bei vielen gescheiterten Wegen etwas geändert hat
+            lost += walk.len();
+            if may_close.is_none() || (newer && lost > 20 * pieces.len()) {
+                if tol > 0.0 && grid.is_none() {
+                    grid = Some(Starts::new(pieces, &used, tol));
+                }
+                may_close = Some(on_a_loop(pieces, &used, &by_start, grid.as_ref(), tol));
+                (lost, newer) = (0, false);
             }
         }
     }
     loops
 }
 
-/// Einfaches Raster, damit die Suche auch bei vielen Punkten schnell bleibt
+/// Einfaches Raster, damit die Suche auch bei vielen Punkten schnell bleibt. Die Strecken der Zellen liegen spaltenweise
+/// hintereinander: `from[Spalte * ny + Zeile]` ist der Anfang einer Zelle in `list`, übereinander liegende Zellen sind also
+/// ein einziges Stück, und leere kosten nichts
 struct SegmentGrid<'a> {
-    cells: HashMap<i64, Vec<usize>>,
+    from: Vec<u32>,
+    list: Vec<u32>,
+    nx: i64,
+    ny: i64,
+    /// Nummer der ersten Spalte und Zeile
+    first: [f64; 2],
     size: f64,
     /// Kasten um alle Punkte (kleinstes X, Y, größtes X, Y): Außerhalb gibt es keine Zellen
     bounds: [f64; 4],
@@ -889,54 +1040,101 @@ impl<'a> SegmentGrid<'a> {
         }
         let span = mx(mx(max_x - min_x, max_y - min_y), 1e-6);
         let size = mx(span / mx(4.0, (pts.len() as f64).sqrt() * 2.0), 1e-4);
-        let mut g = SegmentGrid { cells: HashMap::new(), size, bounds: [min_x, min_y, max_x, max_y], pts };
+        let first = [(min_x / size).floor(), (min_y / size).floor()];
+        // höchstens etwa 2·√n Spalten und Zeilen; Unsinn (NaN, unendlich) ergibt ein leeres Raster
+        let count = |hi: f64, lo: f64| ((hi / size).floor() - lo + 1.0).clamp(0.0, 1e5) as i64;
+        let (nx, ny) = (count(max_x, first[0]), count(max_y, first[1]));
+        let mut g = SegmentGrid { from: vec![0; (nx * ny) as usize + 1], list: vec![], nx, ny, first, size, bounds: [min_x, min_y, max_x, max_y], pts };
         let n = pts.len();
+        // erst zählen, dann einsortieren
         for i in 0..n {
-            let mut keys = Vec::new();
-            g.keys_for(pts[i], pts[(i + 1) % n], 0.0, |k| keys.push(k));
-            for k in keys {
-                g.cells.entry(k).or_default().push(i);
+            let [x0, x1, y0, y1] = g.cells(pts[i], pts[(i + 1) % n]);
+            for x in x0..=x1 {
+                for y in y0..=y1 {
+                    g.from[(x * g.ny + y) as usize + 1] += 1;
+                }
+            }
+        }
+        for k in 1..g.from.len() {
+            g.from[k] += g.from[k - 1];
+        }
+        g.list = vec![0; g.from.last().map_or(0, |&n| n as usize)];
+        let mut at = g.from.clone();
+        for i in 0..n {
+            let [x0, x1, y0, y1] = g.cells(pts[i], pts[(i + 1) % n]);
+            for x in x0..=x1 {
+                for y in y0..=y1 {
+                    let k = &mut at[(x * g.ny + y) as usize];
+                    g.list[*k as usize] = i as u32;
+                    *k += 1;
+                }
             }
         }
         g
     }
 
-    /// Zellen, die das Rechteck um a und b (plus Rand) berühren – in derselben Reihenfolge wie im TypeScript
-    fn keys_for(&self, a: P, b: P, pad: f64, mut each: impl FnMut(i64)) {
-        let s = self.size;
-        let (x0, x1) = (((mn(a[0], b[0]) - pad) / s).floor(), ((mx(a[0], b[0]) + pad) / s).floor());
-        let (y0, y1) = (((mn(a[1], b[1]) - pad) / s).floor(), ((mx(a[1], b[1]) + pad) / s).floor());
-        let mut x = x0;
-        while x <= x1 {
-            let mut y = y0;
-            while y <= y1 {
-                each((x * 1048576.0 + y) as i64);
-                y += 1.0;
-            }
-            x += 1.0;
+    /// Spalten und Zeilen (erste, letzte), die das Rechteck um a und b berührt
+    fn cells(&self, a: P, b: P) -> [i64; 4] {
+        let at = |v: f64, k: usize, n: i64| ((v / self.size).floor() - self.first[k]).clamp(-1.0, n as f64) as i64;
+        [
+            at(mn(a[0], b[0]), 0, self.nx).max(0),
+            at(mx(a[0], b[0]), 0, self.nx).min(self.nx - 1),
+            at(mn(a[1], b[1]), 1, self.ny).max(0),
+            at(mx(a[1], b[1]), 1, self.ny).min(self.ny - 1),
+        ]
+    }
+
+    /// Strecken in den Zellen y0 … y1 einer Spalte
+    fn column(&self, x: i64, y0: i64, y1: i64) -> &[u32] {
+        if y0 > y1 {
+            return &[];
         }
+        &self.list[self.from[(x * self.ny + y0) as usize] as usize..self.from[(x * self.ny + y1) as usize + 1] as usize]
     }
 
     /// Strecken in den Zellen um a–b, jede einmal, in der Reihenfolge des ersten Auftretens
     /// (`seen` merkt je Strecke, für welches `tag` sie schon genannt wurde)
     fn candidates(&self, a: P, b: P, tag: usize, seen: &mut [usize], out: &mut Vec<usize>) {
         out.clear();
-        self.keys_for(a, b, 0.0, |k| {
-            if let Some(l) = self.cells.get(&k) {
-                for &i in l {
-                    if seen[i] != tag {
-                        seen[i] = tag;
-                        out.push(i);
+        let [x0, x1, y0, y1] = self.cells(a, b);
+        for x in x0..=x1 {
+            for &i in self.column(x, y0, y1) {
+                let i = i as usize;
+                if seen[i] != tag {
+                    seen[i] = tag;
+                    out.push(i);
+                }
+            }
+        }
+    }
+
+    /// Abstand des Punkts zur nächsten Strecke: Ring für Ring um seine Zelle, bis die nächsten Zellen weiter weg sind
+    fn distance(&self, px: f64, py: f64) -> f64 {
+        let (n, s) = (self.pts.len(), self.size);
+        let at = |v: f64, k: usize, n: i64| ((v / s).floor() - self.first[k]).clamp(0.0, (n - 1).max(0) as f64) as i64;
+        let (cx, cy) = (at(px, 0, self.nx), at(py, 1, self.ny));
+        let mut best = f64::INFINITY;
+        for r in 0..=self.nx.max(self.ny) {
+            if (r - 1) as f64 * s > best * (1.0 + 1e-9) + s * 1e-3 {
+                break;
+            }
+            for x in (cx - r).max(0)..=(cx + r).min(self.nx - 1) {
+                let whole = x == cx - r || x == cx + r;
+                let rows = if whole { [(cy - r, cy + r), (1, 0)] } else { [(cy - r, cy - r), (cy + r, cy + r)] };
+                for (y0, y1) in rows {
+                    for &i in self.column(x, y0.max(0), y1.min(self.ny - 1)) {
+                        let i = i as usize;
+                        best = mn(best, seg_dist(px, py, self.pts[i], self.pts[(i + 1) % n]));
                     }
                 }
             }
-        });
+        }
+        best
     }
 
     /// Liegt irgendein Teil der Kontur näher als "limit" am Punkt?
     fn nearer_than(&self, px: f64, py: f64, limit: f64) -> bool {
         let n = self.pts.len();
-        let mut hit = false;
         // Nur der Teil des Suchkastens über der Kontur: Bei einer winzigen Form und einem großen Werkzeug wären es sonst
         // Milliarden leere Zellen, und das Programm hängt (Kreis Ø 0,1 mm um 49,9 mm nach innen).
         // Liegt der Kasten ganz daneben, sind es keine Zellen (lo > hi). Eine Zelle Luft, damit die letzte Stelle nicht zählt.
@@ -946,29 +1144,48 @@ impl<'a> SegmentGrid<'a> {
         if limit.is_nan() || limit < 0.0 || lo[0] > hi[0] || lo[1] > hi[1] {
             return false;
         }
-        self.keys_for(lo, hi, 0.0, |k| {
-            if hit {
-                return;
-            }
-            if let Some(l) = self.cells.get(&k) {
-                for &i in l {
-                    if seg_dist(px, py, self.pts[i], self.pts[(i + 1) % n]) < limit {
-                        hit = true;
-                        return;
-                    }
+        let near = |i: usize| {
+            let [dx, dy] = seg_way(px, py, self.pts[i], self.pts[(i + 1) % n]);
+            // die Wurzel ist nur an der Grenze nötig
+            let (d2, l2) = (dx * dx + dy * dy, limit * limit);
+            d2 < l2 * (1.0 + 1e-9) && (d2 < l2 * (1.0 - 1e-9) || hypot2(dx, dy) < limit)
+        };
+        let [x0, x1, _, _] = self.cells(lo, hi);
+        // von der Spalte des Punktes nach außen: Liegt etwas zu nah, dann meist dort. Je Spalte nur die Zeilen im Kreis
+        let mid = (((px / s).floor() - self.first[0]).clamp(-1.0, self.nx as f64) as i64).clamp(x0, x1.max(x0));
+        let air = s * 1e-3 + limit * 1e-9;
+        for k in 0..=(x1 - x0) {
+            for x in [mid - k, mid + k].into_iter().take(if k == 0 { 1 } else { 2 }) {
+                if x < x0 || x > x1 {
+                    continue;
+                }
+                let left = (self.first[0] + x as f64) * s;
+                let side = mx(mx(left - px, px - (left + s)), 0.0) - air;
+                if side > limit {
+                    continue;
+                }
+                let half = if side > 0.0 { (limit * limit - side * side).sqrt() } else { limit } + air;
+                let [_, _, y0, y1] = self.cells([px, py - half], [px, py + half]);
+                if self.column(x, y0, y1).iter().any(|&i| near(i as usize)) {
+                    return true;
                 }
             }
-        });
-        hit
+        }
+        false
     }
 }
 
 fn seg_dist(px: f64, py: f64, a: P, b: P) -> f64 {
+    let [dx, dy] = seg_way(px, py, a, b);
+    hypot2(dx, dy)
+}
+/// Weg vom Punkt zur nächsten Stelle der Strecke
+fn seg_way(px: f64, py: f64, a: P, b: P) -> P {
     let (dx, dy) = (b[0] - a[0], b[1] - a[1]);
     let l2 = dx * dx + dy * dy;
     let mut t = if l2 > 0.0 { ((px - a[0]) * dx + (py - a[1]) * dy) / l2 } else { 0.0 };
     t = mx(0.0, mn(1.0, t));
-    hypot2(px - (a[0] + t * dx), py - (a[1] + t * dy))
+    [px - (a[0] + t * dx), py - (a[1] + t * dy)]
 }
 
 
@@ -993,6 +1210,7 @@ pub fn parts(a: &serde_json::Value) -> Result<serde_json::Value, String> {
 mod tests {
     use super::*;
     use serde_json::Value;
+    use std::collections::HashMap;
 
     fn square(s: f64) -> Vec<P> {
         vec![[0.0, 0.0], [s, 0.0], [s, s], [0.0, s]]
@@ -1202,6 +1420,57 @@ mod tests {
             let want = (0..4).any(|k| seg_dist(x, y, sq[k], sq[(k + 1) % 4]) < limit);
             assert_eq!(g.nearer_than(x, y, limit), want, "{x} {y} {limit}");
         }
+        // krumme Umrisse, kleine und riesige Abstände, Punkte genau auf dem Abstand
+        let mut r = 5u64;
+        let mut rnd = |a: f64, b: f64| {
+            r = r.wrapping_mul(6364136223846793005).wrapping_add(1442695040888963407);
+            a + (b - a) * ((r >> 33) as f64 / (1u64 << 31) as f64)
+        };
+        for case in 0..60 {
+            let n = 3 + case * 7;
+            let (cx, cy, big) = (rnd(-500.0, 500.0), rnd(-500.0, 500.0), rnd(0.05, 90.0));
+            let pts: Vec<P> = (0..n).map(|i| { let (a, q) = (i as f64 / n as f64 * std::f64::consts::TAU, big * rnd(0.4, 1.0)); [cx + q * a.cos(), cy + q * a.sin() * 0.3] }).collect();
+            let g = SegmentGrid::new(&pts);
+            for i in 0..300 {
+                let (x, y) = (cx + rnd(-1.5, 1.5) * big, cy + rnd(-1.0, 1.0) * big);
+                let d = (0..n).map(|k| seg_dist(x, y, pts[k], pts[(k + 1) % n])).fold(f64::MAX, f64::min);
+                let limit = match i % 4 { 0 => d, 1 => d * (1.0 + 1e-12), 2 => rnd(0.0, 1.2) * big, _ => d * rnd(0.98, 1.02) };
+                assert_eq!(g.nearer_than(x, y, limit), d < limit, "{case} {i}: {d} {limit}");
+                assert_eq!(g.distance(x, y), d, "{case} {i}");
+            }
+        }
+    }
+
+    /// Kamm mit vielen feinen Zacken: Hunderte Stücke beginnen dicht beieinander, viele Wege scheitern. Dasselbe Ergebnis wie die
+    /// einfache Suche über alle Stücke (die brauchte bei 1500 Punkten über 20 Sekunden)
+    #[test]
+    fn a_comb_is_joined_like_before() {
+        let (mut some, mut none) = (0, 0);
+        for (k, big, high, d) in [(6, 9.0, 0.8, 0.4), (14, 4.0, 0.3, 0.38), (30, 2.0, 0.7, 0.35), (30, 40.0, 0.2, 1.1), (45, 20.0, 0.5, -0.9), (45, 3.0, 0.1, 0.2)] {
+            let comb: Vec<P> = (0..k * 2)
+                .flat_map(|i| {
+                    let (x, y) = (f64::from(i) * big / f64::from(k), if i % 2 == 0 { 0.0 } else { big * high });
+                    [[x, y], [x + big / f64::from(k), y]]
+                })
+                .chain([[2.0 * big, -big], [0.0, -big]])
+                .collect();
+            let mut pts = clean_polygon(&comb);
+            if polygon_area(&pts) < 0.0 {
+                pts.reverse();
+            }
+            let (raw, arc) = build_raw_offset(&pts, d, 0.05);
+            let all = split_at_intersections(&raw, &arc);
+            let grid = SegmentGrid::new(&pts);
+            for part in [1.0, 0.98, 0.6] {
+                let kept: Vec<Piece> = all.iter().filter(|p| !grid.nearer_than((p.a[0] + p.b[0]) / 2.0, (p.a[1] + p.b[1]) / 2.0, d.abs() * part - 1e-6)).cloned().collect();
+                for tol in [0.0, 0.02, 0.2] {
+                    let (new, old) = (chain_pieces(&kept, tol), chain_plain(&kept, tol));
+                    assert_eq!(new, old, "{k} {d} {part} {tol}");
+                    if old.is_empty() { none += 1 } else { some += 1 }
+                }
+            }
+        }
+        assert!(some > 20, "{some} {none}");
     }
 
     #[test]

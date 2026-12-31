@@ -10,6 +10,76 @@ pub const MM_TO_PX: f64 = 2.0;
 /// Maschinen-Arten (Reihenfolge der Umschalter oben rechts)
 pub const MODES: [&str; 5] = ["mill", "laser", "plasma", "lathe", "plotter"];
 
+/// Die Formen aller Betten mit einer Kennung ihres Inhalts: jeder schreibende Zugriff vergibt eine neue, noch nie
+/// benutzte. Gleiche Kennung = gleiche Formen; so weiß, wer bei jedem Bild fragt, dass nichts neu zu rechnen ist.
+#[derive(Clone)]
+pub struct Beds {
+    list: Vec<Vec<Value>>,
+    rev: u64,
+}
+fn new_rev() -> u64 {
+    static NEXT: std::sync::atomic::AtomicU64 = std::sync::atomic::AtomicU64::new(1);
+    NEXT.fetch_add(1, std::sync::atomic::Ordering::Relaxed)
+}
+impl Beds {
+    pub fn rev(&self) -> u64 {
+        self.rev
+    }
+}
+impl From<Vec<Vec<Value>>> for Beds {
+    fn from(list: Vec<Vec<Value>>) -> Self {
+        Beds { list, rev: new_rev() }
+    }
+}
+impl From<Beds> for Vec<Vec<Value>> {
+    fn from(b: Beds) -> Self {
+        b.list
+    }
+}
+impl std::ops::Deref for Beds {
+    type Target = Vec<Vec<Value>>;
+    fn deref(&self) -> &Self::Target {
+        &self.list
+    }
+}
+impl std::ops::DerefMut for Beds {
+    fn deref_mut(&mut self) -> &mut Self::Target {
+        self.rev = new_rev();
+        &mut self.list
+    }
+}
+/// Vergleich nach den Formen, nicht nach der Kennung
+impl PartialEq for Beds {
+    fn eq(&self, o: &Beds) -> bool {
+        self.list == o.list
+    }
+}
+impl PartialEq<Vec<Vec<Value>>> for Beds {
+    fn eq(&self, o: &Vec<Vec<Value>>) -> bool {
+        self.list == *o
+    }
+}
+impl std::fmt::Debug for Beds {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        self.list.fmt(f)
+    }
+}
+impl<'a> IntoIterator for &'a Beds {
+    type Item = &'a Vec<Value>;
+    type IntoIter = std::slice::Iter<'a, Vec<Value>>;
+    fn into_iter(self) -> Self::IntoIter {
+        self.list.iter()
+    }
+}
+impl<'a> IntoIterator for &'a mut Beds {
+    type Item = &'a mut Vec<Value>;
+    type IntoIter = std::slice::IterMut<'a, Vec<Value>>;
+    fn into_iter(self) -> Self::IntoIter {
+        self.rev = new_rev();
+        self.list.iter_mut()
+    }
+}
+
 #[derive(Clone)]
 pub struct Project {
     /// Bett in mm
@@ -17,7 +87,7 @@ pub struct Project {
     /// die ganze Datei (shapes, beds und activeBed werden beim Speichern neu geschrieben)
     pub data: Map<String, Value>,
     /// Formen je Bett
-    pub beds: Vec<Vec<Value>>,
+    pub beds: Beds,
     pub active: usize,
     /// die Datei hatte eine passende Bett-Liste: beim Speichern Anzahl und aktives Bett zurückschreiben
     split: bool,
@@ -54,7 +124,7 @@ impl Project {
         data.insert("version".into(), 1.into());
         data.insert("bed".into(), json!({ "w": 300, "h": 300 }));
         data.insert("shapes".into(), json!([]));
-        Project { bed: [300.0, 300.0], data, beds: vec![Vec::new()], active: 0, split: false, step2: false }
+        Project { bed: [300.0, 300.0], data, beds: vec![Vec::new()].into(), active: 0, split: false, step2: false }
     }
 
     pub fn parse(text: &str) -> Result<Self, LoadError> {
@@ -76,7 +146,7 @@ impl Project {
                 b.shift_remove(BACK_SHOWN);
             }
         }
-        let mut p = Project { bed, data, beds, active, split, step2: false };
+        let mut p = Project { bed, data, beds: beds.into(), active, split, step2: false };
         crate::drawlayers::restamp(&mut p);
         Ok(p)
     }
@@ -620,6 +690,34 @@ mod tests {
 
     fn back(p: &Project) -> Value {
         serde_json::from_str(&p.to_text()).unwrap()
+    }
+
+    #[test]
+    fn every_change_of_the_shapes_gives_a_new_mark() {
+        let mut p = Project::parse(&proj("")).ok().unwrap();
+        let mut seen = vec![p.beds.rev()];
+        // lesen, vergleichen und eine Kopie ändern nichts
+        let copy = p.clone();
+        assert!(p.shapes().len() == copy.shapes().len() && p.beds == copy.beds && p.beds.iter().flatten().count() >= 2);
+        assert_eq!((p.beds.rev(), copy.beds.rev()), (seen[0], seen[0]));
+        let mut check = |p: &Project| {
+            assert!(!seen.contains(&p.beds.rev()));
+            seen.push(p.beds.rev());
+        };
+        p.shapes_mut()[0]["power"] = serde_json::json!(5);
+        check(&p);
+        p.add_bed();
+        check(&p);
+        p.move_to_bed(&[0], 1);
+        check(&p);
+        for b in &mut p.beds {
+            b.clear();
+        }
+        check(&p);
+        p.beds = vec![vec![]].into();
+        check(&p);
+        // eine andere Datei hat nie dieselbe Kennung
+        check(&Project::parse(&proj("")).ok().unwrap());
     }
 
     #[test]

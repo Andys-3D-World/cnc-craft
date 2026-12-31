@@ -1067,6 +1067,7 @@
   "strips.close": "[Bağlantı şeritleri] {n} parça takımın genişliğinden daha yakın duruyor: kesim komşuya giriyor.",
   "nest.tooBig": "[Yerleştirme] {n} parça tabladan büyük – {name} üzerindeler.",
   "nest.spread": "[Yerleştirme] Dağıtım: {list}",
+  "nest.changed": "[Yerleştirme] İptal edildi: çizim bu sırada değiştirildi",
   "tip.cmd.duplicateDialog": "Çoğalt: kopya sayısı veya otomatik yerleştirilmiş olarak tablayı doldurma (Ctrl+D = tek hızlı kopya)",
   "dup.title": "Çoğalt",
   "dup.scope": "{n} şekil seçili.",

@@ -1067,6 +1067,7 @@
   "strips.close": "[Strisce di unione] {n} pezzo/i più vicini della larghezza dell'utensile: il taglio entra nel vicino.",
   "nest.tooBig": "[Annidamento] {n} pezzi sono più grandi del piano – si trovano su {name}.",
   "nest.spread": "[Annidamento] Distribuito: {list}",
+  "nest.changed": "[Annidamento] Annullato: nel frattempo il disegno è stato modificato",
   "tip.cmd.duplicateDialog": "Duplica: numero di copie o riempi il piano, disposte automaticamente (Ctrl+D = una copia veloce)",
   "dup.title": "Duplica",
   "dup.scope": "{n} forma/e selezionata/e.",

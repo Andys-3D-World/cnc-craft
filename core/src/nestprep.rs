@@ -2,9 +2,8 @@
 //! Rastermaße, gesperrte Zellen (verbrauchte Platte, außerhalb der eigenen Kontur), je Teil die Drehungen, gleiche Teile
 //! erkennen. Die Raster zeichnet danach das Fenster (Canvas), die Plätze sucht `nest.rs`.
 
-use crate::shapes::{group_bounds, point_in_path, shape_bounds, shape_to_paths, Bounds, Path, Pt};
+use crate::shapes::{bounds_of, point_in_path, shape_bounds, shape_to_paths, Bounds, Path, Pt};
 use crate::{jsmath, nest, stockgrid};
-use serde::Deserialize;
 use serde_json::{json, Value};
 use std::f64::consts::PI;
 
@@ -12,33 +11,31 @@ use std::f64::consts::PI;
 const MM: f64 = 2.0;
 
 /// Platte: Maße und Lage in mm, Raster (cols Spalten zu cell mm) mit der verbrauchten Fläche als Lauflängen-Text
-#[derive(Deserialize)]
-struct Stock {
-    x: f64,
-    y: f64,
-    w: f64,
-    h: f64,
-    cell: f64,
-    cols: f64,
-    rows: f64,
-    used: String,
+pub struct Stock {
+    pub x: f64,
+    pub y: f64,
+    pub w: f64,
+    pub h: f64,
+    pub cell: f64,
+    pub cols: f64,
+    pub rows: f64,
+    pub used: String,
 }
-#[derive(Deserialize)]
-#[serde(rename_all = "camelCase")]
-struct Job {
-    sets: Vec<Vec<Value>>,
-    bed: [f64; 2],
-    gap_mm: f64,
-    margin_mm: f64,
-    rotate: Option<String>,
-    anchor: Option<String>,
-    dir: Option<String>,
-    container: Option<Value>,
-    stock: Option<Stock>,
+/// Der Auftrag; die Formen werden nur gelesen, nicht kopiert
+pub struct Job<'a> {
+    pub sets: Vec<Vec<&'a Value>>,
+    pub bed: [f64; 2],
+    pub gap_mm: f64,
+    pub margin_mm: f64,
+    pub rotate: &'a str,
+    pub anchor: &'a str,
+    pub dir: &'a str,
+    pub container: Option<&'a Value>,
+    pub stock: Option<Stock>,
 }
 
 /// Punktezüge eines Teils; Formen ohne Punkte (z. B. Bilder) als Kasten
-fn geometry(members: &[Value]) -> (Vec<Path>, Vec<Bounds>) {
+fn geometry(members: &[&Value]) -> (Vec<Path>, Vec<Bounds>) {
     let (mut paths, mut boxes) = (vec![], vec![]);
     for s in members {
         let ps = shape_to_paths(s);
@@ -51,7 +48,7 @@ fn geometry(members: &[Value]) -> (Vec<Path>, Vec<Bounds>) {
 }
 
 /// Gleiche Teile (z. B. Kopien) haben denselben Schlüssel: Form relativ zur Ecke des Kastens, auf 0,001 gerundet
-fn part_key(members: &[Value], paths: &[Path], boxes: &[Bounds], b: &Bounds) -> String {
+fn part_key(members: &[&Value], paths: &[Path], boxes: &[Bounds], b: &Bounds) -> String {
     let r3 = |v: f64| jsmath::js_round(v * 1000.0) as i64;
     let mut key: String = members
         .iter()
@@ -124,7 +121,7 @@ fn min_box_angle(paths: &[Path]) -> f64 {
 }
 
 /// Drehungen, die für ein Teil probiert werden
-fn angles(members: &[Value], can_rotate: bool, paths: &[Path], rotate: &str) -> Vec<f64> {
+fn angles(members: &[&Value], can_rotate: bool, paths: &[Path], rotate: &str) -> Vec<f64> {
     let steps = match rotate {
         "auto" => 24,
         "45" => 8,
@@ -150,26 +147,25 @@ fn angles(members: &[Value], can_rotate: bool, paths: &[Path], rotate: &str) -> 
     list
 }
 
-/// Befehl "nest_prepare": Antwort `{ rec: Teil des Auftrags für nest_check, half, stockCells, units: [{ at: [[Satz, Form]], cx, cy, same?, sx, sy, angles }] }`
-pub fn run(a: &Value) -> Result<Value, String> {
-    let mut job = Job::deserialize(a).map_err(|e| e.to_string())?;
-    // jede Form trägt ihre Nummer mit, damit das Fenster die lebende Form wiederfindet
-    for (k, set) in job.sets.iter_mut().enumerate() {
-        for (i, s) in set.iter_mut().enumerate() {
-            if let Some(o) = s.as_object_mut() {
-                o.insert("#at".into(), json!([k, i]));
-            }
-        }
+/// Antwort `{ rec: Teil des Auftrags für nest_check, half, stockCells, units: [{ at: [[Satz, Form]], cx, cy, same?, sx, sy, angles }] }`
+pub fn run(job: &Job) -> Result<Value, String> {
+    let s = job.stock.as_ref();
+    let nums = [job.bed[0], job.bed[1], job.gap_mm, job.margin_mm].into_iter();
+    if !nums.chain(s.into_iter().flat_map(|s| [s.x, s.y, s.w, s.h, s.cell, s.cols, s.rows])).all(f64::is_finite) {
+        return Err("not a number".into());
     }
-    let units: Vec<(Vec<Value>, bool)> =
-        job.sets.iter().flat_map(|l| nest::build_units(l)).collect();
+    // Satz, Stellen darin und ob das Teil gedreht werden darf
+    let units: Vec<(usize, Vec<usize>, bool)> = job
+        .sets
+        .iter()
+        .enumerate()
+        .flat_map(|(k, l)| nest::units_at(l).into_iter().map(move |(m, rot)| (k, m, rot)))
+        .collect();
 
     // Gerechnet wird immer „ab unten links, nach rechts“ in einem gedachten Bett. Für andere Startpunkte und
     // Richtungen wird das Bett dafür gespiegelt (mx, my) bzw. über Eck gedreht (tr = erst nach oben/unten).
     // „Mitte“: von einer Seite aus legen, danach den fertigen Block mittig schieben.
-    let anchor = job
-        .anchor
-        .as_deref()
+    let anchor = Some(job.anchor)
         .filter(|x| ["tl", "tc", "tr", "ml", "mc", "mr", "bl", "bc", "br"].contains(x))
         .unwrap_or("bl");
     let (row, col) = anchor.split_at(1);
@@ -178,9 +174,7 @@ pub fn run(a: &Value) -> Result<Value, String> {
         matches!((col, d), ("l", "left") | ("r", "right"))
             || matches!((row, d), ("t", "up") | ("b", "down"))
     };
-    let dir = job
-        .dir
-        .as_deref()
+    let dir = Some(job.dir)
         .filter(|d| !into_wall(d))
         .unwrap_or(if col == "r" { "left" } else { "right" });
     let tr = dir == "up" || dir == "down";
@@ -229,7 +223,7 @@ pub fn run(a: &Value) -> Result<Value, String> {
         })
     });
     // Eigene Kontur: alles außerhalb sperren, mit dem Rand-Abstand nach innen (Löcher darin sind normale Hindernisse)
-    let outline = job.container.as_ref().and_then(|c| {
+    let outline = job.container.and_then(|c| {
         shape_to_paths(c)
             .into_iter()
             .find(|p| p.closed && p.pts.len() >= 3)
@@ -238,14 +232,16 @@ pub fn run(a: &Value) -> Result<Value, String> {
 
     let mut seen: Vec<(String, usize, Bounds)> = vec![];
     let mut out: Vec<Value> = vec![];
-    for (members, can_rotate) in &units {
-        let Some(b) = group_bounds(members) else {
+    for (set, at, can_rotate) in &units {
+        let members: Vec<&Value> = at.iter().map(|&i| job.sets[*set][i]).collect();
+        let members = &members[..];
+        let Some(b) = bounds_of(members.iter().copied()) else {
             continue;
         };
         let (paths, boxes) = geometry(members);
         let key = part_key(members, &paths, &boxes, &b);
         let mut u = json!({
-            "at": members.iter().map(|s| s["#at"].clone()).collect::<Vec<_>>(),
+            "at": at.iter().map(|&i| [*set, i]).collect::<Vec<_>>(),
             "cx": (b.min_x + b.max_x) / 2.0, "cy": (b.min_y + b.max_y) / 2.0,
         });
         // Gleiche Teile nur einmal rastern: dieselben Masken, verschoben um (sx, sy) im gedachten Bett
@@ -261,7 +257,7 @@ pub fn run(a: &Value) -> Result<Value, String> {
                 members,
                 *can_rotate,
                 &paths,
-                job.rotate.as_deref().unwrap_or("none")
+                job.rotate
             ));
             seen.push((key, out.len(), b));
         }

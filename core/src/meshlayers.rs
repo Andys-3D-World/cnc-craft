@@ -6,7 +6,8 @@
 //! der nächsten Platte als Anreiß-Linie (nur dort, wo er auf dieser Platte liegt) und zwei Passstift-Löcher, die durch
 //! alle Platten gehen. Nur Rechnung, keine Oberfläche (die ist src-ui/stllayw.rs).
 
-use crate::polyclip::{self, Multi, Op};
+use crate::flatkit::sure;
+use crate::polyclip::{Multi, Op};
 use crate::polyoffset::{offset_polygon, point_in_poly};
 use crate::singleline::{trace, TextParams};
 use crate::stlslice::{slab_index, slice_mesh, View, Welded};
@@ -141,7 +142,7 @@ fn material(s: &Sheet) -> Multi {
         return all;
     }
     let holes: Multi = s.holes.iter().map(|h| vec![h.clone()]).collect();
-    polyclip::run(Op::Difference, &[all.clone(), holes]).unwrap_or(all)
+    sure(Op::Difference, &[all.clone(), holes]).unwrap_or(all)
 }
 
 fn multi_area(m: &Multi) -> f64 {
@@ -169,9 +170,9 @@ fn ring_of(s: &Sheet, wall: f64) -> Option<(Vec<Vec<Pt>>, Vec<Vec<Pt>>)> {
         }
     }
     if !grown.is_empty() {
-        inner = polyclip::run(Op::Difference, &[inner, grown]).ok()?;
+        inner = sure(Op::Difference, &[inner, grown]).ok()?;
     }
-    let ring = polyclip::run(Op::Difference, &[material(s), inner]).ok()?;
+    let ring = sure(Op::Difference, &[material(s), inner]).ok()?;
     let (mut outers, mut holes) = (vec![], vec![]);
     for p in ring {
         for (i, r) in p.into_iter().enumerate() {
@@ -419,7 +420,7 @@ pub fn layers(m: &Welded, vc: &View, o: &Opts) -> Result<Layers, String> {
         // Leimfläche zur nächsten Platte (mit Abstand berühren sie sich ohnehin nicht)
         for w in full.windows(2).filter(|_| space == 0.0) {
             let (a, b) = (material(&out.sheets[w[0]]), material(&out.sheets[w[1]]));
-            let touch = polyclip::run(Op::Intersection, &[a, b]).map(|m| multi_area(&m)).unwrap_or(0.0);
+            let touch = sure(Op::Intersection, &[a, b]).map(|m| multi_area(&m)).unwrap_or(0.0);
             if touch < 1.0 {
                 out.no_touch += 1;
             }
@@ -556,7 +557,7 @@ fn split_big(out: &mut Layers, o: &Opts) {
                 let mut cut: Vec<Multi> = vec![];
                 for (k, m) in pieces.into_iter().enumerate() {
                     let side = cut_side(&m, axis, c, &b, (i + k) % 2 == 0, o.thickness);
-                    for part in [polyclip::run(Op::Intersection, &[m.clone(), side.clone()]), polyclip::run(Op::Difference, &[m.clone(), side])] {
+                    for part in [sure(Op::Intersection, &[m.clone(), side.clone()]), sure(Op::Difference, &[m.clone(), side])] {
                         let part = part.unwrap_or_default();
                         if multi_area(&part) > 1.0 {
                             cut.push(part);
@@ -584,7 +585,7 @@ fn split_big(out: &mut Layers, o: &Opts) {
             let cut: Vec<Pt> = s.pins.iter().copied().filter(|q| clearance(*q, &edge).abs() < r - 1e-9).collect();
             for q in &cut {
                 let ring: Vec<Pt> = (0..64).map(|i| (i as f64 / 64.0 * std::f64::consts::TAU).sin_cos()).map(|(sn, cs)| [q[0] + r * cs, q[1] + r * sn]).collect();
-                m = polyclip::run(Op::Difference, &[m.clone(), vec![vec![ring]]]).unwrap_or(m);
+                m = sure(Op::Difference, &[m.clone(), vec![vec![ring]]]).unwrap_or(m);
             }
             let mut p = Sheet { no: s.no, name: format!("{}{}", s.no, (b'a' + k as u8) as char), z: s.z, shift: s.shift, spacer: s.spacer, ..Default::default() };
             for poly in m {

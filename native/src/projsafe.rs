@@ -119,15 +119,35 @@ fn mix(v: &Value, h: &mut impl Hasher) {
 /// Felder der Datei, die sich ohne Zutun ändern (Bibliothek, Maschine, gezeigtes Bett, Zeitpunkt) – zählen nicht als Änderung
 const NOT_COUNTED: [&str; 10] = ["shapes", "saved", "bed", "machineMode", "activeBed", "tools", "laserLayers", "plasmaCuts", "lathe", "__nativeListsTaken"];
 
+/// Prüfsumme der Formen eines Betts. Sie wird jede Sekunde gebraucht und bleibt gemerkt, solange sich keine Form geändert hat
+/// (`Beds::rev`): bei hunderttausend Punkten ruckelte sonst jede Sekunde ein Bild
+fn shapes_sum(p: &Project, i: usize) -> u64 {
+    type Known = std::collections::VecDeque<((u64, usize, bool), u64)>;
+    static KNOWN: std::sync::Mutex<Known> = std::sync::Mutex::new(Known::new());
+    let key = (p.beds.rev(), i, p.back_shown(i));
+    if let Some(k) = KNOWN.lock().unwrap_or_else(|e| e.into_inner()).iter().find(|k| k.0 == key) {
+        return k.1;
+    }
+    let mut h = std::collections::hash_map::DefaultHasher::new();
+    let mut add = |l: &[Value]| {
+        l.len().hash(&mut h);
+        l.iter().for_each(|s| mix(s, &mut h));
+    };
+    // in der Reihenfolge der Datei: Vorder-/Rückseite anschauen ist keine Änderung
+    if key.2 { add(&p.file_order(i)) } else { add(&p.beds[i]) }
+    let sum = h.finish();
+    let mut l = KNOWN.lock().unwrap_or_else(|e| e.into_inner());
+    l.truncate(63);
+    l.push_front((key, sum));
+    sum
+}
+
 /// Prüfsumme des Inhalts; eine einfache Bett-Liste mit nur einem Bett ohne Namen zählt wie keine
 pub fn checksum(p: &Project) -> u64 {
     let mut h = std::collections::hash_map::DefaultHasher::new();
     p.beds.len().hash(&mut h);
     for i in 0..p.beds.len() {
-        // in der Reihenfolge der Datei: Vorder-/Rückseite anschauen ist keine Änderung
-        let l = p.file_order(i);
-        l.len().hash(&mut h);
-        l.iter().for_each(|s| mix(s, &mut h));
+        shapes_sum(p, i).hash(&mut h);
         p.machine_mode(i).hash(&mut h);
         for (k, v) in p.bed_entry(i).and_then(Value::as_object).into_iter().flatten() {
             let plain = v == &Value::Bool(false) || v.as_str() == Some("") || v.is_null();
