@@ -904,6 +904,18 @@ impl Job<'_> {
             let names: Vec<&str> = crate::costwin::layers_used(&layers.items, layers.active, &quiet).iter().filter_map(|l| str_of(l, "name")).collect();
             tp(self.tx, "laser.leftOut", &[("n", quiet.len().to_string()), ("names", names.join(", "))])
         });
+        // ausgeblendet (laserview.rs) heißt nur unsichtbar: Was trotzdem gelasert wird, steht in den Hinweisen
+        let mut veiled: Vec<String> = if laser { crate::laserview::of(p).into_iter().filter(|x| x.1.hidden).map(|x| x.0).collect() } else { vec![] };
+        if !veiled.is_empty() {
+            // Ebenen aus der Datei können hier eine neue Kennung haben
+            let renamed = self.laser_layers().2;
+            veiled.iter_mut().for_each(|id| if let Some(n) = renamed.get(id) { *id = n.clone() });
+        }
+        let unseen: Vec<Value> = shapes.iter().filter(|s| !veiled.is_empty() && crate::laserout::off(&veiled, &layers.items, layers.active, s)).cloned().collect();
+        let unseen_note = (!unseen.is_empty()).then(|| {
+            let names: Vec<&str> = crate::costwin::layers_used(&layers.items, layers.active, &unseen).iter().filter_map(|l| str_of(l, "name")).collect();
+            tp(self.tx, "laser.view.made", &[("n", unseen.len().to_string()), ("names", names.join(", "))])
+        });
         let for_laser = if mill { crate::laserstep::counts(&view).1 } else { 0 };
 
         // ---- verbrauchte Fläche (Material-Platte)
@@ -1168,6 +1180,7 @@ impl Job<'_> {
         made.gcode = g;
         made.warnings.extend(left_note);
         made.warnings.extend(quiet_note);
+        made.warnings.extend(unseen_note);
         if for_laser > 0 {
             made.notes.push(tp(self.tx, "lst.later", &[("n", for_laser.to_string())]));
         }

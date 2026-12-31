@@ -425,7 +425,7 @@ pub fn prims_near(list: &[Value], at: [f64; 2], radius: f64, exclude: &[&str], m
     let sp = |p: Pt| snapgeom::Pt { x: p.x, y: p.y };
     for s in list {
         let id = s.get("id").and_then(Value::as_str).unwrap_or("").to_string();
-        if exclude.contains(&id.as_str()) || crate::project::not_shown(s) {
+        if exclude.contains(&id.as_str()) || crate::laserview::unseen(s) {
             continue;
         }
         let ty = s.get("type").and_then(Value::as_str).unwrap_or("");
@@ -504,7 +504,7 @@ pub fn snap_point(list: &[Value], wx: f64, wy: f64, radius: f64, snap_objects: b
         }
         for s in list {
             let id = s.get("id").and_then(Value::as_str).unwrap_or("");
-            if exclude.contains(&id) || crate::project::not_shown(s) {
+            if exclude.contains(&id) || crate::laserview::unseen(s) {
                 continue;
             }
             let Some(bb) = shapes::shape_bounds(s) else { continue };

@@ -66,7 +66,21 @@ fn dashes(a: Pos2, b: Pos2, view: Rect, on: f32, off: f32, st: Stroke) -> Vec<Sh
     Shape::dashed_line(&[a + d * from, a + d * t1], st, on, off)
 }
 
+/// Ist das Band gerade da? (Stand vom letzten `band_overlay`)
+pub fn shown() -> bool {
+    SHOWN.with(|s| s.borrow().as_ref().is_some_and(|x| x.band.is_some()))
+}
+
 impl App {
+    /// Schild „Drehachse an · ausschalten“ (layerwin.rs, canvas_chips): Ein Rohr-Generator schaltet die Achse ein, und die
+    /// Einstellung bleibt nach dem Neustart. Ohne den Knopf dort sieht das Band aus wie etwas, das nicht mehr weggeht (Issue #46)
+    pub(crate) fn rotary_off(&mut self) {
+        let mut v = crate::rpjob::rotary_load(&Settings::load());
+        v["on"] = false.into();
+        crate::rpanel::store_keys(self, &[("cnc_craft_rotary", v.to_string())]);
+        self.log(self.tx.t("rot.offDone"));
+    }
+
     /// über dem Raster malen (shell.rs canvas)
     pub(crate) fn band_overlay(&self, p: &egui::Painter, vr: Rect) {
         let (bed, mm) = (self.project.active, self.project.bed);

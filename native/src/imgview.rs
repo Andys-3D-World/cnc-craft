@@ -22,6 +22,8 @@ pub struct Draw {
     pub corners: [[f32; 2]; 4],
     /// (Textur, Breite) je Stufe, größte zuerst; leer = lädt noch (helle Fläche)
     pub levels: Vec<(egui::TextureId, usize)>,
+    /// Deckkraft 0–1 (laserview.rs, drawlayers.rs)
+    pub alpha: f32,
 }
 
 /// Kennung des Quellbilds: Länge und Stücke vom Ende und aus der Mitte (wie der Schlüssel der App: Länge + Ende)
@@ -260,9 +262,11 @@ impl ImgCache {
                 continue;
             }
             srcs.push(s["img"].get("src").and_then(Value::as_str).map(src_key).unwrap_or(0));
-            if crate::project::not_shown(s) {
+            if crate::laserview::unseen(s) {
                 continue;
             }
+            // im Material-Aussehen gilt die Farbe des Brands, dort ist nichts blass
+            let alpha = if self.tint.is_some() { 1.0 } else { crate::laserview::alpha(s) };
             let Some(corners) = corners(s) else { continue };
             let id = s.get("id").and_then(Value::as_str).unwrap_or("");
             seen.push(id);
@@ -270,7 +274,7 @@ impl ImgCache {
             let src = img.get("src").and_then(Value::as_str).unwrap_or("");
             let old = |me: &mut Self| me.shown_levels(ctx, id, max_side);
             let Some(source) = self.source(ctx, src) else {
-                out.push(Draw { corners, levels: old(self) });
+                out.push(Draw { corners, levels: old(self), alpha });
                 continue;
             };
             let layer = if crate::imgscan::wants(img) { picture::layer_of(layers, active, s) } else { None };
@@ -314,7 +318,7 @@ impl ImgCache {
                     ctx2.request_repaint();
                 });
             }
-            out.push(Draw { corners, levels: old(self) });
+            out.push(Draw { corners, levels: old(self), alpha });
         }
         // Formen, die es nicht mehr gibt: Texturen und Quellbilder freigeben (kommt ein Bild zurück, wird es neu gelesen)
         self.shown.retain(|k, _| seen.contains(&k.as_str()));

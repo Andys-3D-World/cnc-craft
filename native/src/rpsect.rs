@@ -67,6 +67,7 @@ thread_local! {
     /// schon ein Abschnitt auf dieser Seite? (Linie nur zwischen Abschnitten)
     static SEEN: Cell<bool> = const { Cell::new(false) };
     static WAS_CONNECTED: Cell<bool> = const { Cell::new(false) };
+    static ROTARY_WAS_ON: Cell<bool> = const { Cell::new(false) };
 }
 
 fn with<R>(f: impl FnOnce(&mut Sections) -> R) -> R {
@@ -104,6 +105,14 @@ pub fn conn_seen(connected: bool) {
     }
     if was != connected {
         set_open(SIM_CONN, !connected, false);
+    }
+}
+
+/// Drehachse eingeschaltet: ihr Abschnitt klappt auf, nicht gemerkt. Sonst findet man zugeklappt den Haken zum Ausschalten nicht
+/// (Issue #46). Jedes Bild gefragt; zuklappen geht danach trotzdem
+pub fn rotary_seen(on: bool) {
+    if ROTARY_WAS_ON.with(|w| w.replace(on)) != on && on {
+        set_open("rot.title", true, false);
     }
 }
 

@@ -45,6 +45,8 @@ pub struct Layer {
     pub off: bool,
     /// eigene Farbe „#rrggbb“, leer = der Reihe nach (COLORS)
     pub color: String,
+    /// Deckkraft in Prozent, nur Anzeige; None = voll
+    pub fade: Option<u8>,
 }
 
 impl Layer {
@@ -77,7 +79,7 @@ fn clean_color(v: Option<&Value>) -> String {
 pub fn hidden(s: &Value) -> bool {
     truthy(s.get(HID))
 }
-/// auf einer ausgeblendeten oder gesperrten Ebene: kein Befehl darf die Form ändern
+/// auf einer ausgeblendeten oder gesperrten Zeichen-Ebene: kein Befehl darf die Form ändern (mit den Laser-Ebenen: laserview::frozen)
 pub fn frozen(s: &Value) -> bool {
     hidden(s) || truthy(s.get(LOCK))
 }
@@ -88,7 +90,7 @@ pub fn open(list: &[Value]) -> Vec<usize> {
 /// Darf ein Befehl diese Form von selbst nehmen? Nicht auf gesperrten oder ausgeblendeten Ebenen und nicht auf der
 /// verdeckten Seite beim zweiseitigen Fräsen: dort sieht niemand, was passiert
 pub fn free(s: &Value) -> bool {
-    !not_shown(s) && !frozen(s)
+    !not_shown(s) && !crate::laserview::frozen(s)
 }
 /// nur Zeichnung
 pub fn off(s: &Value) -> bool {
@@ -119,7 +121,7 @@ pub fn parse(v: Option<&Value>) -> Vec<Layer> {
         }
         let on = |k: &str| l.get(k) == Some(&Value::Bool(true));
         let name = Some(clean_name(l.get("name").and_then(Value::as_str).unwrap_or(""))).filter(|n| !n.is_empty()).unwrap_or_else(|| format!("{}", out.len() + 1));
-        out.push(Layer { id: id.into(), name, hidden: on("hidden"), locked: on("locked"), off: on("off"), color: clean_color(l.get("color")) });
+        out.push(Layer { id: id.into(), name, hidden: on("hidden"), locked: on("locked"), off: on("off"), color: clean_color(l.get("color")), fade: Some(crate::laserview::clean_fade(l.get("opacity"))).filter(|v| *v < 100) });
     }
     // fremde Datei ohne freie Ebene: eine leere kommt dazu – so taucht nichts Ausgeblendetes von selbst wieder auf
     if !out.is_empty() && !out.iter().any(Layer::free) {
@@ -151,6 +153,9 @@ fn store(data: &mut Map<String, Value>, list: &[Layer]) {
             }
             if !l.color.is_empty() {
                 o["color"] = json!(l.color);
+            }
+            if let Some(v) = l.fade.filter(|v| *v < 100) {
+                o["opacity"] = json!(v);
             }
             o
         })
@@ -184,30 +189,52 @@ pub fn set_view(p: &mut Project, v: &str) {
 }
 
 /// Linienfarben nach der Ebene: die Farbe der Bearbeitung wird ersetzt bzw. blasser. Nur Anzeige
-#[derive(Default)]
+#[derive(Clone, Default)]
 pub struct Paint {
     colors: HashMap<String, [u8; 3]>,
+    /// Ebenen mit weniger als voller Deckkraft (0–1)
+    fades: HashMap<String, f32>,
     /// gewählte Ebene bei „andere blass“
     now: Option<String>,
 }
 impl Paint {
     pub fn of(p: &Project) -> Self {
         let list = of(p);
+        let mut out = Paint { fades: list.iter().filter_map(|l| Some((l.id.clone(), f32::from(l.fade?) / 100.0))).collect(), ..Default::default() };
         match view(p) {
-            "color" => Paint { colors: list.iter().enumerate().map(|(i, l)| (l.id.clone(), l.paint(i))).collect(), now: None },
-            "focus" => Paint { colors: HashMap::new(), now: target(p, &list).map(|l| l.id.clone()) },
-            _ => Paint::default(),
+            "color" => out.colors = list.iter().enumerate().map(|(i, l)| (l.id.clone(), l.paint(i))).collect(),
+            "focus" => out.now = target(p, &list).map(|l| l.id.clone()),
+            _ => {}
         }
+        out
+    }
+    /// Deckkraft der Ebene einer Form (0–1)
+    pub fn fade(&self, s: &Value) -> f32 {
+        if self.fades.is_empty() { 1.0 } else { self.fades.get(layer_id(s)).copied().unwrap_or(1.0) }
+    }
+    /// Farbe der Ebene einer Form, nur in der Anzeige „in den Farben der Ebenen“
+    pub fn layer(&self, s: &Value) -> Option<[u8; 3]> {
+        self.colors.get(layer_id(s)).copied()
     }
     /// `c` = Farbe ohne Ebenen; was grau ist (nicht im Auftrag), bleibt grau
     pub fn color(&self, s: &Value, c: [u8; 4]) -> [u8; 4] {
+        let c = [c[0], c[1], c[2], crate::linelook::faded(c[3], f64::from(self.fade(s)))];
         if let Some(now) = &self.now {
             return if layer_id(s) == now { c } else { [c[0], c[1], c[2], (c[3] as f64 * 0.28).round() as u8] };
         }
         match self.colors.get(layer_id(s)) {
-            Some(l) if c != crate::linelook::SKETCH => [l[0], l[1], l[2], c[3]],
+            Some(l) if c[..3] != crate::linelook::SKETCH[..3] => [l[0], l[1], l[2], c[3]],
             _ => c,
         }
+    }
+}
+
+/// Deckkraft einer Ebene (Prozent). Nur Anzeige und deshalb kein Schritt, wie die Anzeige der Linien
+pub fn set_fade(p: &mut Project, id: &str, v: u8) {
+    let mut list = of(p);
+    if let Some(l) = list.iter_mut().find(|l| l.id == id) {
+        l.fade = Some(v).filter(|v| *v < 100);
+        store(&mut p.data, &list);
     }
 }
 
@@ -297,7 +324,7 @@ pub fn settle(p: &mut Project, bed: usize, before: &[Value]) {
 pub fn guard(before: &[Value], now: &mut Vec<Value>) -> usize {
     let mut n = 0;
     let mut at: Option<HashMap<String, usize>> = None;
-    for (i, was) in before.iter().enumerate().filter(|(_, s)| frozen(s)) {
+    for (i, was) in before.iter().enumerate().filter(|(_, s)| crate::laserview::frozen(s)) {
         if now.get(i) == Some(was) {
             continue;
         }

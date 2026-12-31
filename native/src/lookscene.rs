@@ -22,6 +22,7 @@
 //!    Gruppe auch "fav" oder "recent")
 //!  - `{"byLaser": [2, 3], "step": 2, "panel": [1, 1], "sim": true}` Fräsen + Laser: Formen für den Laser, gezeigter Schritt,
 //!    Reiter rechts (Seite, Unter-Reiter), Simulation
+//!  - `{"laserView": [[1, {"hidden": true}], [2, {"locked": true, "opacity": 40}]]}` Auge, Schloss und Deckkraft der Laser-Ebenen (Nummer ab 0)
 //!  - `{"panel": [2, 2], "scroll": 900}` nur der Reiter rechts, 900 nach unten gerollt
 //!  - `{"tab": "Schild", "new": true, "dirty": true}` Name des offenen Projekts, `new` = in einem weiteren Reiter
 //!  - `{"cut": [true, 0.5]}` Schnittansicht der Simulation (quer zu X?, Stelle 0 … 1), `{"camera": true}` Kamera-Feld,
@@ -84,6 +85,9 @@ impl App {
         } else if let Some(v) = s["tabLine"].as_array().map(|a| a.iter().filter_map(Value::as_f64).map(|v| v * crate::project::MM_TO_PX).collect::<Vec<_>>()).filter(|v| v.len() == 4) {
             crate::tabtool::set_on(true);
             self.tab_line([v[0], v[1]], [v[2], v[3]], 1.0);
+        } else if let Some(l) = s["laserView"].as_array() {
+            let list: Vec<Value> = l.iter().filter_map(|x| Some(json!({ "id": self.rp_layers().0.get(x[0].as_u64()? as usize)?["id"], "hidden": x[1]["hidden"], "locked": x[1]["locked"], "opacity": x[1]["opacity"] }))).collect();
+            self.project.data.insert(crate::laserview::KEY.into(), list.into());
         } else if let Some(t) = text("tool") {
             self.mcp_call(t, &s["args"])?;
         } else if let Some(g) = text("gen") {

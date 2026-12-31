@@ -9,7 +9,7 @@ use eframe::egui::{self, vec2, RichText, Sense, Vec2};
 use serde_json::Value;
 
 /// Durchgestrichenes Auge
-const EYE_OFF: &str = r#"<path d="M3 12s3.5-6 9-6 9 6 9 6-3.5 6-9 6-9-6-9-6z" opacity=".55"/><path d="M4 4l16 16"/>"#;
+pub(crate) const EYE_OFF: &str = r#"<path d="M3 12s3.5-6 9-6 9 6 9 6-3.5 6-9 6-9-6-9-6z" opacity=".55"/><path d="M4 4l16 16"/>"#;
 
 #[derive(Default)]
 pub struct LayerWin {
@@ -33,10 +33,20 @@ enum Act {
     /// Zeichnung aufteilen nach …
     Split(&'static str),
     View(&'static str),
+    /// Deckkraft einer Ebene in Prozent
+    Fade(String, u8),
 }
 
 /// Wonach sich die Zeichnung aufteilen lässt (Text nat.dl.by.…)
 const SPLITS: [&str; 5] = ["mode", "tool", "depth", "laser", "kind"];
+
+/// Deckkraft in einem Menü (Zeichen-Ebenen und Laser-Ebenen); Some = geändert
+pub(crate) fn fade_slider(ui: &mut egui::Ui, tx: &crate::texts::Texts, now: u8) -> Option<u8> {
+    let mut v = f64::from(now);
+    ui.label(RichText::new(tx.t("laser.view.fade")).color(MUTED));
+    let r = ui.add(egui::Slider::new(&mut v, f64::from(crate::laserview::MIN_FADE)..=100.0).step_by(5.0).suffix(" %")).on_hover_text(tx.t("laser.view.fadeTip"));
+    (r.changed() && v.round() as u8 != now).then(|| v.round() as u8)
+}
 
 /// Name für die nächste Ebene: „Ebene n“, der noch frei ist
 fn next_name(list: &[Layer], nth: impl Fn(usize) -> String) -> String {
@@ -127,6 +137,7 @@ impl App {
             Act::Double(id, name) => self.ed.layer_step(&mut self.project, |p, seed| dl::double(p, &id, &name, seed)),
             Act::Split(by) => self.split_layers(by),
             Act::View(v) => dl::set_view(&mut self.project, v),
+            Act::Fade(id, v) => dl::set_fade(&mut self.project, &id, v),
         }
         self.refresh(false);
     }
@@ -305,7 +316,9 @@ impl App {
                             if ui.add_enabled(gone.is_some(), egui::Button::new("×")).on_hover_text(tx.t("nat.dl.del")).on_disabled_hover_text(tx.t(why)).clicked() {
                                 act = gone.map(Act::Set);
                             }
-                            ui.menu_button("…", |ui| {
+                            // offen lassen, bis etwas gewählt ist: Der Regler für die Deckkraft braucht mehrere Klicks
+                            let stay = egui::containers::menu::MenuConfig::new().close_behavior(egui::PopupCloseBehavior::CloseOnClickOutside);
+                            let more = egui::containers::menu::MenuButton::new("…").config(stay).ui(ui, |ui| {
                                 ui.set_min_width(200.0);
                                 if ui.add_enabled(l.free() && here[i] > 0, egui::Button::new(tx.t("nat.dl.select"))).clicked() {
                                     act = Some(Act::Select(l.id.clone()));
@@ -316,6 +329,10 @@ impl App {
                                 }
                                 if ui.button(tx.t("nat.dl.lockOthers")).clicked() {
                                     act = Some(Act::Set(dl::lock_others(&list, &l.id)));
+                                }
+                                ui.separator();
+                                if let Some(v) = fade_slider(ui, tx, l.fade.unwrap_or(100)) {
+                                    act = Some(Act::Fade(l.id.clone(), v));
                                 }
                                 ui.separator();
                                 for (up, key) in [(true, "nat.dl.up"), (false, "nat.dl.down")] {
@@ -340,9 +357,11 @@ impl App {
                                         }
                                     });
                                 }
-                            })
-                            .response
-                            .on_hover_text(tx.t("nat.dl.more"));
+                                if act.as_ref().is_some_and(|a| !matches!(a, Act::Fade(..))) {
+                                    ui.close();
+                                }
+                            });
+                            more.0.on_hover_text(tx.t("nat.dl.more"));
                         });
                     });
                 }
@@ -400,8 +419,44 @@ impl App {
         }
     }
 
-    /// Anzeige unten links auf der Zeichenfläche: gewählte Ebene und was nicht gefertigt wird; Klick öffnet das Fenster
-    pub(crate) fn layers_chip(&mut self, ui: &mut egui::Ui, vr: egui::Rect) {
+    /// Anzeigen unten links auf der Zeichenfläche, von unten nach oben: Zeichen-Ebene, was unsichtbar gelasert wird, Drehachse
+    pub(crate) fn canvas_chips(&mut self, ui: &mut egui::Ui, vr: egui::Rect) {
+        let mut at = vr.left_bottom() + vec2(30.0, -58.0);
+        self.layers_chip(ui, &mut at);
+        let n = crate::laserview::in_secret(self.project.shapes());
+        if n > 0 && self.chip(ui, &mut at, "laser-view-chip", &[(&self.tx.tv("laser.view.chip", &[("n", n.to_string())]), WARNING)], "laser.view.chipTip") {
+            let all: Vec<String> = crate::laserview::of(&self.project).into_iter().map(|x| x.0).collect();
+            self.laser_view_set(&all, |_, f| f.hidden = false);
+        }
+        if crate::bandview::shown() && self.chip(ui, &mut at, "rotary-chip", &[(&self.tx.t("rot.chip"), TEXT), (&self.tx.t("rot.chipOff"), theme::ACCENT_HOVER)], "rot.chipTip") {
+            self.rotary_off();
+        }
+    }
+
+    /// Ein Schild; die Teile nebeneinander, jeder in seiner Farbe. true = angeklickt
+    fn chip(&self, ui: &mut egui::Ui, at: &mut egui::Pos2, id: &str, parts: &[(&str, egui::Color32)], tip: &str) -> bool {
+        let gs: Vec<_> = parts.iter().map(|(t, c)| ui.painter().layout_no_wrap(t.to_string(), theme::font(10.5, theme::W::Semi), *c)).collect();
+        let w = gs.iter().map(|g| g.size().x).sum::<f32>() + 12.0 * (gs.len() - 1) as f32;
+        let r = egui::Rect::from_min_size(*at, vec2(w + 18.0, gs[0].size().y + 10.0));
+        let resp = ui.interact(r, egui::Id::unique(id), Sense::click()).on_hover_cursor(egui::CursorIcon::PointingHand).on_hover_text(self.tx.t(tip));
+        let label = parts.iter().map(|p| p.0).collect::<Vec<_>>().join(" ");
+        resp.widget_info(|| egui::WidgetInfo::labeled(egui::Role::Button, true, &label));
+        ui.painter().rect(r, 6.0, theme::BG_PANEL, egui::Stroke::new(1.0, if resp.hovered() || resp.has_focus() { ACCENT } else { theme::BORDER }), egui::StrokeKind::Inside);
+        let mut x = r.min + vec2(9.0, 5.0);
+        for (i, (g, (_, c))) in gs.into_iter().zip(parts).enumerate() {
+            if i > 0 {
+                ui.painter().line_segment([x + vec2(-6.0, 1.0), x + vec2(-6.0, g.size().y - 1.0)], egui::Stroke::new(1.0, theme::BORDER));
+            }
+            let dx = g.size().x + 12.0;
+            ui.painter().galley(x, g, *c);
+            x.x += dx;
+        }
+        at.y -= r.height() + 5.0;
+        resp.clicked()
+    }
+
+    /// gewählte Zeichen-Ebene und was nicht gefertigt wird; Klick öffnet das Fenster
+    fn layers_chip(&mut self, ui: &mut egui::Ui, at: &mut egui::Pos2) {
         let list = dl::of(&self.project);
         let Some(now) = dl::target(&self.project, &list) else { return };
         let left = dl::left_out(self.project.shapes());
@@ -409,12 +464,7 @@ impl App {
         if left > 0 {
             text += &format!("  ·  {}", self.tx.tv("nat.dl.chipLeft", &[("n", left.to_string())]));
         }
-        let g = ui.painter().layout_no_wrap(text, theme::font(10.5, theme::W::Semi), if left > 0 { WARNING } else { TEXT });
-        let r = egui::Rect::from_min_size(vr.left_bottom() + vec2(30.0, -58.0), g.size() + vec2(18.0, 10.0));
-        let resp = ui.interact(r, egui::Id::unique("draw-layer-chip"), Sense::click()).on_hover_text(self.tx.t("nat.dl.chipTip"));
-        ui.painter().rect(r, 6.0, theme::BG_PANEL, egui::Stroke::new(1.0, if resp.hovered() { ACCENT } else { theme::BORDER }), egui::StrokeKind::Inside);
-        ui.painter().galley(r.min + vec2(9.0, 5.0), g, TEXT);
-        if resp.clicked() {
+        if self.chip(ui, at, "draw-layer-chip", &[(&text, if left > 0 { WARNING } else { TEXT })], "nat.dl.chipTip") {
             self.lay.open = true;
         }
     }

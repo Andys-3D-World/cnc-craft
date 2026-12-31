@@ -6,7 +6,8 @@ use crate::project::{is_keep_out, mode_color, Project};
 use crate::settings::Settings;
 use crate::shapes::{shape_to_paths, truthy};
 use serde_json::Value;
-use std::collections::HashMap;
+use crate::laserview::Flags;
+use std::collections::{BTreeMap, HashMap};
 use std::hash::{Hash, Hasher};
 
 /// Deckkraft der Laser-Füllung (LASER_FILL_ALPHA in src-ui/lib.rs)
@@ -41,6 +42,13 @@ pub struct Layers {
     off: Vec<usize>,
     /// Fräs-Bett in Schritt 2 (laserstep.rs): nur die Formen für den Laser tragen Ebenen-Farben
     pub step2: bool,
+    /// Auge, Schloss und Deckkraft je Ebene (laserview.rs); leer = alles wie üblich
+    veil: Vec<Flags>,
+}
+
+/// Deckung mal Deckkraft (0–1)
+pub fn faded(a: u8, k: f64) -> u8 {
+    (f64::from(a) * k).round() as u8
 }
 
 /// `#rgb` / `#rrggbb` → Farbe
@@ -67,13 +75,64 @@ impl Layers {
         ids.extend(moved);
         let fill = |l: &Value| matches!(l.get("mode").and_then(Value::as_str), Some("fill" | "fill+line"));
         let list: Vec<_> = layers.iter().map(|l| (css(l.get("color")).unwrap_or(LASER_DEFAULT), fill(l))).collect();
-        Layers { active: active.filter(|&a| a < list.len()).unwrap_or(0), list, ids, off: vec![], step2: false }
+        Layers { active: active.filter(|&a| a < list.len()).unwrap_or(0), list, ids, off: vec![], step2: false, veil: vec![] }
     }
 
     /// dazu die Haken „Lasern“ des Projekts
     pub fn ticks(mut self, p: &Project) -> Self {
         self.off = crate::laserout::ids(p).iter().filter_map(|id| self.ids.get(id).copied()).collect();
         self
+    }
+
+    /// dazu, was der Nutzer ausgeblendet, gesperrt oder blass gestellt hat
+    pub fn view(mut self, p: &Project) -> Self {
+        self.veil.clear();
+        for (id, f) in crate::laserview::of(p) {
+            if let Some(&i) = self.ids.get(&id) {
+                self.veil.resize(self.list.len(), Flags::default());
+                self.veil[i] = f;
+            }
+        }
+        self
+    }
+
+    /// Stelle einer Ebene in der Liste
+    pub fn at(&self, id: &str) -> Option<usize> {
+        self.ids.get(id).copied()
+    }
+    /// ist irgendeine Ebene ausgeblendet oder gesperrt?
+    pub fn shut(&self) -> bool {
+        self.veil.iter().any(|f| f.hidden || f.locked)
+    }
+    /// Stelle der Ebene einer Form, wenn sie ausgeblendet oder gesperrt ist
+    pub fn shut_at(&self, s: &Value) -> Option<usize> {
+        let f = self.flags(s);
+        self.of(s).filter(|_| f.hidden || f.locked)
+    }
+    pub fn unshut(&mut self, i: usize) {
+        if let Some(f) = self.veil.get_mut(i) {
+            (f.hidden, f.locked) = (false, false);
+        }
+    }
+
+    /// Sperrzonen und in Schritt 2 das Gefräste gehören zu keiner Laser-Ebene
+    fn burns(&self, s: &Value) -> bool {
+        !is_keep_out(s) && !crate::laserstep::not_here(self.step2, "laser", s)
+    }
+    fn flags(&self, s: &Value) -> Flags {
+        if self.veil.is_empty() || !self.burns(s) {
+            return Flags::default();
+        }
+        self.of(s).and_then(|i| self.veil.get(i)).copied().unwrap_or_default()
+    }
+    /// ausgeblendet, kommt aber in den Auftrag
+    pub fn secret(&self, s: &Value) -> bool {
+        self.flags(s).hidden && crate::drawlayers::made(s) && !self.of(s).is_some_and(|i| self.off.contains(&i))
+    }
+    /// eigene Farbe der Ebene einer Form, auch wenn sie gerade nicht gelasert wird
+    pub fn layer_color(&self, s: &Value) -> Option<[u8; 3]> {
+        let c = self.of(s).filter(|_| self.burns(s)).map(|i| self.list[i].0)?;
+        Some([c[0], c[1], c[2]])
     }
 
     /// Ebene einer Form (layerForShape)
@@ -87,7 +146,7 @@ impl LineLook {
     /// Farben einer Projektdatei mit ihren eigenen Ebenen (Vorschaubild der Startseite)
     pub fn of_file(p: &Project) -> Self {
         match p.bed_mode(p.active) {
-            "laser" => Self::Laser(Layers::new(p.data.get("laserLayers").and_then(Value::as_array).map_or(&[], Vec::as_slice), None, &HashMap::new()).ticks(p)),
+            "laser" => Self::Laser(Layers::new(p.data.get("laserLayers").and_then(Value::as_array).map_or(&[], Vec::as_slice), None, &HashMap::new()).ticks(p).view(p)),
             "lathe" => Self::lathe(false),
             _ => Self::Mode,
         }
@@ -97,8 +156,18 @@ impl LineLook {
         Self::Lathe(if light { [0x1a, 0x6f, 0xb5, 255] } else { [0x36, 0xb3, 0xff, 255] })
     }
 
-    /// Linienfarbe einer Form
+    /// Auge, Schloss und Deckkraft der Laser-Ebene einer Form; ohne Laser-Bett wie üblich
+    pub fn flags(&self, s: &Value) -> Flags {
+        if let Self::Laser(l) = self { l.flags(s) } else { Flags::default() }
+    }
+
+    /// Linienfarbe einer Form, auf einer blassen Laser-Ebene durchsichtiger
     pub fn color(&self, s: &Value) -> [u8; 4] {
+        let c = self.plain_color(s);
+        [c[0], c[1], c[2], faded(c[3], f64::from(self.flags(s).fade) / 100.0)]
+    }
+
+    fn plain_color(&self, s: &Value) -> [u8; 4] {
         // Zeichen-Ebene „nur Zeichnung“: grau, egal welche Bahn-Art
         if crate::drawlayers::off(s) {
             return SKETCH;
@@ -119,23 +188,26 @@ impl LineLook {
     }
 
     /// Flächen der Füll-Ebenen (nur Laser): je Ebene ein Fächer aus Dreiecken über alle geschlossenen Umrisse. Die
-    /// Grafikkarte zählt gerade/ungerade, deshalb dürfen sich die Dreiecke und die Umrisse beliebig überdecken
-    pub fn fills(&self, shapes: &[Value]) -> Fills {
+    /// Grafikkarte zählt gerade/ungerade, deshalb dürfen sich die Dreiecke und die Umrisse beliebig überdecken. Liegen Formen
+    /// einer Laser-Ebene auf verschieden blassen Zeichen-Ebenen, bekommt jede Deckkraft ihren eigenen Fächer
+    pub fn fills(&self, shapes: &[Value], paint: &crate::drawlayers::Paint) -> Fills {
         let mut out = Fills::default();
         let Self::Laser(l) = self else { return out };
-        let mut per: Vec<Vec<[f32; 2]>> = vec![Vec::new(); l.list.len()];
+        let mut per: BTreeMap<(usize, u8), Vec<[f32; 2]>> = BTreeMap::new();
         for s in shapes {
-            let skip = !crate::drawlayers::made(s) || is_keep_out(s) || crate::laserstep::not_here(l.step2, "laser", s) || s.get("type").and_then(Value::as_str) == Some("image");
+            let skip = !crate::drawlayers::made(s) || is_keep_out(s) || crate::laserstep::not_here(l.step2, "laser", s) || s.get("type").and_then(Value::as_str) == Some("image") || l.flags(s).hidden;
             let Some(i) = l.of(s).filter(|&i| !skip && l.list[i].1 && !l.off.contains(&i)) else { continue };
+            let fade = faded(255, f64::from(l.flags(s).fade) / 100.0 * f64::from(paint.fade(s)));
             for p in shape_to_paths(s).iter().filter(|p| p.closed) {
                 let pts: Vec<[f32; 2]> = p.pts.iter().filter(|q| q.x.is_finite() && q.y.is_finite()).map(|q| [q.x as f32, q.y as f32]).collect();
                 for w in pts.windows(2).skip(1) {
-                    per[i].extend([pts[0], w[0], w[1]]);
+                    per.entry((i, fade)).or_default().extend([pts[0], w[0], w[1]]);
                 }
             }
         }
-        for (tris, (c, _)) in per.into_iter().zip(&l.list).filter(|(t, _)| !t.is_empty()) {
-            out.groups.push((tris.len() as u32, [c[0], c[1], c[2], (255.0 * FILL_ALPHA).round() as u8]));
+        for ((i, fade), tris) in per {
+            let c = l.list[i].0;
+            out.groups.push((tris.len() as u32, [c[0], c[1], c[2], (f64::from(fade) * FILL_ALPHA).round() as u8]));
             out.pts.extend(tris);
         }
         out
@@ -168,14 +240,24 @@ impl crate::App {
     pub(crate) fn line_look(&mut self) -> LineLook {
         let st = Settings::load();
         self.a2.line_key = self.line_key(&st);
-        match self.project.bed_mode(self.project.active) {
+        let mode = self.project.bed_mode(self.project.active);
+        let mut default = None;
+        let look = match mode {
             "laser" => {
                 let (layers, active, renamed) = crate::gcode::Job { project: &self.project, settings: &st, tx: &self.tx, grbl: None }.laser_layers();
-                LineLook::Laser(Layers { step2: self.project.laser_step(), ..Layers::new(&layers, active, &renamed).ticks(&self.project) })
+                default = active.and_then(|i| Some(layers.get(i)?["id"].as_str()?.to_string()));
+                LineLook::Laser(Layers { step2: self.project.laser_step(), ..Layers::new(&layers, active, &renamed).ticks(&self.project).view(&self.project) })
             }
             "lathe" => LineLook::lathe(self.a2.light),
             _ => LineLook::Mode,
+        };
+        // Fang, Klicks und Auswahl fragen denselben Stand
+        if mode != "laser" && !crate::laserview::of(&self.project).is_empty() {
+            let (layers, active, _) = crate::gcode::Job { project: &self.project, settings: &st, tx: &self.tx, grbl: None }.laser_layers();
+            default = active.and_then(|i| Some(layers.get(i)?["id"].as_str()?.to_string()));
         }
+        crate::laserview::set_now(&self.project, &look, default);
+        look
     }
 
     /// vor jedem Bild: Ebene umgefärbt, andere Standard-Ebene, andere Maschinen-Art oder anderes Thema → neu zeichnen
@@ -272,7 +354,7 @@ mod tests {
         let mut s = rect("outside", Some("L1"));
         s["noMill"] = json!(true);
         assert_eq!(laser(0).color(&s), SKETCH);
-        assert_eq!(laser(0).fills(&[s]), Fills::default());
+        assert_eq!(laser(0).fills(&[s], &Default::default()), Fills::default());
     }
 
     /// Ebene ohne Haken „Lasern“: grau, ohne Füllung; auch für Formen, die über die Standard-Ebene dazugehören
@@ -283,7 +365,7 @@ mod tests {
         let l = look(&p);
         assert_eq!((l.color(&rect("outside", Some("L1"))), l.color(&rect("outside", None))), (SKETCH, SKETCH));
         assert_eq!(l.color(&rect("outside", Some("L3"))), [0xff, 0x40, 0x40, 255]);
-        assert_eq!(l.fills(&[rect("outside", Some("L1"))]), Fills::default());
+        assert_eq!(l.fills(&[rect("outside", Some("L1"))], &Default::default()), Fills::default());
         assert_eq!(LineLook::of_file(&p).color(&rect("outside", Some("L1"))), SKETCH);
         p.data.shift_remove("laserOff");
         assert_eq!(look(&p), laser(0));
@@ -293,11 +375,11 @@ mod tests {
     #[test]
     fn only_fill_layers_are_filled() {
         let line = json!({"type": "polyline", "closed": false, "points": [{"x": 0, "y": 0}, {"x": 5, "y": 5}, {"x": 9, "y": 0}], "laserLayerId": "L1"});
-        let f = laser(1).fills(&[rect("outside", Some("L1")), rect("outside", Some("L3")), rect("outside", None), line.clone()]);
+        let f = laser(1).fills(&[rect("outside", Some("L1")), rect("outside", Some("L3")), rect("outside", None), line.clone()], &Default::default());
         assert_eq!(f.groups, vec![(6, [0xff, 0xb0, 0x20, 71])]);
         assert_eq!(f.pts.len(), 6);
-        assert_eq!(laser(1).fills(&[line]), Fills::default());
-        assert_eq!(LineLook::Mode.fills(&[rect("pocket", Some("L1"))]), Fills::default());
+        assert_eq!(laser(1).fills(&[line], &Default::default()), Fills::default());
+        assert_eq!(LineLook::Mode.fills(&[rect("pocket", Some("L1"))], &Default::default()), Fills::default());
     }
 
     #[test]

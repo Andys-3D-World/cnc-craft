@@ -85,7 +85,9 @@ fn vs(@builtin(vertex_index) vi: u32, @location(0) p0: vec2<f32>, @location(1) p
   var side = array<f32, 6>(-1.0, -1.0, 1.0, 1.0, -1.0, 1.0);
   let a = along[vi];
   let sd = side[vi];
-  let p = mix(s0, s1, a) + n * sd * e + t * (a * 2.0 - 1.0) * hw;
+  // Kappe an beiden Enden, damit Ecken geschlossen sind. Durchscheinend läge sie doppelt: ein blasser Kreis bestünde aus Punkten
+  let cap = select(hw, 0.0, col.a < 0.99 && w.x <= 0.0);
+  let p = mix(s0, s1, a) + n * sd * e + t * (a * 2.0 - 1.0) * cap;
   var o: VOut;
   o.pos = vec4<f32>(p.x / u.canvas.x * 2.0 - 1.0, 1.0 - p.y / u.canvas.y * 2.0, 0.0, 1.0);
   o.col = col;
@@ -398,14 +400,15 @@ impl View {
         let tr = if self.d3.is_some() { s([c[3][0] + c[1][0] - c[0][0], c[3][1] + c[1][1] - c[0][1]]) } else { p3 + (p1 - p0) };
         let (tl, br, bl) = (p3, p1, p0);
         if d.levels.is_empty() {
-            p.add(egui::Shape::convex_polygon(vec![tl, tr, br, bl], egui::Color32::from_rgba_unmultiplied(236, 222, 196, 64), Stroke::NONE));
+            p.add(egui::Shape::convex_polygon(vec![tl, tr, br, bl], egui::Color32::from_rgba_unmultiplied(236, 222, 196, (64.0 * d.alpha) as u8), Stroke::NONE));
             return;
         }
         let widths: Vec<usize> = d.levels.iter().map(|l| l.1).collect();
         let lv = crate::imgview::pick_level(&widths, (tr - tl).length() * ppp);
         let mut m = egui::Mesh::with_texture(d.levels[lv].0);
+        let color = egui::Color32::WHITE.gamma_multiply(d.alpha);
         for (pos, uv) in [(tl, [0.0, 0.0]), (tr, [1.0, 0.0]), (br, [1.0, 1.0]), (bl, [0.0, 1.0])] {
-            m.vertices.push(egui::epaint::Vertex { pos, uv: Pos2::new(uv[0], uv[1]), color: egui::Color32::WHITE });
+            m.vertices.push(egui::epaint::Vertex { pos, uv: Pos2::new(uv[0], uv[1]), color });
         }
         m.indices.extend_from_slice(&[0, 1, 2, 0, 2, 3]);
         p.add(egui::Shape::mesh(m));
@@ -703,6 +706,14 @@ impl View {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn shader_is_valid_wgsl() {
+        // sonst bricht das Programm erst beim Start auf der Grafikkarte ab
+        use eframe::egui_wgpu::wgpu::naga;
+        let m = naga::front::wgsl::parse_str(SHADER).unwrap_or_else(|e| panic!("{}", e.emit_to_string(SHADER)));
+        naga::valid::Validator::new(naga::valid::ValidationFlags::all(), naga::valid::Capabilities::default()).validate(&m).unwrap_or_else(|e| panic!("{e:?}"));
+    }
 
     #[test]
     fn instance_layout_matches_the_shader() {

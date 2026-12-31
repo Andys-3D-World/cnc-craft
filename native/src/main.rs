@@ -882,6 +882,7 @@ mod bodywin;
 mod twowin;
 // Fräsen und Lasern in einem Auftrag: Regeln und Bedienung
 mod laserout;
+mod laserview;
 mod laserstep;
 mod laserstepui;
 // Laser folgt einem gewölbten Teil (curved.rs)
@@ -1791,7 +1792,7 @@ impl App {
         }
         self.view.mat_fills.clear();
         self.view.set(&segs, self.project.bed, fit);
-        self.view.set_fills(look.fills(self.project.shapes()));
+        self.view.set_fills(look.fills(self.project.shapes(), &drawlayers::Paint::of(&self.project)));
         self.view.zones = project::keep_zones(self.project.shapes());
     }
 

@@ -516,7 +516,7 @@ fn to_segments(shapes: &[Value], look: &crate::linelook::LineLook, paint: &crate
     let mut out = Vec::new();
     let mut boxes = 0;
     for s in shapes {
-        if not_shown(s) {
+        if not_shown(s) || look.flags(s).hidden {
             continue;
         }
         // Sperrzonen zeichnet view2d.rs gestrichelt und leicht rot gefüllt (keep_zones), ohne die Farbe des Fräs-Modus

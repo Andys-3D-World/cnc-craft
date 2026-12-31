@@ -467,16 +467,37 @@ impl App {
         }
     }
 
+    /// Farbe der Auswahl: auf einem Laser-Bett die der gemeinsamen Laser-Ebene (Issue #47), sonst grün. Dazu die Farbe der
+    /// gemeinsamen Zeichen-Ebene, wenn die Zeichnung in deren Farben gezeigt wird
+    pub(crate) fn select_colors(&self) -> (Color32, Option<Color32>) {
+        let Some(f) = crate::laserview::frame(self.ed.selected(&self.project).into_iter()) else { return (SELECT, None) };
+        let wood = self.a2.mat_view.is_some();
+        let pale = self.light() || wood;
+        // mehrere Ebenen: neutral. Im hellen Thema macht lighttheme.rs die Textfarbe dunkel, auf hellem Holz muss sie es schon sein
+        let mixed = if wood && !self.light() { Color32::from_rgb(0x14, 0x14, 0x18) } else { crate::theme::TEXT };
+        // auf Holz noch etwas dunkler, die Maserung schluckt dünne Linien
+        let col = |c| crate::laserview::readable(c, pale).lerp_to_gamma(Color32::BLACK, if wood { 0.3 } else { 0.0 });
+        (f.laser.map_or(mixed, col), f.drawing.map(col))
+    }
+
     /// Rahmen, Griffe und Größe der Auswahl (draw_selection_frame in ovdraw.rs)
     pub(crate) fn grip_overlay(&self, p: &egui::Painter, vr: Rect) {
         let hs = self.grip_list(vr);
         let at = |n: &str| hs.iter().find(|h| h.0 == n).map(|h| h.1).unwrap_or(Pos2::ZERO);
         let Some(b) = self.ed.bounds(&self.project) else { return };
-        let line = Stroke::new(1.0, SELECT.gamma_multiply(0.8));
+        let (select, outer) = self.select_colors();
+        let line = Stroke::new(1.0, select.gamma_multiply(0.8));
+        if let Some(c) = outer {
+            // zweite Linie außen herum: die Zeichen-Ebene
+            let q = ["nw", "ne", "se", "sw"].map(at);
+            let mid = q.iter().fold(Vec2::ZERO, |a, v| a + v.to_vec2()) / 4.0;
+            let far = |v: Pos2| v + (v.to_vec2() - mid).normalized() * 6.5;
+            p.add(egui::Shape::closed_line(q.map(far).to_vec(), Stroke::new(1.2, c)));
+        }
         p.extend(egui::Shape::dashed_line(&[at("nw"), at("ne"), at("se"), at("sw"), at("nw")], line, 4.0, 3.0));
         if self.ed.tool == Tool::Select {
             p.line_segment([at("n"), at("rotate")], line);
-            let st = Stroke::new(1.5, SELECT);
+            let st = Stroke::new(1.5, select);
             for (n, h) in &hs {
                 if *n == "rotate" {
                     p.circle(*h, 6.0, GRIP_FILL, st);
@@ -495,13 +516,13 @@ impl App {
         }
         let f = |v: f64| crate::unitfld::fmt_len(v / MM_TO_PX, 2.0);
         let text = format!("{} × {} {}", f(b.max_x - b.min_x), f(b.max_y - b.min_y), crate::unitfld::unit());
-        let g = p.layout_no_wrap(text, crate::theme::mono(11.0), SELECT);
-        let to = at("sw") + vec2(0.0, 8.0);
+        let g = p.layout_no_wrap(text, crate::theme::mono(11.0), select);
+        let to = at("sw") + vec2(0.0, if outer.is_some() { 12.0 } else { 8.0 });
         if self.view.d3.is_some() {
             // in 3D liegt der Text oft auf dem Werkstück: grün auf Holz ist sonst kaum zu lesen
             p.rect_filled(Rect::from_min_size(to, g.size()).expand2(vec2(5.0, 2.0)), 5, crate::theme::CANVAS_BG.gamma_multiply(0.85));
         }
-        p.galley(to, g, SELECT);
+        p.galley(to, g, select);
     }
 
     // ------------------------------------------------------------------ Pfeiltasten

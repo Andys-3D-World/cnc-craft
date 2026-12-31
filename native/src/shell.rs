@@ -1063,7 +1063,7 @@ impl App {
         self.cl_overlay(&p, vr);
         self.cl_bar(ui, vr);
         self.typed_box(ui.ctx());
-        self.layers_chip(ui, vr);
+        self.canvas_chips(ui, vr);
     }
 
     fn select_input(&mut self, resp: &Response, vr: Rect, mods: Modifiers, origin: Option<Pos2>, tol: f64) {
@@ -1154,8 +1154,8 @@ impl App {
             }
             if segs.len() <= SEL_MAX_SEGS {
                 if self.a2.mat_view.is_some() {
-                    // Materialansicht: Auswahl grün gestrichelt (wie drawMaterialShapes), Weiß sähe man auf hellem Holz kaum
-                    let st = Stroke::new(1.5, Color32::from_rgb(0x34, 0xd1, 0x7b));
+                    // Materialansicht: Auswahl gestrichelt (wie drawMaterialShapes), Weiß sähe man auf hellem Holz kaum
+                    let st = Stroke::new(1.5, self.select_colors().0);
                     for sg in &segs {
                         p.extend(egui::Shape::dashed_line(&[scr(sg.a), scr(sg.b)], st, 5.0, 4.0));
                     }

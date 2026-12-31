@@ -1402,6 +1402,12 @@ impl App {
             v
         });
         let made = |s: &&Value| crate::laserstep::here(&self.project, s) && crate::drawlayers::made(s) && !crate::shapes::truthy(s.get("keepOut"));
+        // Auge, Schloss und Deckkraft (laserview.rs): nur Anzeige und Schutz, der Auftrag bleibt gleich
+        let view = if laser { crate::laserview::of(&self.project) } else { vec![] };
+        let flags: Vec<crate::laserview::Flags> = items.iter().map(|x| crate::laserview::flags(&view, libdata::id_of(x))).collect();
+        let n_secret = if flags.iter().any(|f| f.hidden) { self.project.shapes().iter().filter(made).filter(|s| of(s).is_some_and(|i| flags[i].hidden && !quiet[i])).count() } else { 0 };
+        let light = self.light();
+        let mut fade: Option<(usize, u8)> = None;
         let n_quiet = if quiet.contains(&true) { self.project.shapes().iter().filter(made).filter(|s| of(s).is_some_and(|i| quiet[i])).count() } else { 0 };
         rpsect::card(ui, |ui| {
             ui.spacing_mut().item_spacing.y = 3.0;
@@ -1411,7 +1417,13 @@ impl App {
                 let (r, resp) = ui.allocate_exact_size(vec2(w, 36.0), Sense::click());
                 let on = sel_used.contains(&Some(i));
                 let pnt = ui.painter().clone();
-                let green = egui::Color32::from_rgb(0x34, 0xd1, 0x7b);
+                // die Zeile der Auswahl: beim Laser in der Farbe der Ebene, wie der Rahmen auf der Zeichenfläche
+                let green = if laser {
+                    let c = crate::libtab::hex(libdata::text(it, "color"));
+                    crate::laserview::readable([c.r(), c.g(), c.b()], light)
+                } else {
+                    egui::Color32::from_rgb(0x34, 0xd1, 0x7b)
+                };
                 pnt.rect_filled(r, 8, theme::BG_PANEL);
                 if on {
                     pnt.rect_filled(r, 8, green.gamma_multiply(0.08));
@@ -1445,8 +1457,10 @@ impl App {
                 }
                 let tx0 = sw.max.x + 7.0;
                 // rechts: ▲ ▼ ✎ (blass, beim Überfahren der Zeile voll), davor die Zahl der Formen
+                // beim Laser: Auge, Schloss, ▲ über ▼, ✎ und „…“
                 let bx = [r.max.x - 49.0, r.max.x - 35.0, r.max.x - 21.0];
-                let right = bx[0] - 7.0;
+                let slot = |k: f32| r.max.x - 13.0 - 16.0 * k;
+                let right = if laser { slot(4.0) - 15.0 } else { bx[0] - 7.0 };
                 let mut count_w = 0.0;
                 if counts[i] > 0 {
                     let g = pnt.layout_no_wrap(counts[i].to_string(), theme::font(9.1, W::Regular), MUTED);
@@ -1468,8 +1482,58 @@ impl App {
                 }
                 let info = if laser { libdata::layer_info(it, &self.tx) } else { libdata::cut_info(it, &self.tx) };
                 text_clip.text(pos2(tx0, r.min.y + 25.5), Align2::LEFT_CENTER, info, theme::font(8.84, W::Regular), MUTED);
+                if laser {
+                    let f = flags[i];
+                    for (k, a, on, tip) in [(4.0, "eye", f.hidden, if f.hidden { "nat.dl.show" } else { "laser.view.hide" }), (3.0, "lock", f.locked, if f.locked { "nat.dl.unlock" } else { "laser.view.lock" }), (0.0, "more", f.fade < 100, "nat.dl.more")] {
+                        let br = Rect::from_center_size(pos2(slot(k), r.center().y), vec2(16.0, 26.0));
+                        let b = ui.interact(br, ui.scope_id().with(("rp-row-view", i, a)), Sense::click()).on_hover_cursor(egui::CursorIcon::PointingHand);
+                        over_btn |= b.hovered();
+                        let name = format!("{} {}", self.tx.t(tip), libdata::text(it, "name"));
+                        b.widget_info(|| egui::WidgetInfo::selected(egui::Role::Button, true, on, &name));
+                        // was nicht wie üblich ist, fällt immer auf
+                        let col = if on { WARNING } else { TEXT.gamma_multiply(if b.hovered() || b.has_focus() { 1.0 } else if row_hover { 0.7 } else { 0.35 }) };
+                        let sq = Rect::from_center_size(br.center(), Vec2::splat(12.5));
+                        match a {
+                            "eye" if on => self.icons.paint_own(ui.ctx(), &pnt, "eyeOff", crate::layerwin::EYE_OFF, 1.7, sq, col),
+                            "eye" => self.icons.paint(ui.ctx(), &pnt, "eye", sq, col),
+                            "lock" => self.icons.paint(ui.ctx(), &pnt, if on { "lock" } else { "unlock" }, sq, col),
+                            _ => {
+                                for d in [-4.0, 0.0, 4.0] {
+                                    pnt.circle_filled(br.center() + vec2(0.0, d), 1.3, col);
+                                }
+                            }
+                        }
+                        if a == "more" {
+                            egui::Popup::menu(&b).close_behavior(egui::PopupCloseBehavior::CloseOnClickOutside).show(|ui| {
+                                ui.set_min_width(190.0);
+                                if let Some(v) = crate::layerwin::fade_slider(ui, &self.tx, f.fade) {
+                                    fade = Some((i, v));
+                                }
+                                ui.separator();
+                                for (key, what, can) in [
+                                    ("nat.dl.only", "only", n > 1),
+                                    ("nat.dl.showAll", "showAll", flags.iter().any(|f| f.hidden)),
+                                    ("nat.dl.lockOthers", "lockOthers", n > 1),
+                                    ("nat.dl.unlockAll", "unlockAll", flags.iter().any(|f| f.locked)),
+                                ] {
+                                    if ui.add_enabled(can, egui::Button::new(self.tx.t(key))).clicked() {
+                                        act = Some((what, i));
+                                        ui.close();
+                                    }
+                                }
+                            });
+                        }
+                        if b.on_hover_text(self.tx.t(tip)).clicked() && a != "more" {
+                            act = Some((a, i));
+                        }
+                    }
+                }
                 for (j, (a, t)) in [("up", "laser.upTip"), ("down", "laser.downTip"), ("edit", if laser { "laser.editTip" } else { "plasma.editTip" })].into_iter().enumerate() {
-                    let br = Rect::from_center_size(pos2(bx[j] + 7.0, r.center().y), vec2(14.0, 18.0));
+                    let br = match (laser, a) {
+                        (true, "edit") => Rect::from_center_size(pos2(slot(1.0), r.center().y), vec2(16.0, 26.0)),
+                        (true, _) => Rect::from_center_size(pos2(slot(2.0), r.center().y + if a == "up" { -7.0 } else { 7.0 }), vec2(16.0, 14.0)),
+                        _ => Rect::from_center_size(pos2(bx[j] + 7.0, r.center().y), vec2(14.0, 18.0)),
+                    };
                     let disabled = (a == "up" && i == 0) || (a == "down" && i + 1 == n);
                     let b = ui.interact(br, ui.scope_id().with(("rp-row-btn", k.id(), i, a)), if disabled { Sense::hover() } else { Sense::click() });
                     if b.hovered() {
@@ -1513,13 +1577,40 @@ impl App {
                 self.tx.t(if laser { "laser.scopeDefault" } else { "plasma.scopeDefault" })
             };
             ui.add(egui::Label::new(RichText::new(scope).font(theme::font(9.1, W::Regular)).color(MUTED)).wrap());
+            if n_secret > 0 {
+                let names: Vec<&str> = items.iter().enumerate().filter(|(i, _)| flags[*i].hidden && !quiet[*i] && counts[*i] > 0).map(|(_, x)| libdata::text(x, "name")).collect();
+                let t = self.tx.tv("laser.view.made", &[("n", n_secret.to_string()), ("names", names.join(", "))]);
+                ui.add(egui::Label::new(RichText::new(t).font(theme::font(9.1, W::Semi)).color(WARNING)).wrap());
+            }
+            if flags.iter().any(|f| f.hidden || f.locked) {
+                ui.add_space(2.0);
+                ui.horizontal_wrapped(|ui| {
+                    for (key, what, can) in [("nat.dl.showAll", "showAll", flags.iter().any(|f| f.hidden)), ("nat.dl.unlockAll", "unlockAll", flags.iter().any(|f| f.locked))] {
+                        if can && ui.button(self.tx.t(key)).clicked() {
+                            act = Some((what, 0));
+                        }
+                    }
+                });
+            }
             if n_quiet > 0 {
                 let t = self.tx.tv("laser.outLeft", &[("n", n_quiet.to_string())]);
                 ui.add(egui::Label::new(RichText::new(t).font(theme::font(9.1, W::Semi)).color(WARNING)).wrap());
             }
         });
+        if let Some((i, v)) = fade {
+            let id = libdata::id_of(&items[i]).to_string();
+            self.laser_fade(&id, v);
+        }
         let Some((a, i)) = act else { return };
+        let ids: Vec<String> = items.iter().map(|x| libdata::id_of(x).to_string()).collect();
         match a {
+            "eye" => self.laser_view_set(&ids[i..=i], |_, f| f.hidden = !f.hidden),
+            "lock" => self.laser_view_set(&ids[i..=i], |_, f| f.locked = !f.locked),
+            "only" => self.laser_view_set(&ids, |id, f| f.hidden = id != ids[i]),
+            "showAll" => self.laser_view_set(&ids, |_, f| f.hidden = false),
+            // die gewählte bleibt frei, sonst wäre alles gesperrt
+            "lockOthers" => self.laser_view_set(&ids, |id, f| f.locked = id != ids[i]),
+            "unlockAll" => self.laser_view_set(&ids, |_, f| f.locked = false),
             "out" => {
                 self.ed.set_laser_out(&mut self.project, libdata::id_of(&items[i]), quiet[i]);
                 self.refresh(false);
@@ -1995,10 +2086,28 @@ mod tests {
         assert!(t.app.project.shapes()[0].get("laserLayerId").is_none(), "der Schalter ordnet nichts zu");
         // auf den Namen: schaltet nichts
         click(&mut t, at + vec2(8.0, 0.0));
-        assert_eq!(crate::laserout::ids(&t.app.project), [id]);
+        assert_eq!(crate::laserout::ids(&t.app.project), [id.clone()]);
         click(&mut t, sw);
         assert!(crate::laserout::ids(&t.app.project).is_empty());
         assert_eq!(crate::run::fingerprint(&t.app.project), was);
         assert!(!page(&mut t, vec![]).iter().any(|x| x.0 == left));
+        // rechts Auge und Schloss: am Auftrag ändert sich nichts, unsichtbar Gelasertes steht darunter
+        let n = page(&mut t, vec![]).into_iter().find(|x| x.0 == "1" && (x.1.y - at.y - 7.0).abs() < 4.0).unwrap().1;
+        let (eye, lock) = (n + vec2(20.0, 0.0), n + vec2(36.0, 0.0));
+        let now = |t: &T| crate::laserview::flags(&crate::laserview::of(&t.app.project), &id);
+        click(&mut t, lock);
+        assert!(now(&t).locked && !now(&t).hidden);
+        click(&mut t, lock);
+        click(&mut t, eye);
+        assert!(!now(&t).locked && now(&t).hidden, "{:?}", crate::laserview::of(&t.app.project));
+        assert_eq!(crate::run::fingerprint(&t.app.project), was, "der geladene Auftrag gilt weiter");
+        let made = t.app.tx.tv("laser.view.made", &[("n", "1".into()), ("names", name.clone())]);
+        let p = page(&mut t, vec![]);
+        assert!(p.iter().any(|x| x.0 == made), "{p:?}");
+        // „Alle zeigen“ unter der Liste
+        let all = t.app.tx.t("nat.dl.showAll");
+        let b = p.iter().find(|x| x.0 == all).unwrap().1;
+        click(&mut t, b + vec2(8.0, 0.0));
+        assert!(!t.app.project.data.contains_key(crate::laserview::KEY));
     }
 }

@@ -148,6 +148,8 @@ pub struct BedLines {
 fn bed_key(p: &Project, i: usize, line: [u8; 4]) -> u64 {
     let mut h = DefaultHasher::new();
     (p.beds[i].as_ptr() as usize, p.beds[i].len(), line).hash(&mut h);
+    // ausgeblendete Laser-Ebenen fehlen auch auf den anderen Betten
+    p.data.get(crate::laserview::KEY).map(Value::to_string).hash(&mut h);
     h.finish()
 }
 
@@ -179,7 +181,8 @@ pub fn others_cached(p: &Project, light: bool, memo: &mut Vec<Option<BedLines>>)
         let key = bed_key(p, i, line);
         if memo[i].as_ref().is_none_or(|m| m.key != key) {
             let mut own = Vec::new();
-            for s in p.beds[i].iter().filter(|s| !not_shown(s)) {
+            let gone = crate::laserview::gone_on(p, i);
+            for s in p.beds[i].iter().filter(|s| !not_shown(s) && !gone(s)) {
                 let from = own.len();
                 project::shape_segments(s, line, &mut own);
                 for g in &mut own[from..] {
@@ -291,7 +294,7 @@ impl App {
         } else {
             [0.0, 0.0, p.bed[0] * MM_TO_PX, p.bed[1] * MM_TO_PX]
         };
-        let shown: Vec<Value> = p.shapes().iter().filter(|s| !not_shown(s)).cloned().collect();
+        let shown: Vec<Value> = p.shapes().iter().filter(|s| !crate::laserview::unseen(s)).cloned().collect();
         let b = match crate::shapes::group_bounds(&shown) {
             Some(s) if [s.min_x, s.min_y, s.max_x, s.max_y].iter().all(|v| v.is_finite()) => [b[0].min(s.min_x), b[1].min(s.min_y), b[2].max(s.max_x), b[3].max(s.max_y)],
             _ => b,
@@ -381,7 +384,7 @@ impl App {
         }
         let Some(i) = bed_at(w[0], w[1], n, a, self.project.bed).filter(|&i| i != a) else { return false };
         let tol = 4.0 / self.view.scale.max(1e-6) as f64;
-        let on_shape = self.project.shapes().iter().filter(|s| !not_shown(s)).filter_map(crate::shapes::shape_bounds).any(|b| {
+        let on_shape = self.project.shapes().iter().filter(|s| !crate::laserview::unseen(s)).filter_map(crate::shapes::shape_bounds).any(|b| {
             w[0] >= b.min_x - tol && w[0] <= b.max_x + tol && w[1] >= b.min_y - tol && w[1] <= b.max_y + tol
         });
         if on_shape {

@@ -5,6 +5,7 @@
 use crate::histkind::{self, Kind};
 use crate::guides;
 use crate::laserout;
+use crate::laserview;
 use crate::livevars::{self, Vars};
 use crate::project::{not_shown, Project};
 use crate::drawlayers;
@@ -191,15 +192,23 @@ impl Editor {
         self.notes.extend(crate::linked::sync_after(p, &before));
         self.sync_patterns(p, p.active, &before);
         drawlayers::settle(p, p.active, &before);
+        let opened = self.open_laser_view(p, &before);
         let after = p.shapes().to_vec();
         let text = |v: &[Value]| serde_json::to_string(v).unwrap_or_default();
         let ch = histkind::classify(&histkind::snap(&text(&before)), &histkind::snap(&text(&after)));
         self.steps.truncate(self.pos);
-        self.steps.push(Step { bed: p.active, back: p.back_shown(p.active), before, after, kind: ch.kind, n: ch.n, others: Vec::new(), data: Vec::new() });
+        self.steps.push(Step { bed: p.active, back: p.back_shown(p.active), before, after, kind: ch.kind, n: ch.n, others: Vec::new(), data: opened });
         if self.steps.len() > MAX_STEPS {
             self.steps.remove(0);
         }
         self.pos = self.steps.len();
+    }
+
+    /// Neues auf einer ausgeblendeten oder gesperrten Laser-Ebene öffnet sie (laserview::settle), im selben Schritt
+    fn open_laser_view(&mut self, p: &mut Project, before: &[Value]) -> Vec<(&'static str, Option<Value>, Option<Value>)> {
+        let Some((was, now)) = laserview::settle(p, before) else { return vec![] };
+        self.notes.push(crate::editcmd::Msg::new("laser.view.opened"));
+        vec![(laserview::KEY, was, now)]
     }
 
     /// Eine Änderung über mehrere Betten als EIN Schritt (`before` = alle Betten vorher; neu angelegte Betten waren leer).
@@ -225,12 +234,13 @@ impl Editor {
         self.notes.extend(crate::linked::sync_after(p, &here));
         self.sync_patterns(p, active, &here);
         drawlayers::settle(p, active, &here);
+        let opened = self.open_laser_view(p, &here);
         let text = |v: &[Value]| serde_json::to_string(v).unwrap_or_default();
         let all_before: Vec<Value> = (0..p.beds.len()).flat_map(was).collect();
         let all_after: Vec<Value> = p.beds.iter().flatten().cloned().collect();
         let ch = histkind::classify(&histkind::snap(&text(&all_before)), &histkind::snap(&text(&all_after)));
         self.steps.truncate(self.pos);
-        self.steps.push(Step { bed: active, back: p.back_shown(active), before: here, after: p.shapes().to_vec(), kind: ch.kind, n: ch.n, others, data: Vec::new() });
+        self.steps.push(Step { bed: active, back: p.back_shown(active), before: here, after: p.shapes().to_vec(), kind: ch.kind, n: ch.n, others, data: opened });
         if self.steps.len() > MAX_STEPS {
             self.steps.remove(0);
         }
@@ -394,6 +404,17 @@ impl Editor {
         put_data(p, laserout::KEY, &now);
         self.push_empty(p);
         self.steps[self.pos - 1].data.push((laserout::KEY, was, now));
+    }
+
+    /// Auge und Schloss der Laser-Ebenen (laserview::with). Ein Schritt; die Deckkraft ist keiner (App::laser_fade)
+    pub fn set_laser_view(&mut self, p: &mut Project, now: Option<Value>) {
+        let was = p.data.get(laserview::KEY).cloned();
+        if was == now {
+            return;
+        }
+        put_data(p, laserview::KEY, &now);
+        self.push_empty(p);
+        self.steps[self.pos - 1].data.push((laserview::KEY, was, now));
     }
 
     /// Formel an ein Maß-Feld der Auswahl (x, y, w, h)
@@ -966,7 +987,7 @@ impl Editor {
 
 /// weder zu sehen noch zu ändern: verdeckte Seite, ausgeblendete oder gesperrte Ebene
 fn untouchable(s: &Value) -> bool {
-    not_shown(s) || drawlayers::frozen(s)
+    not_shown(s) || crate::laserview::frozen(s)
 }
 
 /// Feld der Datei (Variablen, Hilfslinien) setzen; None = kein Feld

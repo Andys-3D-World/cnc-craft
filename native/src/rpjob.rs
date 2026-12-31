@@ -474,6 +474,7 @@ impl App {
             return;
         }
         let t = self.tx.t("rot.title");
+        rpsect::rotary_seen(rotary_load(&Settings::load())["on"] == json!(true));
         rpsect::show(ui, "rot.title", &t, true, |ui| self.rp_rotary(ui, mode == "laser"));
         if self.project.machine_mode(self.project.active) == "laser" {
             self.curve_section(ui);

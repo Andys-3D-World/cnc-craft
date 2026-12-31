@@ -106,10 +106,14 @@ pub fn job_lines(text: &str) -> Vec<String> {
 }
 
 /// Fingerabdruck der Zeichnung für „passt der Job noch?“ (okToStart): aktives Bett, seine Formen, Bettgröße und die
-/// übrigen Angaben der Datei – ohne die Uhrzeit des Speicherns
+/// übrigen Angaben der Datei – ohne die Uhrzeit des Speicherns und ohne, was nur die Anzeige betrifft (laserview.rs)
 pub fn fingerprint(p: &Project) -> String {
     let mut d = p.data.clone();
     d.remove("saved");
+    d.remove(crate::laserview::KEY);
+    for l in d.get_mut(crate::drawlayers::KEY).and_then(Value::as_array_mut).into_iter().flatten().filter_map(Value::as_object_mut) {
+        l.remove("opacity");
+    }
     d.insert("shapes".into(), Value::Array(p.shapes().to_vec()));
     d.insert("activeBed".into(), p.active.into());
     d.insert("bedNow".into(), json!(p.bed));
@@ -2572,6 +2576,15 @@ mod tests {
         let a = fingerprint(&p);
         p.data.insert("saved".into(), "b".into());
         assert_eq!(fingerprint(&p), a);
+        // ausgeblendete, gesperrte und blasse Ebenen ändern am Auftrag nichts
+        p.data.insert(crate::laserview::KEY.into(), json!([{ "id": "L1", "hidden": true }]));
+        assert_eq!(fingerprint(&p), a);
+        p.data.insert(crate::drawlayers::KEY.into(), json!([{ "id": "e", "name": "E" }]));
+        let b = fingerprint(&p);
+        assert_ne!(b, a);
+        crate::drawlayers::set_fade(&mut p, "e", 40);
+        assert_eq!((p.data[crate::drawlayers::KEY][0]["opacity"].as_u64(), fingerprint(&p)), (Some(40), b));
+        p.data.remove(crate::drawlayers::KEY);
         p.shapes_mut()[0]["x"] = json!(2);
         assert_ne!(fingerprint(&p), a);
     }
