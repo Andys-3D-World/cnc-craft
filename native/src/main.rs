@@ -741,6 +741,10 @@ mod advent;
 mod adorn;
 #[path = "../../core/src/contours.rs"]
 mod contours;
+#[path = "../../core/src/signshape.rs"]
+mod signshape;
+#[path = "../../core/src/photoshape.rs"]
+mod photoshape;
 #[path = "../../core/src/symbols.rs"]
 mod symbols;
 #[path = "../../core/src/symbolmore.rs"]

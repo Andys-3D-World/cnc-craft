@@ -25,13 +25,17 @@ type Field = (&'static str, &'static str, Ty);
 
 const HOLES: [&str; 3] = ["0", "1", "2"];
 const KEY_SHAPES: [&str; ALL.len() + 3] = join(&["pill", "round", "rect"], &[]);
-const FRAME_STYLES: [&str; 8] = ["plain", "rounded", "scallop", "petals", "sun", "leaves", "snow", "heart"];
+const LABEL_SHAPES: [&str; ALL.len() + 11] = join(&crate::signshape::OWN, &[]);
+/// gerade Ränder zuerst, dann die Stile der Jahreszeiten, dahinter jeder Umriss (Herz und Sonne sind schon eigene Stile)
+const FRAME_STYLES: [&str; ALL.len() + 12] =
+    join(&["plain", "rounded", "chamfer", "ticket", "scallop", "waves", "stamp", "film", "oval", "petals", "sun", "leaves", "snow", "heart"], &["heart", "sun"]);
 const TEXT_AT: [&str; 2] = ["bottom", "top"];
 
 /// Felder je Teil wie `fields()` in sp.rs
 fn fields_of(kind: &str) -> Vec<Field> {
     match kind {
         "label" => vec![
+            ("shape", "part.shape", Ty::Sel("rect", &LABEL_SHAPES, "part.shape.")),
             ("width", "part.width", Ty::Num(80.0, 10.0, 1000.0, 1.0)),
             ("height", "part.height", Ty::Num(30.0, 5.0, 1000.0, 1.0)),
             ("radius", "part.radius", Ty::Num(4.0, 0.0, 200.0, 0.5)),
@@ -204,19 +208,27 @@ impl Generator for Small {
         super::form::card(ui, c.tx, "size");
         // Dicke nur mit Füßen wichtig, Textlage steht beim Text
         let stand = self.fields.iter().zip(&self.vals).any(|(f, v)| f.0 == "stand" && *v == Val::B(true));
-        // Anhänger als Herz, Katze …: die Höhe ergibt sich aus der Breite
-        let heart = self.kind == "keychain" && self.fields.iter().zip(&self.vals).any(|(f, v)| f.0 == "shape" && matches!(v, Val::S(s) if crate::contours::ALL.contains(&s.as_str())));
+        // Etikett und Anhänger als Herz, Katze …: die Höhe ergibt sich aus der Breite. Eckenradius nur, wo es Ecken gibt
+        let shape = self.fields.iter().zip(&self.vals).find_map(|(f, v)| if let ("shape", Val::S(s)) = (f.0, v) { Some(s.clone()) } else { None }).unwrap_or_default();
+        let on = |key: &str| match key {
+            "thick" => stand,
+            "height" => !crate::signshape::is_figure(&shape),
+            "radius" => crate::signshape::has_corners(&shape),
+            _ => true,
+        };
         for (f, v) in self.fields.iter().zip(self.vals.iter_mut()) {
             if f.0 == "textAt" {
                 continue;
             }
             match (f.2, v) {
                 (Ty::Num(_, lo, hi, step), Val::N(x)) => {
-                    super::num_on(ui, (f.0 != "thick" || stand) && !(heart && f.0 == "height"), tx.t(f.1), x, lo, hi, step, "mm");
+                    super::num_on(ui, on(f.0), tx.t(f.1), x, lo, hi, step, "mm");
                 }
                 (Ty::Sel(_, list, prefix), Val::S(s)) => {
                     let opts: Vec<(String, String)> = list.iter().map(|k| (k.to_string(), if prefix.is_empty() { k.to_string() } else { super::name_of(tx, prefix, k) })).collect();
-                    super::choose(ui, &format!("sp-{}", f.0), tx.t(f.1), s, &opts);
+                    // eigene Bilder: Etikett und Anhänger haben nicht dieselben Formen
+                    let id = if (self.kind, f.0) == ("label", "shape") { "lb-shape".to_string() } else { format!("sp-{}", f.0) };
+                    super::choose(ui, &id, tx.t(f.1), s, &opts);
                 }
                 (Ty::Check(_), Val::B(b)) => {
                     super::check(ui, tx.t(f.1), b);
@@ -297,7 +309,8 @@ impl Generator for Small {
             parts,
             layout: Layout::Offset([0.0, 0.0]),
             info: vec![tx.tv("part.info", &[("n", n.to_string()), ("w", to_fixed(w, 1)), ("h", to_fixed(h, 1))])],
-            warn: r["warnings"].as_array().into_iter().flatten().filter_map(|k| k.as_str().map(|k| tx.t(k))).chain(warn).collect(),
+            // kein Platz für den Text: nur sagen, wenn einer da steht
+            warn: r["warnings"].as_array().into_iter().flatten().filter_map(|k| k.as_str()).filter(|k| *k != "part.warn.noTextRoom" || !self.text.trim().is_empty()).map(|k| tx.t(k)).chain(warn).collect(),
             done: tx.tv("part.done", &[("n", n.to_string())]),
         }
     }
@@ -361,7 +374,7 @@ mod tests {
                 }
                 // neue Felder (Textlage, Füße, Dicke) stehen auf ihren Vorgaben
                 let mut got = g.values();
-                for k in ["textAt", "stand", "thick"] {
+                for k in ["shape", "textAt", "stand", "thick"] {
                     if want.get(k).is_none() {
                         got.as_object_mut().unwrap().remove(k);
                     }
@@ -474,6 +487,39 @@ mod tests {
         g.load(r#"{"shape":"round","width":5000,"ring":1}"#);
         assert_eq!(g.values()["width"], json!(300.0));
         assert_eq!(g.build(&ctx(&tx)).warn.len(), 1);
+    }
+
+    /// label and photo frame in every shape: the default is what it always was, text sits inside, no warning at the start size
+    #[test]
+    fn every_shape_of_label_and_frame() {
+        let tx = Texts::new("en");
+        let mut g = Small::new("label");
+        g.load(r#"{"text":"Anna","width":120,"height":45}"#);
+        assert_eq!(g.values()["shape"], json!("rect"));
+        for (kind, field, list) in [("label", "shape", &LABEL_SHAPES[..]), ("frame", "style", &FRAME_STYLES[..])] {
+            let mut g = Small::new(kind);
+            g.load(r#"{"text":"Anna","width":120,"height":45,"holes":"2"}"#);
+            for v in list {
+                g.load(&json!({ field: v }).to_string());
+                let c = Ctx { tx: &tx, bed: [1000.0, 1000.0], mode: "laser", tool_d: None };
+                let o = g.build(&c);
+                assert_eq!(o.parts.len(), if kind == "label" { 1 } else { 3 }, "{v}");
+                let bad: Vec<_> = o.warn.iter().filter(|w| **w != tx.t("part.warn.heartPhoto") && **w != tx.t("part.warn.noTextRoom")).collect();
+                assert!(bad.is_empty(), "{kind} {v}: {bad:?}");
+                let first = &o.parts[0].lines;
+                let ring = &first[0].pts;
+                let text: Vec<&Line> = first.iter().filter(|l| l.mode == "engraveArea").collect();
+                assert_eq!(text.is_empty(), o.warn.contains(&tx.t("part.warn.noTextRoom")), "{kind} {v}");
+                assert!(text.iter().flat_map(|l| &l.pts).all(|q| crate::motifs::gap(ring, *q) > 1.0), "{kind} {v}: text over the edge");
+                if text.is_empty() {
+                    println!("{kind} {v}: no room for the text");
+                }
+                // ohne Text kein Hinweis, dass er keinen Platz hat
+                g.load(r#"{"text":""}"#);
+                assert!(!g.build(&c).warn.contains(&tx.t("part.warn.noTextRoom")));
+                g.load(r#"{"text":"Anna"}"#);
+            }
+        }
     }
 
     #[test]

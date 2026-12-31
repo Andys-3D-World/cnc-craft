@@ -278,12 +278,16 @@ pub fn field(ring: &[XY], aspect: f64, rim: f64) -> Option<[f64; 4]> {
 }
 /// … mit der Mitte bei x = `mid`
 pub fn field_at(ring: &[XY], mid: f64, aspect: f64, rim: f64) -> Option<[f64; 4]> {
+    field_clear(ring, mid, aspect, rim, &[])
+}
+/// … das auch keinen der Kreise `keep` (Mitte, Radius) berührt
+pub fn field_clear(ring: &[XY], mid: f64, aspect: f64, rim: f64, keep: &[(XY, f64)]) -> Option<[f64; 4]> {
     let b = bounds(ring);
     // passt ein Feld der halben Höhe `h` um (mid, y)? Ecken und Kanten in kleinen Schritten
     let fits = |y: f64, h: f64| {
         let w = h * aspect;
         let n = 12;
-        (0..=n).map(|i| 2.0 * i as f64 / n as f64 - 1.0).all(|t| [[mid + w * t, y - h], [mid + w * t, y + h], [mid - w, y + h * t], [mid + w, y + h * t]].iter().all(|q| crate::motifs::side(ring, *q, rim) == Some(true)))
+        keep.iter().all(|(c, r)| (c[0] - c[0].clamp(mid - w, mid + w)).hypot(c[1] - c[1].clamp(y - h, y + h)) >= *r) && (0..=n).map(|i| 2.0 * i as f64 / n as f64 - 1.0).all(|t| [[mid + w * t, y - h], [mid + w * t, y + h], [mid - w, y + h * t], [mid + w, y + h * t]].iter().all(|q| crate::motifs::side(ring, *q, rim) == Some(true)))
     };
     let mut best: Option<(f64, f64)> = None;
     for k in 1..40 {
@@ -301,6 +305,22 @@ pub fn field_at(ring: &[XY], mid: f64, aspect: f64, rim: f64) -> Option<[f64; 4]
         }
     }
     best.filter(|v| v.0 > 0.5).map(|(h, y)| [mid - h * aspect, y - h, mid + h * aspect, y + h])
+}
+/// Ein gefundenes Feld in die Mitte des Platzes schieben, den es nach oben und unten hat (gesucht wird von unten, sonst säße es zu tief)
+pub fn settled(ring: &[XY], f: [f64; 4], rim: f64, keep: &[(XY, f64)]) -> [f64; 4] {
+    let step = (f[3] - f[1]) / 40.0;
+    let free = |d: f64| {
+        let f = [f[0], f[1] + d, f[2], f[3] + d];
+        let n = 24;
+        keep.iter().all(|(c, r)| (c[0] - c[0].clamp(f[0], f[2])).hypot(c[1] - c[1].clamp(f[1], f[3])) >= *r)
+            && (0..=n).map(|i| i as f64 / n as f64).all(|t| {
+                let (x, y) = (f[0] + (f[2] - f[0]) * t, f[1] + (f[3] - f[1]) * t);
+                [[x, f[1]], [x, f[3]], [f[0], y], [f[2], y]].iter().all(|q| crate::motifs::side(ring, *q, rim) == Some(true))
+            })
+    };
+    let far = |s: f64| (1..4000).map(|i| s * step * i as f64).take_while(|d| free(*d)).last().unwrap_or(0.0);
+    let d = (far(1.0) + far(-1.0)) / 2.0;
+    [f[0], f[1] + d, f[2], f[3] + d]
 }
 
 #[cfg(test)]

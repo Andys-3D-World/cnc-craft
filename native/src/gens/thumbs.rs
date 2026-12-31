@@ -207,6 +207,7 @@ fn job(id: &str) -> Option<Job> {
         "hg-pat" => j("hinge", "pattern", r#"{"width":50,"height":40,"length":34,"spacing":3,"cut":12}"#, View::Flat),
         "sc-kind" => j("scale", "kind", "{}", View::Flat),
         "sp-shape" => j("keychain", "shape", r#"{"text":"","width":40,"height":26}"#, View::Flat),
+        "lb-shape" => j("label", "shape", r#"{"text":"","width":60,"height":34,"radius":4,"holes":"0"}"#, View::Flat),
         "sp-style" => j("frame", "style", r#"{"photoW":60,"photoH":80}"#, View::Part(0)),
         "bx-type" => j("boxgen", "type", r#"{"h":80,"caddyUp":60}"#, View::Solid),
         "bx-form" => j("shapeBox", "kind", r#"{"w":220,"h":90}"#, View::Solid),
@@ -553,11 +554,11 @@ mod tests {
     use super::*;
     use serde_json::json;
 
-    const IDS: [&str; 45] = [
+    const IDS: [&str; 46] = [
         "tir-kind", "wtr-kind", "gst-kind",
         "fb-style", "jt-kind",
         "gr-kind", "gr-bore", "orn-shape", "orn-topper", "orn-deco", "orn-scene", "so-shape", "so-deco", "ds-occ", "ds-frame", "ds-fig", "ds-fig2", "ds-deco", "sb-shape", "sb-scene", "ch-shape", "ch-topper", "ch-deco", "fam-motif", "lt-shape", "lt-edge", "md-motif",
-        "md-edge", "md-center", "vt-shape", "vt-pat", "pz-shape", "hg-pat", "sc-kind", "sp-shape", "sp-style", "bx-type", "bx-form", "bh-kind", "bh-edge", "bh-ent", "bh-hanger", "bh-base", "sw-pattern", "sw-shape",
+        "md-edge", "md-center", "vt-shape", "vt-pat", "pz-shape", "hg-pat", "sc-kind", "sp-shape", "lb-shape", "sp-style", "bx-type", "bx-form", "bh-kind", "bh-edge", "bh-ent", "bh-hanger", "bh-base", "sw-pattern", "sw-shape",
     ];
 
     /// Opens the fields of every generator (all themes) and waits for the pictures: each choice in the table is really

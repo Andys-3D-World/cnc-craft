@@ -5,6 +5,7 @@
 
 use crate::gcodesim::{hypot2, mn, mx};
 use crate::jsmath::{self, js_round};
+use crate::photoshape as photo;
 use crate::polyclip::{self, Multi, Op};
 use serde::Deserialize;
 use serde_json::{json, Value};
@@ -72,6 +73,10 @@ fn num(v: &Value, k: &str) -> f64 {
 
 fn label_part(v: &Value) -> Value {
     let (width, height, radius, hole_d, holes) = (num(v, "width"), num(v, "height"), num(v, "radius"), num(v, "holeD"), num(v, "holes"));
+    let shape = v["shape"].as_str().unwrap_or("rect");
+    if let Some(p) = crate::signshape::outline(shape, width, height, radius) {
+        return shaped_label(shape, p, hole_d, holes);
+    }
     let (w, h, r) = (width / 2.0, height / 2.0, hole_d / 2.0);
     let mut warnings: Vec<&str> = Vec::new();
     let edge = mx(2.0, hole_d * 0.75);
@@ -95,6 +100,23 @@ fn label_part(v: &Value) -> Value {
     let mut rings = vec![close(&rounded_rect(-w, -h, w, h, radius))];
     rings.extend(spots.iter().map(|&[x, y]| close(&circle_ring(x, y, r))));
     let tb = if b[2] > b[0] && b[3] > b[1] { Some(b) } else { None };
+    json!({ "parts": [part("label", &vec![rings], tb)], "warnings": warnings })
+}
+
+/// Etikett in einer anderen Form als dem Rechteck. Passen die Löcher nicht mit dem üblichen Abstand zum Rand, dann mit 1 mm und Warnung
+fn shaped_label(shape: &str, p: Vec<XY>, hole_d: f64, holes: f64) -> Value {
+    use crate::signshape as sign;
+    let (edge, r) = (mx(2.0, hole_d * 0.75), hole_d / 2.0);
+    let n = if hole_d > 0.0 { holes.clamp(0.0, 2.0) as usize } else { 0 };
+    let mut warnings: Vec<&str> = Vec::new();
+    let mut spots = sign::holes(shape, &p, n, edge + r);
+    if spots.len() < n {
+        spots = sign::holes(shape, &p, n, r + 1.0);
+        warnings.push("part.warn.holeBig");
+    }
+    let tb = sign::text_field(shape, &p, &spots, r, edge);
+    let mut rings = vec![close(&p)];
+    rings.extend(spots.iter().map(|&[x, y]| close(&circle_ring(x, y, r))));
     json!({ "parts": [part("label", &vec![rings], tb)], "warnings": warnings })
 }
 
@@ -184,7 +206,7 @@ fn scallop_rect(w: f64, h: f64, d: f64) -> Vec<XY> {
 
 /// Rand aus lauter gleichen Bögen (Wellenrand verallgemeinert): `prof(f)` = Höhe 0 … 1 über einem Bogen (f = 0 … 1),
 /// `len` = Länge eines Bogens. Die Ecken des Rechtecks (±w, ±h) liegen innen, die Bögen gehen um `d` nach außen
-fn bump_rect(w: f64, h: f64, d: f64, len: f64, prof: fn(f64) -> f64) -> Vec<XY> {
+pub fn bump_rect(w: f64, h: f64, d: f64, len: f64, prof: fn(f64) -> f64) -> Vec<XY> {
     let side = |ax: f64, ay: f64, bx: f64, by: f64, nx: f64, ny: f64| -> Vec<XY> {
         let l = hypot2(bx - ax, by - ay);
         let bumps = mx(2.0, js_round(l / len));
@@ -205,7 +227,7 @@ fn bump_rect(w: f64, h: f64, d: f64, len: f64, prof: fn(f64) -> f64) -> Vec<XY> 
 }
 
 /// Blüten (Frühling): halbe Kreise
-fn prof_petal(f: f64) -> f64 {
+pub fn prof_petal(f: f64) -> f64 {
     (1.0 - (2.0 * f - 1.0).powi(2)).max(0.0).sqrt()
 }
 /// Sonnenstrahlen (Sommer): spitze Zacken
@@ -246,6 +268,7 @@ fn snow_rect(ow: f64, oh: f64, border: f64) -> Result<Vec<XY>, String> {
 }
 
 /// Punkt in einem Ring (gerade/ungerade)
+#[cfg(test)]
 fn in_ring(p: XY, r: &[XY]) -> bool {
     let mut inside = false;
     let n = r.len();
@@ -261,6 +284,7 @@ fn in_ring(p: XY, r: &[XY]) -> bool {
 }
 
 /// Rechteck (am Rand entlang abgetastet) liegt ganz im Ring
+#[cfg(test)]
 fn rect_in(r: &[XY], x0: f64, y0: f64, x1: f64, y1: f64) -> bool {
     (0..=12).all(|i| {
         let t = i as f64 / 12.0;
@@ -293,7 +317,9 @@ fn text_box(outline: &[XY], wx: f64, wy: f64, at: &str) -> Option<[f64; 4]> {
         if y1 - y0 < 3.0 || hw < 5.0 {
             return None;
         }
-        if rect_in(outline, -hw, y0, hw, y1) {
+        // überall 1 mm vom Rand, auch zwischen zwei Bögen
+        let free = |t: f64| [[-hw + 2.0 * hw * t, y0], [-hw + 2.0 * hw * t, y1], [-hw, y0 + (y1 - y0) * t], [hw, y0 + (y1 - y0) * t]].iter().all(|q| crate::motifs::side(outline, *q, 1.0) == Some(true));
+        if (0..=60).all(|i| free(i as f64 / 60.0)) {
             return Some([-hw, y0, hw, y1]);
         }
         hw *= 0.94;
@@ -343,23 +369,41 @@ fn frame_part(v: &Value) -> Result<Value, String> {
         warnings.push("part.warn.borderThin");
     }
     // neue Stile (Jahreszeiten, Herz): nach außen gewölbt, der Einschub muss bis über den höchsten Punkt reichen
-    let new_style = matches!(style, "petals" | "sun" | "leaves" | "snow" | "heart");
-    let outline = match style {
+    let figure = photo::is_figure(style);
+    let new_style = figure || matches!(style, "petals" | "sun" | "leaves" | "snow" | "heart");
+    let mut outline = match style {
         "scallop" => scallop_rect(ow - border * 0.15, oh - border * 0.15, border * 0.15),
         "petals" => bump_rect(ow - border * 0.25, oh - border * 0.25, border * 0.25, border * 0.62, prof_petal),
         "sun" => bump_rect(ow - border * 0.3, oh - border * 0.3, border * 0.3, border * 0.45, prof_sun),
         "leaves" => bump_rect(ow - border * 0.3, oh - border * 0.3, border * 0.3, border * 0.8, prof_leaf),
         "snow" => snow_rect(ow, oh, border)?,
         "heart" => heart_in(ow, oh),
-        _ => rounded_rect(-ow, -oh, ow, oh, if style == "rounded" { border * 0.8 } else { 0.0 }),
+        _ => match photo::outline(style, [pw, ph], [ow, oh], border) {
+            Some(p) => p,
+            None => rounded_rect(-ow, -oh, ow, oh, if style == "rounded" { border * 0.8 } else { 0.0 }),
+        },
     };
-    let win_r = if matches!(style, "rounded" | "petals" | "snow" | "heart") { mn(mn(border * 0.5, wx), wy) } else { 0.0 };
+    if flag("stand") {
+        // Figuren haben unten oft keine gerade Kante: so viel abschneiden, dass sie auf den Füßen steht
+        if figure {
+            outline = photo::stand_flat(outline, mx(50.0, photo_w * 0.7), -ph - 5.0);
+        } else if style == "heart" {
+            warnings.push("part.warn.standTip");
+        }
+    }
+    let win_r = if figure || matches!(style, "rounded" | "petals" | "snow" | "heart" | "waves") { mn(mn(border * 0.5, wx), wy) } else { 0.0 };
     let hangers: Vec<Vec<XY>> = if hanger && style == "heart" {
         // Herz: je ein Loch mitten in den Bögen oben, eine halbe Rahmenbreite unter dem Rand
         let half = outline.iter().fold(0.0, |a: f64, q| a.max(q[0].abs()));
         let hx = half * 0.5;
         let near = |x: f64| outline.iter().filter(|q| q[1] > 0.0).min_by(|a, b| (a[0] - x).abs().total_cmp(&(b[0] - x).abs())).map_or(oh, |q| q[1]);
         vec![close(&circle_ring(-hx, near(-hx) - border / 2.0, 2.0)), close(&circle_ring(hx, near(hx) - border / 2.0, 2.0))]
+    } else if hanger && (figure || photo::EDGES.contains(&style)) {
+        let two = [6.0, 5.0, 4.2, 3.5].iter().find_map(|near| photo::hang_pair(&outline, [pw, ph], *near));
+        if two.is_none() {
+            warnings.push("part.warn.noHanger");
+        }
+        two.into_iter().flatten().map(|q| close(&circle_ring(q[0], q[1], 2.0))).collect()
     } else if hanger {
         vec![close(&circle_ring(-ow * 0.5, oh - border / 2.0, 2.0)), close(&circle_ring(ow * 0.5, oh - border / 2.0, 2.0))]
     } else {
@@ -375,18 +419,32 @@ fn frame_part(v: &Value) -> Result<Value, String> {
         let open = polyclip::run(Op::Union, &[vec![vec![close(&ph_heart)]], vec![vec![close(&[[-half, mid_y], [half, mid_y], [half, top], [-half, top]])]]])?;
         warnings.push("part.warn.heartPhoto");
         (heart_in(wx, wy), open)
+    } else if style == "oval" {
+        let oval: Vec<XY> = circle_ring(0.0, 0.0, mx(wx, wy)).iter().map(|q| [q[0] * wx / mx(wx, wy), q[1] * wy / mx(wx, wy)]).collect();
+        (oval, vec![vec![close(&[[-pw, -ph], [pw, -ph], [pw, top], [-pw, top]])]])
     } else {
         (rounded_rect(-wx, -wy, wx, wy, win_r), vec![vec![close(&[[-pw, -ph], [pw, -ph], [pw, top], [-pw, top]])]])
     };
-    let front: Multi = vec![vec![close(&outline), close(&window)]];
-    let middle = polyclip::run(Op::Difference, &[vec![vec![close(&outline)]], slot])?;
+    let mut front: Multi = vec![vec![close(&outline), close(&window)]];
+    if style == "film" {
+        front[0].extend(photo::film_holes(ow, oh, border).iter().map(|h| close(h)));
+    }
+    let mut middle = polyclip::run(Op::Difference, &[vec![vec![close(&outline)]], slot])?;
+    if figure {
+        middle = photo::one_piece(middle);
+    } else if photo::EDGES.contains(&style) {
+        middle = photo::flare(middle, [pw, ph], top)?;
+    }
     let mut back_rings = vec![close(&outline)];
     back_rings.extend(hangers);
+    if figure {
+        back_rings.push(close(&photo::thumb_slot([pw, ph])));
+    }
     let back: Multi = vec![back_rings];
     // Text auf der Vorderseite nur, wenn das Fenster es will (`textAt`); alte Aufrufe bleiben ohne Feld
     let tb = match v["textAt"].as_str() {
         Some(at @ ("bottom" | "top")) => {
-            let b = text_box(&outline, wx, wy, at);
+            let b = if figure { photo::text_spot(&outline, wy, at) } else { text_box(&outline, wx, wy, at) };
             if b.is_none() {
                 warnings.push("part.warn.noTextRoom");
             }
@@ -396,7 +454,8 @@ fn frame_part(v: &Value) -> Result<Value, String> {
     };
     let mut parts = vec![part("front", &front, tb), part("middle", &middle, None), part("back", &back, None)];
     if flag("stand") {
-        let f = foot(num(v, "thick"), oh)?;
+        let high = if figure { outline.iter().fold(f64::NEG_INFINITY, |a, q| a.max(q[1])) - outline.iter().fold(f64::INFINITY, |a, q| a.min(q[1])) } else { 2.0 * oh };
+        let f = foot(num(v, "thick"), high / 2.0)?;
         parts.push(part("foot", &f, None));
         parts.push(part("foot", &f, None));
     }
