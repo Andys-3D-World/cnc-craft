@@ -9698,7 +9698,7 @@
   "seam.allFit": "{n} pieces, all fit the bed.",
   "seam.needSeam": "Place at least one seam that divides the part first.",
   "seam.confirmNoFit": "These pieces do not fit the bed: {names}. Make them anyway?",
-  "seam.confirmRemake": "The {n} piece beds are made again. Anything changed there by hand is lost. Continue?",
+  "seam.confirmRemake": "The {n} piece beds are made again. Anything changed there by hand is replaced. Undo (Ctrl+Z) brings it back. Continue?",
   "seam.made": "[Split] {n} pieces made ({names}), each on its own bed. Cut them bed by bed; the setup sheet shows how they go together.",
   "seam.noRotary": "[Split] Splitting does not work with the rotary axis.",
   "seam.noTwoSided": "[Split] This bed is set to two-sided milling – both together do not work yet.",

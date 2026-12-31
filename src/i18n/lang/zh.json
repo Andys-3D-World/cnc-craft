@@ -9698,7 +9698,7 @@
   "seam.allFit": "{n} 个分块，全部适合台面。",
   "seam.needSeam": "请先至少放置一条能分割零件的接缝。",
   "seam.confirmNoFit": "这些分块超出该台面：{names}。仍要生成吗？",
-  "seam.confirmRemake": "{n} 个分块台面将重新生成，其中手动修改的内容会丢失。继续吗？",
+  "seam.confirmRemake": "{n} 个分块台面将重新生成，其中手动修改的内容会被替换。撤销 (Ctrl+Z) 可以恢复。继续吗？",
   "seam.made": "[拆分] 已生成 {n} 个分块（{names}），每个分块位于各自的台面。请逐台面切割，设置单会说明如何拼合。",
   "seam.noRotary": "[拆分] 不支持在旋转轴上进行分割。",
   "seam.noTwoSided": "[拆分] 此台面设置为双面加工——目前尚不支持同时拆分。",

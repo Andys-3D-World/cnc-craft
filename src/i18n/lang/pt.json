@@ -9698,7 +9698,7 @@
   "seam.allFit": "{n} partes, todas cabem na mesa.",
   "seam.needSeam": "Primeiro coloque pelo menos uma emenda que divida a peça.",
   "seam.confirmNoFit": "Estas partes não cabem na mesa: {names}. Criar mesmo assim?",
-  "seam.confirmRemake": "As {n} mesas das partes serão criadas de novo. Tudo o que foi mudado nelas à mão se perde. Continuar?",
+  "seam.confirmRemake": "As {n} mesas das partes serão criadas de novo. Tudo o que foi mudado nelas à mão será substituído. Desfazer (Ctrl+Z) traz de volta. Continuar?",
   "seam.made": "[Dividir] {n} partes criadas ({names}), cada uma em sua mesa. Corte mesa por mesa; a folha de preparação mostra como se montam.",
   "seam.noRotary": "[Dividir] A divisão não funciona com o eixo rotativo.",
   "seam.noTwoSided": "[Dividir] Esta mesa está em fresagem de duas faces – os dois juntos ainda não funcionam.",

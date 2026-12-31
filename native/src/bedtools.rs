@@ -45,22 +45,41 @@ pub fn has_plate(st: &Settings, i: usize, bed: [f64; 2]) -> bool {
     project::MODES.iter().any(|m| st.get(&stockplate::key(m, i)).is_some_and(|t| !t.is_empty()) && Plate::load(st, m, i, bed).is_some_and(|p| p.own || p.has_used()))
 }
 
+/// Platten eines Bettes, je Maschinen-Art so, wie sie gespeichert sind
+pub type PlateTexts = Vec<(&'static str, String)>;
+
 /// Bett i von n wurde gelöscht: die Platten der Betten dahinter rücken eine Stelle nach vorn (removeStockBed). Werte der
-/// App bleiben stehen; wo sie sonst durchscheinen würden, steht ein leerer Text (= ganze Platte frei)
-pub fn shift_plates(app: &Settings, own: &mut Store, i: usize, n: usize) {
+/// App bleiben stehen; wo sie sonst durchscheinen würden, steht ein leerer Text (= ganze Platte frei). Gibt die Platten
+/// des gelöschten Bettes her
+pub fn shift_plates(app: &Settings, own: &mut Store, i: usize, n: usize) -> PlateTexts {
     let mut all = app.clone();
     all.overlay(own);
-    let now = |k: &str| all.get(k).filter(|v| !v.is_empty());
+    let now = |m: &str, b: usize| all.get(&stockplate::key(m, b)).filter(|v| !v.is_empty());
     for m in project::MODES {
         for b in i..n {
-            let k = stockplate::key(m, b);
-            let next = if b + 1 < n { now(&stockplate::key(m, b + 1)) } else { None };
-            match next {
-                Some(v) => own.set(&k, v),
-                None if app.get(&k).is_some() => own.set(&k, String::new()),
-                None => own.remove(&k),
-            }
+            put_plate(app, own, m, b, if b + 1 < n { now(m, b + 1) } else { None });
         }
+    }
+    project::MODES.into_iter().filter_map(|m| Some((m, now(m, i)?))).collect()
+}
+/// Umkehrung: ein Bett kommt an Stelle i zurück, n Betten waren da
+pub fn unshift_plates(app: &Settings, own: &mut Store, i: usize, n: usize, plates: &PlateTexts) {
+    let mut all = app.clone();
+    all.overlay(own);
+    let now = |m: &str, b: usize| all.get(&stockplate::key(m, b)).filter(|v| !v.is_empty());
+    for m in project::MODES {
+        put_plate(app, own, m, i, plates.iter().find(|p| p.0 == m).map(|p| p.1.clone()));
+        for b in i..n {
+            put_plate(app, own, m, b + 1, now(m, b));
+        }
+    }
+}
+fn put_plate(app: &Settings, own: &mut Store, mode: &str, bed: usize, text: Option<String>) {
+    let k = stockplate::key(mode, bed);
+    match text {
+        Some(v) => own.set(&k, v),
+        None if app.get(&k).is_some() => own.set(&k, String::new()),
+        None => own.remove(&k),
     }
 }
 
@@ -167,15 +186,11 @@ impl App {
             return;
         }
         let before = self.cur_mode();
-        let mut own = Store::load();
-        let was = own.clone();
-        shift_plates(&Settings::load_app(), &mut own, i, n);
-        if own != was {
-            if let Err(e) = own.save() {
-                self.log(self.tx.tv("nat.lib.saveErr", &[("e", e)]));
-                return;
-            }
+        self.plate_wait();
+        if !self.plates_change(|app, own| drop(shift_plates(app, own, i, n))) {
+            return;
         }
+        self.rest.plate.bed_out(i);
         let active_gone = i == self.project.active;
         self.project.remove_bed(i);
         self.ed.bed_removed(i);
@@ -189,6 +204,50 @@ impl App {
         crate::rpanel::reload();
         // die Betten rücken im Raster nach: alle zeigen
         self.refresh(true);
+    }
+
+    /// Platten in den eigenen Einstellungen ändern; false = nicht gespeichert (dann steht der Grund in der Konsole)
+    fn plates_change(&mut self, f: impl FnOnce(&Settings, &mut Store)) -> bool {
+        let mut own = Store::load();
+        let was = own.clone();
+        f(&Settings::load_app(), &mut own);
+        match if own == was { Ok(()) } else { own.save() } {
+            Ok(()) => true,
+            Err(e) => {
+                self.log(self.tx.tv("nat.lib.saveErr", &[("e", e)]));
+                false
+            }
+        }
+    }
+
+    /// Schritt k des Verlaufs hat gerade Betten gelöscht bzw. (`back`) zurückgebracht: ihre Platten und der laufende
+    /// Auftrag gehen mit. true = Betten haben jetzt andere Nummern
+    pub(crate) fn plates_follow(&mut self, k: usize, back: bool) -> bool {
+        let mut gone: Vec<(usize, PlateTexts)> = self.ed.gone_beds(k).into_iter().map(|(i, p)| (i, std::mem::take(p))).collect();
+        if gone.is_empty() {
+            return false;
+        }
+        let (now, all) = (self.project.beds.len(), gone.len());
+        self.plates_change(|app, own| {
+            if back {
+                for (j, (i, plates)) in gone.iter().enumerate() {
+                    unshift_plates(app, own, *i, now - all + j, plates);
+                }
+            } else {
+                for (j, (i, plates)) in gone.iter_mut().enumerate().rev() {
+                    *plates = shift_plates(app, own, *i, now + j + 1);
+                }
+            }
+        });
+        if back {
+            gone.iter().for_each(|g| self.rest.plate.bed_in(g.0));
+        } else {
+            gone.iter().rev().for_each(|g| self.rest.plate.bed_out(g.0));
+        }
+        for ((_, place), (_, plates)) in self.ed.gone_beds(k).into_iter().zip(gone) {
+            *place = plates;
+        }
+        true
     }
 
     fn bed_plate_clear(&mut self) {
@@ -242,6 +301,24 @@ mod tests {
         assert_eq!(clean_name("Bed 1", "Bed 1"), "");
         assert_eq!(clean_name(&"x".repeat(60), "Bed 1").len(), 40);
         assert_eq!(clean_name("   ", "Bed 1"), "");
+    }
+
+    #[test]
+    fn plates_come_back_to_their_beds() {
+        let app = Settings::from_map([("cnc_craft_stock_mill_bed1".to_string(), "A1".to_string())].into_iter().collect());
+        let mut own = Store::at(std::env::temp_dir().join("cnc-bedtools-never-written.json"));
+        for (k, v) in [("cnc_craft_stock_mill", "0"), ("cnc_craft_stock_mill_bed1", "1"), ("cnc_craft_stock_mill_bed3", "3"), ("cnc_craft_stock_laser_bed2", "L2")] {
+            own.set(k, v.into());
+        }
+        let was = own.clone();
+        // zwei von vier Betten weg, von hinten; dann von vorn zurück
+        let two = shift_plates(&app, &mut own, 2, 4);
+        let one = shift_plates(&app, &mut own, 1, 3);
+        assert_eq!((&one, &two), (&vec![("mill", "1".to_string())], &vec![("laser", "L2".to_string())]));
+        assert_eq!((own.get("cnc_craft_stock_mill"), own.get("cnc_craft_stock_mill_bed1"), own.get("cnc_craft_stock_mill_bed3")), (Some("0"), Some("3"), None));
+        unshift_plates(&app, &mut own, 1, 2, &one);
+        unshift_plates(&app, &mut own, 2, 3, &two);
+        assert!(own == was);
     }
 
     #[test]

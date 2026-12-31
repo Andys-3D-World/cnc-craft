@@ -9698,7 +9698,7 @@
   "seam.allFit": "Počet kusů: {n}, všechny se vejdou na stůl.",
   "seam.needSeam": "Nejdřív umísti aspoň jeden šev, který díl rozdělí.",
   "seam.confirmNoFit": "Tyto kusy se nevejdou na stůl: {names}. Přesto je vytvořit?",
-  "seam.confirmRemake": "Stoly s kusy (počet: {n}) se vytvoří znovu. Vše, co se v nich ručně upravilo, se ztratí. Pokračovat?",
+  "seam.confirmRemake": "Stoly s kusy (počet: {n}) se vytvoří znovu. Vše, co se v nich ručně upravilo, se nahradí. Pomocí Zpět (Ctrl+Z) se to vrátí. Pokračovat?",
   "seam.made": "[Rozdělit] Vytvořené kusy: {n} ({names}), každý na vlastním stole. Řež je stůl po stole; seřizovací list ukazuje, jak k sobě patří.",
   "seam.noRotary": "[Rozdělit] Rozdělování nefunguje s rotační osou.",
   "seam.noTwoSided": "[Rozdělit] Tento stůl je nastavený na oboustranné frézování – obojí dohromady zatím nefunguje.",

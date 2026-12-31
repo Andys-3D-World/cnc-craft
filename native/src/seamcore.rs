@@ -751,7 +751,8 @@ pub fn set_split(p: &mut Project, split: Option<Value>) {
 
 /// Stücke auf ihre Betten (apply_pieces): vorhandenes Stück-Bett gleichen Namens wird neu gefüllt, sonst kommt ein Bett
 /// dazu; Stück-Betten dieser Aufteilung, die es nicht mehr gibt, fallen weg (nicht das aktive). Gibt die Zahl der Stücke
-pub fn apply_pieces(p: &mut Project, id: &str, list: Vec<(String, Vec<Value>)>) -> usize {
+/// und die weggefallenen Betten
+pub fn apply_pieces(p: &mut Project, id: &str, list: Vec<(String, Vec<Value>)>) -> (usize, Vec<usize>) {
     let a = p.active;
     let own = p.bed_entry(a).and_then(|b| b.get("name")).and_then(Value::as_str).filter(|n| !n.is_empty()).map(|n| cut16(n, 30));
     let prefix = own.map(|n| format!("{n} ")).unwrap_or_default();
@@ -776,17 +777,13 @@ pub fn apply_pieces(p: &mut Project, id: &str, list: Vec<(String, Vec<Value>)>) 
         p.set_bed_field(i, "piece", Some(json!({ "of": id, "name": name })));
         p.set_bed_field(i, "done", Some(false.into()));
         p.set_bed_field(i, "twoSided", None);
+        // zeigte das Bett gerade seine Rückseite, lägen die neuen Teile sonst beim Speichern auf der Rückseite
+        p.set_back_flag(i, false);
         p.beds[i] = shapes;
     }
-    let mut i = p.beds.len();
-    while i > 0 {
-        i -= 1;
-        let drop = i != p.active && bed_piece(p, i).is_some_and(|(of, nm)| of == id && !names.contains(&nm));
-        if drop {
-            p.remove_bed(i);
-        }
-    }
-    n
+    let gone: Vec<usize> = (0..p.beds.len()).filter(|&i| i != a && bed_piece(p, i).is_some_and(|(of, nm)| of == id && !names.contains(&nm))).collect();
+    gone.iter().rev().for_each(|&i| p.remove_bed(i));
+    (n, gone)
 }
 
 /// erste n UTF-16-Zeichen (String.slice(0, n))

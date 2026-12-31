@@ -9698,7 +9698,7 @@
   "seam.allFit": "{n} parça, hepsi tablaya sığıyor.",
   "seam.needSeam": "Önce parçayı bölen en az bir ek yeri yerleştirin.",
   "seam.confirmNoFit": "Şu parçalar tablaya sığmıyor: {names}. Yine de oluşturulsun mu?",
-  "seam.confirmRemake": "{n} parça tablası yeniden oluşturuluyor. Orada elle değiştirilen her şey kaybolur. Devam edilsin mi?",
+  "seam.confirmRemake": "{n} parça tablası yeniden oluşturuluyor. Orada elle yapılan değişikliklerin yerine yenileri gelir. Geri al (Ctrl+Z) ile geri dönerler. Devam edilsin mi?",
   "seam.made": "[Bölme] {n} parça oluşturuldu ({names}), her biri kendi tablasında. Tabla tabla kesin; kurulum föyü nasıl birleştiklerini gösterir.",
   "seam.noRotary": "[Bölme] Bölme döner eksenle çalışmaz.",
   "seam.noTwoSided": "[Bölme] Bu tabla iki yüzlü frezelemeye ayarlı – ikisi birlikte henüz çalışmıyor.",

@@ -105,6 +105,22 @@ pub fn bed_gone(v: &mut Option<Value>, i: usize) {
     *v = to_value(&l);
 }
 
+/// Bett i kam zurück an seine Stelle: die Linien der Betten ab dort rücken nach hinten, seine eigenen kommen wieder
+pub fn bed_back(p: &mut Project, i: usize, own: &[Guide]) {
+    let mut l = of(p);
+    if l.is_empty() && own.is_empty() {
+        return;
+    }
+    l.iter_mut().for_each(|g| g.bed += usize::from(g.bed >= i));
+    // vor die Linien der Betten dahinter, dann steht die Liste wieder wie vorher
+    let at = l.iter().position(|g| g.bed > i).unwrap_or(l.len());
+    l.splice(at..at, own.iter().cloned());
+    match to_value(&l) {
+        Some(v) => p.data.insert(KEY.into(), v),
+        None => p.data.shift_remove(KEY),
+    };
+}
+
 /// Linien eines Betts in Welt-Pixeln, zum Einrasten
 #[derive(Clone, Debug, Default)]
 pub struct Lines {

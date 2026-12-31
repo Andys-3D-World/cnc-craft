@@ -9698,7 +9698,7 @@
   "seam.allFit": "{n} trozos, todos caben en la cama.",
   "seam.needSeam": "Coloca primero al menos una junta que divida la pieza.",
   "seam.confirmNoFit": "Estos trozos no caben en la cama: {names}. ¿Crearlos de todos modos?",
-  "seam.confirmRemake": "Las {n} camas de trozos se vuelven a crear. Lo que se cambió allí a mano se pierde. ¿Continuar?",
+  "seam.confirmRemake": "Las {n} camas de trozos se vuelven a crear. Lo que se cambió allí a mano se sustituye. Con Deshacer (Ctrl+Z) vuelve. ¿Continuar?",
   "seam.made": "[División] {n} trozos creados ({names}), cada uno en su propia cama. Fresa cama por cama; la hoja de preparación muestra cómo van juntos.",
   "seam.noRotary": "[División] La división no funciona con el eje rotativo.",
   "seam.noTwoSided": "[División] Esta cama está en fresado por dos caras – las dos cosas juntas aún no funcionan.",

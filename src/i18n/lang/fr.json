@@ -9698,7 +9698,7 @@
   "seam.allFit": "{n} morceaux, tous tiennent sur le plateau.",
   "seam.needSeam": "Placez d'abord au moins un joint qui divise la pièce.",
   "seam.confirmNoFit": "Ces morceaux ne tiennent pas sur le plateau : {names}. Les créer quand même ?",
-  "seam.confirmRemake": "Les {n} plateaux de morceaux sont recréés. Ce qui y a été modifié à la main est perdu. Continuer ?",
+  "seam.confirmRemake": "Les {n} plateaux de morceaux sont recréés. Ce qui y a été modifié à la main est remplacé. Ctrl+Z permet de le retrouver. Continuer ?",
   "seam.made": "[Division] {n} morceaux créés ({names}), chacun sur son propre plateau. Fraisez plateau par plateau ; la fiche de réglage montre comment ils s'assemblent.",
   "seam.noRotary": "[Division] La division ne fonctionne pas avec l'axe rotatif.",
   "seam.noTwoSided": "[Division] Ce plateau est réglé sur le fraisage recto verso – les deux ensemble ne fonctionnent pas encore.",

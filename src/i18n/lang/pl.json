@@ -9698,7 +9698,7 @@
   "seam.allFit": "{n} kawałków, wszystkie mieszczą się na stole.",
   "seam.needSeam": "Najpierw ustaw co najmniej jedno łączenie, które dzieli część.",
   "seam.confirmNoFit": "Te kawałki nie mieszczą się na stole: {names}. Utworzyć mimo to?",
-  "seam.confirmRemake": "{n} stołów z kawałkami zostanie utworzonych od nowa. Zmiany zrobione tam ręcznie przepadną. Kontynuować?",
+  "seam.confirmRemake": "{n} stołów z kawałkami zostanie utworzonych od nowa. Zmiany zrobione tam ręcznie zostaną zastąpione. Cofnij (Ctrl+Z) je przywraca. Kontynuować?",
   "seam.made": "[Podział] Utworzono {n} kawałków ({names}), każdy na osobnym stole. Frezuj stół po stole; karta ustawień pokazuje, jak do siebie pasują.",
   "seam.noRotary": "[Podział] Podział nie działa z osią obrotową.",
   "seam.noTwoSided": "[Podział] Ten stół jest ustawiony na frezowanie dwustronne – oba naraz jeszcze nie działają.",

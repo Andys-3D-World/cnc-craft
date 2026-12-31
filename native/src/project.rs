@@ -224,8 +224,7 @@ impl Project {
         if self.split {
             return;
         }
-        let mode = self.file_mode().to_string();
-        let list: Vec<Value> = (0..self.beds.len()).map(|_| json!({"name": "", "done": false, "n": 0, "mode": mode})).collect();
+        let list = self.bed_entries();
         self.data.insert("beds".into(), Value::Array(list));
         self.split = true;
     }
@@ -269,6 +268,28 @@ impl Project {
         let i = self.add_bed();
         if let Some(e) = self.data.get_mut("beds").and_then(|b| b.get_mut(i)).filter(|_| entry.is_object()) {
             *e = entry;
+        }
+    }
+
+    /// ein Bett an seine alte Stelle zurück (Gegenstück zu `remove_bed`); das aktive bleibt dasselbe Bett
+    pub fn insert_bed(&mut self, i: usize, entry: Value, shapes: Vec<Value>) {
+        self.ensure_bed_list();
+        let i = i.min(self.beds.len());
+        self.beds.insert(i, shapes);
+        if let Some(Value::Array(list)) = self.data.get_mut("beds") {
+            list.insert(i.min(list.len()), entry);
+        }
+        self.active += usize::from(i <= self.active);
+    }
+
+    /// Einträge der Bett-Liste (ohne Liste: so, wie sie angelegt würde)
+    pub fn bed_entries(&self) -> Vec<Value> {
+        match self.data.get("beds").and_then(Value::as_array).filter(|_| self.split) {
+            Some(l) => l.clone(),
+            None => {
+                let mode = self.file_mode();
+                (0..self.beds.len()).map(|_| json!({"name": "", "done": false, "n": 0, "mode": mode})).collect()
+            }
         }
     }
 

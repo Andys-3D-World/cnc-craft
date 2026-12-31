@@ -130,16 +130,32 @@ impl App {
             return;
         }
         let was = self.ed.pos;
-        self.ed.keep = self.beds_to_keep(to);
-        self.ed.jump(&mut self.project, to);
-        self.ed.keep = 0;
+        if self.ed.moves_beds(to) {
+            self.plate_wait();
+        }
+        // Schritt für Schritt: jeder kann Betten anlegen oder löschen, dann haben sie andere Nummern
+        let mut moved = false;
+        while self.ed.pos != to {
+            let at = self.ed.pos;
+            let back = to < at;
+            let next = if back { at - 1 } else { at + 1 };
+            self.ed.keep = self.beds_to_keep(next);
+            self.ed.jump(&mut self.project, next);
+            self.ed.keep = 0;
+            if self.ed.pos == at {
+                break;
+            }
+            moved |= self.plates_follow(at.min(next), back);
+        }
         if self.ed.pos == was {
             return;
         }
+        // „Großes Teil teilen“ ist offen: mit dem jetzigen Stand rechnen
+        self.edw.seam.dirty = true;
         if self.cur_mode() != before {
             self.mode_taken();
         }
-        let other = self.project.beds.len() != n;
+        let other = moved || self.project.beds.len() != n;
         if other {
             // Betten kamen dazu oder verschwanden: offene Fragen dazu weg, alle zeigen
             self.bed_ask_drop();

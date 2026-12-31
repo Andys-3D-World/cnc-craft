@@ -25,13 +25,14 @@ const FOLLOW: [&str; 1] = ["cutDir"];
 const STRUCT: [&str; 1] = ["groupId"];
 
 /// Art eines Schritts
-#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
 pub enum Kind {
     Add,
     Del,
     Move,
     Edit,
     Props,
+    #[default]
     Other,
 }
 

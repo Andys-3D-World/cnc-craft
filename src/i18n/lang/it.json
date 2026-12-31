@@ -9698,7 +9698,7 @@
   "seam.allFit": "{n} parti, tutte stanno sul piano.",
   "seam.needSeam": "Metti prima almeno una giunzione che divida il pezzo.",
   "seam.confirmNoFit": "Queste parti non stanno sul piano: {names}. Crearle lo stesso?",
-  "seam.confirmRemake": "I {n} piani delle parti vengono ricreati. Quello che è stato cambiato lì a mano va perso. Continuare?",
+  "seam.confirmRemake": "I {n} piani delle parti vengono ricreati. Quello che è stato cambiato lì a mano viene sostituito. Con Ctrl+Z torna come prima. Continuare?",
   "seam.made": "[Divisione] {n} parti create ({names}), ognuna su un proprio piano. Fresa piano per piano; il foglio di attrezzaggio mostra come vanno insieme.",
   "seam.noRotary": "[Divisione] La divisione non funziona con l'asse rotante.",
   "seam.noTwoSided": "[Divisione] Questo piano è impostato sulla fresatura su due lati – le due cose insieme non funzionano ancora.",

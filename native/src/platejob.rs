@@ -113,6 +113,22 @@ impl PlateJob {
     pub fn open(&self) -> bool {
         self.live.is_some() || self.ask.is_some() || self.still.is_some() || !self.rx.is_empty()
     }
+    /// Bett i ist weg: was zu ihm gehörte, wird nicht mehr eingetragen, alles dahinter rückt nach
+    pub fn bed_out(&mut self, i: usize) {
+        self.live = self.live.take().filter(|l| l.bed != i);
+        self.ask = self.ask.take().filter(|a| a.bed != i);
+        self.still = self.still.take().filter(|s| s.1 != i);
+        self.beds(|b| b - usize::from(b > i));
+    }
+    /// ein Bett kam an Stelle i zurück
+    pub fn bed_in(&mut self, i: usize) {
+        self.beds(|b| b + usize::from(b >= i));
+    }
+    fn beds(&mut self, f: impl Fn(usize) -> usize) {
+        self.live.iter_mut().for_each(|l| l.bed = f(l.bed));
+        self.ask.iter_mut().for_each(|a| a.bed = f(a.bed));
+        self.still.iter_mut().for_each(|s| s.1 = f(s.1));
+    }
 }
 
 /// Eintragen (markFromGcode): None = kein brauchbares Programm oder beim Abbruch nichts geschnitten
@@ -210,6 +226,16 @@ impl App {
             Err(std::sync::mpsc::TryRecvError::Empty) => true,
             Err(_) => false,
         });
+        self.plates_enter(got);
+    }
+
+    /// Betten bekommen gleich andere Nummern: was noch gerechnet wird, vorher fertig eintragen
+    pub(crate) fn plate_wait(&mut self) {
+        let got = std::mem::take(&mut self.rest.plate.rx).into_iter().filter_map(|rx| rx.recv().ok().flatten()).collect();
+        self.plates_enter(got);
+    }
+
+    fn plates_enter(&mut self, got: Vec<Marked>) {
         for m in got {
             // inzwischen neue oder anders eingetragene Platte: nichts überschreiben
             if Plate::load(&Settings::load(), &m.mode, m.bed, self.project.bed).as_ref() != Some(&m.before) {
@@ -350,6 +376,20 @@ mod tests {
     const G: &str = "G0 X10 Y10\nG1 Z-1 F300\nG1 X60 Y10 F500\nG1 X60 Y60\nG1 X10 Y60\nG1 X10 Y10\n";
     fn mark(up_to: Option<usize>) -> Mark {
         Mark { text: G.into(), label: "x".into(), mode: "mill".into(), bed: 0, width: 3.0, up_to, total: 6 }
+    }
+
+    /// Betten fallen weg und kommen wieder: der laufende Auftrag bleibt bei seinem Bett
+    #[test]
+    fn the_running_job_keeps_its_bed_when_the_numbers_change() {
+        let live = |bed| Some(Live { job: 1, bed, line: 3 });
+        let mut j = PlateJob { live: live(3), ask: Some(mark(Some(2))), ..PlateJob::default() };
+        j.bed_out(1);
+        assert_eq!((&j.live, j.ask.as_ref().map(|a| a.bed)), (&live(2), Some(0)));
+        j.bed_in(1);
+        j.bed_in(4);
+        assert_eq!(j.live, live(3));
+        j.bed_out(3);
+        assert!(j.live.is_none() && j.ask.is_some());
     }
 
     /// M4 abgelehnt (FluidNC, falsche Spindel aktiv): der Laser war nie an, die Platte bleibt frei

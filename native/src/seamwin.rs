@@ -68,7 +68,7 @@ pub struct SeamWin {
     pub ask: Option<Ask>,
     drag: Option<usize>,
     /// beim nächsten Bild auf die Zeichnung legen: Ergebnis veraltet, neu rechnen
-    dirty: bool,
+    pub(crate) dirty: bool,
 }
 
 impl SeamWin {
@@ -348,8 +348,8 @@ impl SeamWin {
     }
 
     /// Stücke erzeugen (make_pieces in splitjob.rs): an die Bett-Ecke, Aufteilung mit Fingerabdruck ins Bett, Stück-Betten
-    /// füllen. Gibt die Meldungen fürs Protokoll
-    pub fn make(&mut self, p: &mut Project, tx: &Texts, seed: &mut u64) -> Result<Vec<String>, String> {
+    /// füllen. Gibt die Meldungen fürs Protokoll und die weggefallenen Betten (Nummern von vorher)
+    pub fn make(&mut self, p: &mut Project, tx: &Texts, seed: &mut u64) -> Result<(Vec<String>, Vec<usize>), String> {
         let kit = self.kit(p, tx);
         let r = self.res.as_ref().ok_or("split")?;
         let mut pieces = r.pieces.clone();
@@ -365,7 +365,7 @@ impl SeamWin {
         let id = made["id"].as_str().unwrap_or("").to_string();
         sc::set_split(p, Some(made));
         let names: Vec<String> = pieces.iter().map(|pc| pc.name.clone()).collect();
-        let n = sc::apply_pieces(p, &id, pieces.into_iter().map(|pc| (pc.name, pc.shapes)).collect());
+        let (n, gone) = sc::apply_pieces(p, &id, pieces.into_iter().map(|pc| (pc.name, pc.shapes)).collect());
         let mut log = vec![tx.tv("seam.made", &[("n", n.to_string()), ("names", names.join(", "))])];
         for i in r.issues() {
             if i["code"] != "noFit" {
@@ -374,7 +374,7 @@ impl SeamWin {
         }
         self.open = false;
         self.res = None;
-        Ok(log)
+        Ok((log, gone))
     }
 
     /// Fuge unter dem Punkt (mm), tol in mm
@@ -720,13 +720,7 @@ impl App {
                 }
                 a => a,
             };
-            let (log, make) = self.edw.seam.act(a, &mut self.project, &self.tx, &mut self.ed.seed);
-            for m in log {
-                self.log(m);
-            }
-            if make {
-                self.seam_make();
-            }
+            self.seam_act(a);
         }
         if close {
             let w = &mut self.edw.seam;
@@ -737,13 +731,35 @@ impl App {
         }
     }
 
+    fn seam_act(&mut self, a: Act) {
+        // „Aufteilung entfernen“ ändert nur Einträge der Bett-Liste, auch das ist ein Schritt
+        let split = |p: &Project| sc::bed_split(p, p.active).is_some();
+        let was = (matches!(a, Act::Remove | Act::Yes) && split(&self.project)).then(|| crate::edit::Sheets::of(&self.project));
+        let (log, make) = self.edw.seam.act(a, &mut self.project, &self.tx, &mut self.ed.seed);
+        if let Some(was) = was.filter(|_| !split(&self.project)) {
+            self.ed.record_sheets(&self.project, was, &[]);
+        }
+        for m in log {
+            self.log(m);
+        }
+        if make {
+            self.seam_make();
+        }
+    }
+
     fn seam_make(&mut self) {
+        let was = crate::edit::Sheets::of(&self.project);
         match self.edw.seam.make(&mut self.project, &self.tx, &mut self.ed.seed) {
-            Ok(log) => {
-                // wie nach dem Verschieben auf ein anderes Bett: der Verlauf beginnt neu (Betten kamen dazu oder fielen weg)
-                let tool = self.ed.tool;
-                self.ed.reset();
-                self.ed.tool = tool;
+            Ok((log, gone)) => {
+                // ein Schritt: Rückgängig nimmt die Stück-Betten wieder weg und bringt weggefallene samt Platte zurück
+                if !gone.is_empty() {
+                    self.plate_wait();
+                }
+                self.ed.record_sheets(&self.project, was, &gone);
+                if self.plates_follow(self.ed.pos - 1, false) {
+                    self.bed_ask_drop();
+                    crate::rpanel::reload();
+                }
                 self.refresh(false);
                 for m in log {
                     self.log(m);
@@ -1003,7 +1019,7 @@ mod tests {
         // Stücke machen
         let (_, make) = w.act(Act::Make, &mut p, &tx, &mut seed);
         assert!(make && w.ask.is_none());
-        let log = w.make(&mut p, &tx, &mut 90_000).unwrap();
+        let (log, _) = w.make(&mut p, &tx, &mut 90_000).unwrap();
         assert!(log[0].contains("A1, B1"), "{log:?}");
         assert_eq!(p.beds.len(), 3);
         assert_eq!(p.shapes(), &shapes_before[..], "the original stays");
@@ -1071,6 +1087,87 @@ mod tests {
         assert_eq!(p.beds.len(), 3);
         let names: Vec<String> = (1..3).map(|i| sc::bed_piece(&p, i).unwrap().1).collect();
         assert_eq!(names, ["A1", "B1"]);
+    }
+
+    /// Stücke machen über das Programm, mit `cols` × `rows`; Fragen werden mit Ja beantwortet
+    fn split(t: &mut crate::slots::tests::T, name: &str, cols: u32, rows: u32) {
+        let app = &mut t.app;
+        app.edw.seam.open(&mut app.project, setup(name).1, &app.tx, &mut app.ed.seed);
+        (app.edw.seam.cols, app.edw.seam.rows) = (cols, rows);
+        let mut act = |a| app.edw.seam.act(a, &mut app.project, &app.tx, &mut app.ed.seed).1;
+        act(Act::Even);
+        let mut make = act(Act::Make);
+        for _ in 0..3 {
+            make = make || act(Act::Yes);
+        }
+        assert!(make);
+        app.seam_make();
+    }
+
+    #[test]
+    fn splitting_can_be_undone_also_with_fewer_pieces() {
+        const CASE: &str = "mill-grid-own-de";
+        let mut t = crate::slots::tests::app();
+        t.app.project = setup(CASE).0;
+        t.app.ed.reset();
+        let look = |t: &crate::slots::tests::T| (t.app.project.beds.to_vec(), t.app.project.bed_entries(), crate::guides::of(&t.app.project), t.app.project.active);
+        let start = look(&t);
+        split(&mut t, CASE, 3, 2);
+        let six = look(&t);
+        assert_eq!((six.0.len(), t.app.ed.pos), (7, 1));
+        t.app.history_to(0);
+        assert!(look(&t) == start && sc::bed_split(&t.app.project, 0).is_none());
+        t.app.history_to(1);
+        assert!(look(&t) == six);
+        // dahinter ein eigenes Bett mit Hilfslinie, dazu Platten: eine auf einem Stück, eine auf dem eigenen
+        let own = t.app.project.add_bed();
+        t.app.project.set_active(own);
+        let c = crate::edit::circle(&mut 3, 50.0, 50.0, 5.0);
+        t.app.ed.add(&mut t.app.project, vec![c]);
+        t.app.project.data.insert(crate::guides::KEY.into(), json!([{ "axis": "x", "pos": 5, "bed": own }]));
+        t.app.project.set_active(0);
+        let key = |bed| crate::stockplate::key("mill", bed);
+        let plates = || (0..9).map(|b| crate::natstore::Store::load().get(&key(b)).unwrap_or("").to_string()).collect::<Vec<_>>();
+        let mut st = crate::natstore::Store::load();
+        let last = (1..own).find(|&i| sc::bed_piece(&t.app.project, i).unwrap().1 == "C2").unwrap();
+        st.set(&key(last), "Stück".into());
+        st.set(&key(own), "Eigenes".into());
+        st.save().unwrap();
+        let (seven, plates7) = (look(&t), plates());
+        // neu geteilt mit weniger Stücken: vier Betten fallen weg, das eigene rückt samt Platte nach
+        split(&mut t, CASE, 2, 1);
+        let two = look(&t);
+        assert_eq!((two.0.len(), two.2[0].bed, two.0[3].len()), (4, 3, 1));
+        assert_eq!(plates()[..4], ["", "", "", "Eigenes"]);
+        let plates3 = plates();
+        for _ in 0..2 {
+            t.app.history_to(2);
+            assert_eq!((look(&t).2, look(&t).3), (seven.2.clone(), 0));
+            assert!(look(&t) == seven);
+            assert_eq!(plates(), plates7);
+            let back = Project::parse(&t.app.project.to_text()).unwrap_or_else(|_| panic!("opens"));
+            assert_eq!((&back.beds, sc::bed_piece(&back, last).unwrap().1.as_str()), (&t.app.project.beds, "C2"));
+            t.app.history_to(3);
+            assert!(look(&t) == two);
+            assert_eq!(plates(), plates3);
+        }
+        // Aufteilung entfernen ist auch ein Schritt
+        t.app.edw.seam.open(&mut t.app.project, setup(CASE).1, &t.app.tx, &mut t.app.ed.seed);
+        t.app.seam_act(Act::Remove);
+        assert_eq!((t.app.ed.pos, &t.app.edw.seam.ask), (3, &Some(Ask::Remove(2))));
+        t.app.seam_act(Act::Yes);
+        assert!(t.app.ed.pos == 4 && sc::bed_split(&t.app.project, 0).is_none() && sc::bed_piece(&t.app.project, 1).is_none());
+        assert_eq!(look(&t).0, two.0);
+        t.app.history_to(3);
+        assert!(look(&t) == two);
+        // ganz zurück: das Original und das eigene Bett (leer)
+        t.app.history_to(0);
+        assert_eq!(t.app.project.beds[0], start.0[0]);
+        assert!(t.app.project.beds[1..].iter().all(Vec::is_empty) && sc::bed_split(&t.app.project, 0).is_none());
+        assert!((1..t.app.project.beds.len()).all(|i| sc::bed_piece(&t.app.project, i).is_none()));
+        t.app.history_to(3);
+        assert_eq!(look(&t).0, two.0);
+        assert_eq!(plates(), plates3);
     }
 
     #[test]

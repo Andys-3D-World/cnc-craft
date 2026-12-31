@@ -9698,7 +9698,7 @@
   "seam.allFit": "{n} stukken, alle passen op het bed.",
   "seam.needSeam": "Zet eerst minstens één naad die het onderdeel verdeelt.",
   "seam.confirmNoFit": "Deze stukken passen niet op het bed: {names}. Toch maken?",
-  "seam.confirmRemake": "De {n} stuk-bedden worden opnieuw gemaakt. Wat daar met de hand is gewijzigd, gaat verloren. Doorgaan?",
+  "seam.confirmRemake": "De {n} stuk-bedden worden opnieuw gemaakt. Wat daar met de hand is gewijzigd, wordt vervangen. Met Ongedaan maken (Ctrl+Z) komt het terug. Doorgaan?",
   "seam.made": "[Verdelen] {n} stukken gemaakt ({names}), elk op een eigen bed. Frees bed voor bed; het instelblad laat zien hoe ze bij elkaar horen.",
   "seam.noRotary": "[Verdelen] Verdelen gaat niet met de draai-as.",
   "seam.noTwoSided": "[Verdelen] Dit bed staat op tweezijdig frezen – beide samen gaat nog niet.",

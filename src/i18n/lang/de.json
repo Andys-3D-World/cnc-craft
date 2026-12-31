@@ -9698,7 +9698,7 @@
   "seam.allFit": "{n} Stücke, alle passen aufs Bett.",
   "seam.needSeam": "Erst mindestens eine Fuge setzen, die das Teil teilt.",
   "seam.confirmNoFit": "Diese Stücke passen nicht aufs Bett: {names}. Trotzdem erzeugen?",
-  "seam.confirmRemake": "Die {n} Stück-Betten werden neu erzeugt. Was dort von Hand geändert wurde, geht verloren. Weiter?",
+  "seam.confirmRemake": "Die {n} Stück-Betten werden neu erzeugt. Was dort von Hand geändert wurde, wird dabei ersetzt. Mit Rückgängig (Strg+Z) kommt es zurück. Weiter?",
   "seam.made": "[Teilen] {n} Stücke erzeugt ({names}), jedes auf einem eigenen Bett. Bett für Bett fräsen; das Einrichteblatt zeigt, wie sie zusammengehören.",
   "seam.noRotary": "[Teilen] Mit der Drehachse geht das Teilen nicht.",
   "seam.noTwoSided": "[Teilen] Dieses Bett ist auf „Zweiseitig fräsen“ gestellt – beides zusammen geht noch nicht.",
