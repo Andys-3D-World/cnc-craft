@@ -22,6 +22,8 @@ const POS_MAX: f64 = 100_000.0;
 /// Breite des Lineals links und Höhe oben (Bildschirm-Punkte)
 pub const LEFT: f32 = 28.0;
 pub const TOP: f32 = 17.0;
+/// Abstand der Zahlen vom rechten Rand des linken Lineals
+const LABEL_GAP: f32 = 4.0;
 /// Umkreis zum Anfassen und zum Einrasten
 const GRAB: f32 = 4.0;
 const SNAP_PX: f64 = 8.0;
@@ -237,6 +239,18 @@ fn zone(vr: Rect, p: Pos2) -> Option<Option<bool>> {
         (true, false) => Some(Some(false)),
         (false, true) => Some(Some(true)),
         _ => None,
+    }
+}
+
+/// Zahl im linken Lineal: ist sie zu lang für den Streifen (−1000 und mehr), kleiner – sonst fehlte vorn das Minus
+fn left_label(p: &egui::Painter, v: f64) -> std::sync::Arc<egui::Galley> {
+    let mut font = theme::mono(8.0);
+    loop {
+        let g = p.layout_no_wrap(crate::view2d::fix(v, 2), font.clone(), LABEL);
+        if g.size().x <= LEFT - LABEL_GAP - 1.0 || font.size <= 4.0 {
+            return g;
+        }
+        font.size -= 0.25;
     }
 }
 
@@ -605,7 +619,8 @@ impl App {
             let y = o.y - (v * per) as f32;
             pl.line_segment([pos2(left.max.x - if big { 7.0 } else { 3.0 }, y), pos2(left.max.x, y)], tick);
             if big {
-                pl.text(pos2(left.max.x - 4.0, y - 1.0), Align2::RIGHT_BOTTOM, crate::view2d::fix(v, 2), font.clone(), LABEL);
+                let g = left_label(&pl, v);
+                pl.galley(Align2::RIGHT_BOTTOM.anchor_size(pos2(left.max.x - LABEL_GAP, y - 1.0), g.size()).min, g, LABEL);
             }
         });
         let edge = Stroke::new(1.0, BORDER);
@@ -722,6 +737,19 @@ mod tests {
         assert!(of(&p).is_empty());
         ed.redo(&mut p);
         assert_eq!(of(&p), vec![g(0, true, 1.0, None), g(1, true, 3.0, None)]);
+    }
+
+    /// auch −1000 und −100000 stehen mit ihrem Minus im linken Lineal; kurze Zahlen bleiben gleich groß
+    #[test]
+    fn long_numbers_fit_into_the_left_ruler() {
+        let t = crate::slots::tests::app();
+        let p = egui::Painter::new(t.ctx.clone(), egui::LayerId::background(), Rect::EVERYTHING);
+        let wide = |v: f64| left_label(&p, v).size().x;
+        for v in [-500.0, 1000.0, -1000.0, -2500.0, -12_000.0, -100_000.0, -12.25] {
+            let w = wide(v);
+            assert!(w > 8.0 && w <= LEFT - LABEL_GAP, "{v}: {w}");
+        }
+        assert_eq!(left_label(&p, -500.0).size().y, left_label(&p, 0.0).size().y);
     }
 
     #[test]

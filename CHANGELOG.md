@@ -24,6 +24,7 @@
 - **Photo frame: text over the edge.** With a wavy edge a long text could run over the notches. Now it keeps at least 1 mm away from the edge.
 - **Rotary axis: the blue band did not go away.** A generator for tubes switches the rotary axis on, and it stays on, even after a restart. The switch was in a closed section, so the blue band looked like something that could not be removed (issue #46). Now there is a label at the bottom left of the canvas, *Rotary axis on · Turn off*: one click and the band is gone. The section under *Job → Material* opens by itself while the axis is on, and the message of the generator says where to turn it off.
 - **Pale lines looked dotted.** Circles and curves on a pale layer had small dots along the line. Now the line is even.
+- **Ruler: the minus was missing.** On the left ruler numbers from -1000 on were too long, so *-1000* looked like *1000*. Now they are written a little smaller and fit.
 - **Trellis: one small slit too many.** The round trellis had a small slit only to the right of the middle. All symmetric shapes now have the same holes on the left and on the right.
 - **Laser and plasma settings: a switch did not stay on.** Anyone who had never changed a laser layer or a plasma cut and had not used the machine setup could turn on a switch in the laser or plasma settings, but it was off again at once. Now it stays.
 
