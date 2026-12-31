@@ -10,6 +10,7 @@
 - **Photo frame: 52 edges.** There were eight. New are cut corners, hollow corners, soft waves, a postage stamp, a film strip, an oval and 38 figures such as a cat, a house or a cloud. A figure becomes as large as the whole photo needs. It has a hole in the back to push the photo out with your thumb, and with feet its bottom becomes straight, so it can stand. The heart with feet now says that it does not stand safely on its tip, and *No room for the text* only appears when there is a text. Not cut yet.
 
 **Fixed**
+- **Photo frame: text over the edge.** With a wavy edge a long text could run over the notches. Now it keeps at least 1 mm away from the edge.
 - **Rotary axis: the blue band did not go away.** A generator for tubes switches the rotary axis on, and it stays on, even after a restart. The switch was in a closed section, so the blue band looked like something that could not be removed (issue #46). Now there is a label at the bottom left of the canvas, *Rotary axis on · Turn off*: one click and the band is gone. The section under *Job → Material* opens by itself while the axis is on, and the message of the generator says where to turn it off.
 - **Pale lines looked dotted.** Circles and curves on a pale layer had small dots along the line. Now the line is even.
 - **Trellis: one small slit too many.** The round trellis had a small slit only to the right of the middle. All symmetric shapes now have the same holes on the left and on the right.
