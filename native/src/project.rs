@@ -246,6 +246,32 @@ impl Project {
         self.beds.len() - 1
     }
 
+    /// Betten einer Kopie übernehmen, an der nebenher gerechnet wurde (nestwin.rs): Formen, Bett-Liste und ob es eine gibt –
+    /// ohne sie stünden die Betten falsch in der Datei. Gibt die Formen von vorher
+    pub fn take_beds(&mut self, from: Project) -> Beds {
+        match from.data.get("beds") {
+            Some(b) => drop(self.data.insert("beds".into(), b.clone())),
+            None => drop(self.data.shift_remove("beds")),
+        }
+        self.split = from.split;
+        std::mem::replace(&mut self.beds, from.beds)
+    }
+
+    /// letztes Bett wegnehmen und seinen Eintrag der Bett-Liste (Name, Maschinen-Art) hergeben: Rückgängig (edit.rs)
+    pub fn take_last_bed(&mut self) -> Value {
+        let i = self.beds.len() - 1;
+        let e = self.bed_entry(i).cloned().unwrap_or_default();
+        self.remove_bed(i);
+        e
+    }
+    /// so ein Bett wieder hinten anlegen, leer
+    pub fn put_bed(&mut self, entry: Value) {
+        let i = self.add_bed();
+        if let Some(e) = self.data.get_mut("beds").and_then(|b| b.get_mut(i)).filter(|_| entry.is_object()) {
+            *e = entry;
+        }
+    }
+
     /// Feld eines Bettes in der Bett-Liste setzen (None = entfernen); legt die Liste an, falls es sie noch nicht gibt
     pub fn set_bed_field(&mut self, i: usize, key: &str, v: Option<Value>) {
         if let Some(o) = self.bed_entry_mut(i) {

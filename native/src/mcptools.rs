@@ -771,7 +771,8 @@ impl App {
                 let n = within(a, "steps", 1.0, 1.0, 50.0)? as usize;
                 let (was, mode) = (self.ed.pos, self.project.bed_mode(self.project.active).to_string());
                 let to = if name == "undo" { was.saturating_sub(n) } else { was + n };
-                if self.ed.beds_on_way(to).into_iter().any(|i| self.project.bed_mode(i) != mode) {
+                let there = self.project.beds.len();
+                if self.ed.beds_on_way(to).into_iter().any(|i| i < there && self.project.bed_mode(i) != mode) || self.ed.beds_back(to).any(|(_, e)| e["mode"] != mode.as_str()) {
                     return Err("one of these steps belongs to a bed with another machine type; ask the user to do it in the app".into());
                 }
                 self.history_to(to);
@@ -1024,13 +1025,7 @@ impl App {
                     overflow: yes(p, "spread", true),
                     ..Default::default()
                 };
-                let before = self.project.beds.clone();
                 self.nest_run(o, false);
-                // auf mehrere Betten verteilen beginnt den Verlauf sonst neu; hier bleibt es ein Schritt über alle Betten
-                if self.project.beds.iter().enumerate().any(|(i, b)| i != self.project.active && before.get(i).map_or(!b.is_empty(), |w| w != b)) {
-                    self.ed.reset_steps();
-                    self.ed.record_beds(&mut self.project, before);
-                }
             }
             "fill_copies" => {
                 let (fill, n) = (yes(p, "fill", false), within(p, "count", 4.0, 1.0, 1000.0)?.round());

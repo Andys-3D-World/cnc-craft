@@ -892,7 +892,7 @@ impl App {
             w.note = Some((self.tx.t("pnl.jobRuns"), true));
             return false;
         }
-        let before = self.project.beds.clone();
+        let (before, here) = (self.project.beds.clone(), self.project.active);
         let layer = self.project.cut_layer();
         let mut first = None;
         let mut free = self.project.shapes().is_empty().then_some(self.project.active);
@@ -923,6 +923,7 @@ impl App {
         self.project.set_active(first);
         self.ed.sel = (0..self.project.shapes().len()).collect();
         self.ed.record_beds(&mut self.project, before);
+        self.ed.came_from(here);
         self.refresh(true);
         let n: usize = p.sheets.iter().map(|s| s.items.len()).sum();
         let m = self.tx.tv("pnl.placed", &[("n", n.to_string()), ("b", p.sheets.len().to_string())]);
@@ -1134,7 +1135,8 @@ mod tests {
         assert!(parts.contains(&(100.0, 60.0)) && (parts.contains(&(40.0, 80.0)) || parts.contains(&(80.0, 40.0))), "{parts:?}");
         assert_eq!(a.ed.sel.len(), a.project.shapes().len());
         assert!(a.ed.undo(&mut a.project));
-        assert!(a.project.beds[1..].iter().all(Vec::is_empty) && a.project.beds[0] == list);
+        // die neuen Betten sind wieder weg, und zu sehen ist das Bett von vorher
+        assert!((a.project.beds.len(), a.project.active) == (1, 0) && a.project.beds[0] == list);
         // steht im Projekt und zählt als Änderung; ohne Teile verschwindet es wieder
         a.panel_keep(&mut w);
         assert_eq!(a.project.data.get(KEY), w.data().as_ref());

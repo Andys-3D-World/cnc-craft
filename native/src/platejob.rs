@@ -108,6 +108,13 @@ pub struct PlateJob {
     still: Option<(String, usize, Plate)>,
 }
 
+impl PlateJob {
+    /// Ein Job läuft oder seine Platte ist noch nicht eingetragen: das Bett behält so lange seine Nummer
+    pub fn open(&self) -> bool {
+        self.live.is_some() || self.ask.is_some() || self.still.is_some() || !self.rx.is_empty()
+    }
+}
+
 /// Eintragen (markFromGcode): None = kein brauchbares Programm oder beim Abbruch nichts geschnitten
 fn mark_plate(p: &Plate, m: &Mark, date: &str) -> Option<(Plate, f64)> {
     let mut q = p.clone();

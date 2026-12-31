@@ -115,6 +115,10 @@ pub struct Step {
     others: Vec<(usize, Vec<Value>, Vec<Value>)>,
     /// Felder der Datei vorher und nachher, wenn der Schritt sie geändert hat: Variablen (livevars.rs), Hilfslinien (guides.rs)
     data: Vec<(&'static str, Option<Value>, Option<Value>)>,
+    /// Betten, die der Schritt hinten angelegt hat: Stelle und, solange sie zurückgenommen sind, ihr Eintrag der Bett-Liste
+    added: Vec<(usize, Option<Value>)>,
+    /// dieses Bett war vorher zu sehen (nur, wenn `bed` selbst ein neues ist)
+    home: Option<usize>,
 }
 
 /// höchstens so viele Schritte (die ältesten fallen weg)
@@ -140,6 +144,8 @@ pub struct Editor {
     /// Betten, die ein Schritt über mehrere Betten nicht mitnehmen konnte (dort seitdem geändert); die App meldet
     /// sie mit reimp.undoStuck
     pub stuck: Vec<usize>,
+    /// so viele Betten lässt Rückgängig mindestens stehen, auch leere (Auftrag läuft, Platte schon benutzt)
+    pub keep: usize,
     /// Rahmen der Auswahl: wird bei jedem Bild mehrmals gefragt, gerechnet wird nur nach einer Änderung (Beds::rev)
     frame: std::cell::RefCell<Option<(SelKey, Option<Bounds>)>>,
 }
@@ -150,7 +156,7 @@ pub struct SelKey(u64, usize, BTreeSet<usize>);
 
 impl Editor {
     pub fn new(seed: u64) -> Self {
-        Editor { tool: Tool::Select, sel: BTreeSet::new(), steps: Vec::new(), pos: 0, clip: Vec::new(), line: Vec::new(), moving: None, seed: seed | 1, notes: Vec::new(), stuck: Vec::new(), frame: Default::default() }
+        Editor { tool: Tool::Select, sel: BTreeSet::new(), steps: Vec::new(), pos: 0, clip: Vec::new(), line: Vec::new(), moving: None, seed: seed | 1, notes: Vec::new(), stuck: Vec::new(), keep: 0, frame: Default::default() }
     }
 
     /// neue Datei: Verlauf und Auswahl leeren
@@ -203,7 +209,7 @@ impl Editor {
         let text = |v: &[Value]| serde_json::to_string(v).unwrap_or_default();
         let ch = histkind::classify(&histkind::snap(&text(&before)), &histkind::snap(&text(&after)));
         self.steps.truncate(self.pos);
-        self.steps.push(Step { bed: p.active, back: p.back_shown(p.active), before, after, kind: ch.kind, n: ch.n, others: Vec::new(), data: opened });
+        self.steps.push(Step { bed: p.active, back: p.back_shown(p.active), before, after, kind: ch.kind, n: ch.n, others: Vec::new(), data: opened, added: Vec::new(), home: None });
         if self.steps.len() > MAX_STEPS {
             self.steps.remove(0);
         }
@@ -232,8 +238,7 @@ impl Editor {
                 drawlayers::settle(p, k, &was(k));
             }
         }
-        let others: Vec<(usize, Vec<Value>, Vec<Value>)> = (0..p.beds.len()).filter(|&k| k != active && p.beds[k] != was(k)).map(|k| (k, was(k), p.beds[k].clone())).collect();
-        if others.is_empty() {
+        if (0..p.beds.len()).all(|k| k == active || p.beds[k] == was(k)) {
             self.record(p, was(active));
             return;
         }
@@ -242,16 +247,36 @@ impl Editor {
         self.sync_patterns(p, active, &here);
         drawlayers::settle(p, active, &here);
         let opened = self.open_laser_view(p, &here);
-        let text = |v: &[Value]| serde_json::to_string(v).unwrap_or_default();
-        let all_before: Vec<Value> = (0..p.beds.len()).flat_map(was).collect();
-        let all_after: Vec<Value> = p.beds.iter().flatten().cloned().collect();
-        let ch = histkind::classify(&histkind::snap(&text(&all_before)), &histkind::snap(&text(&all_after)));
+        self.push_beds(p, before, opened);
+    }
+
+    /// Die Formen liegen schon fertig auf ihren Betten (verschachtelt, Kacheln verteilt): ein Schritt über alle Betten samt
+    /// den neu angelegten. An den Formen ändert er nichts
+    pub fn record_moved(&mut self, p: &Project, before: impl Into<Vec<Vec<Value>>>) {
+        self.push_beds(p, before.into(), Vec::new());
+    }
+
+    fn push_beds(&mut self, p: &Project, mut before: Vec<Vec<Value>>, data: Vec<(&'static str, Option<Value>, Option<Value>)>) {
+        let (active, old) = (p.active, before.len());
+        before.resize(p.beds.len().max(old), Vec::new());
+        let snap = |beds: &[Vec<Value>]| histkind::snap(&serde_json::to_string(&beds.iter().flatten().collect::<Vec<_>>()).unwrap_or_default());
+        let ch = histkind::classify(&snap(&before), &snap(&p.beds));
+        let here = std::mem::take(&mut before[active]);
+        let others = before.into_iter().enumerate().filter(|(k, was)| *k != active && p.beds.get(*k).is_some_and(|b| b != was)).map(|(k, was)| (k, was, p.beds[k].clone())).collect();
+        let added = (old..p.beds.len()).map(|k| (k, None)).collect();
         self.steps.truncate(self.pos);
-        self.steps.push(Step { bed: active, back: p.back_shown(active), before: here, after: p.shapes().to_vec(), kind: ch.kind, n: ch.n, others, data: opened });
+        self.steps.push(Step { bed: active, back: p.back_shown(active), before: here, after: p.shapes().to_vec(), kind: ch.kind, n: ch.n, others, data, added, home: None });
         if self.steps.len() > MAX_STEPS {
             self.steps.remove(0);
         }
         self.pos = self.steps.len();
+    }
+
+    /// Der letzte Schritt zeigt ein neues Bett: Rückgängig führt zu diesem zurück
+    pub fn came_from(&mut self, bed: usize) {
+        if let Some(s) = self.pos.checked_sub(1).and_then(|i| self.steps.get_mut(i)) {
+            s.home = Some(bed).filter(|b| *b != s.bed);
+        }
     }
 
     /// Verlauf beiseitelegen: was danach kommt, wird mit `squash` zu höchstens EINEM Schritt (ein Aufruf über MCP)
@@ -273,7 +298,10 @@ impl Editor {
         let one = if new.len() == 1 { new.pop() } else { None }.unwrap_or_else(|| {
             let mut beds: Vec<(usize, Vec<Value>, Vec<Value>)> = Vec::new();
             let mut data: Vec<(&'static str, Option<Value>, Option<Value>)> = Vec::new();
+            let (mut added, mut home) = (Vec::new(), None);
             for s in new {
+                added.extend(s.added);
+                home = home.or(s.home);
                 for (b, was, now) in std::iter::once((s.bed, s.before, s.after)).chain(s.others) {
                     match beds.iter_mut().find(|x| x.0 == b) {
                         Some(x) => x.2 = now,
@@ -294,7 +322,7 @@ impl Editor {
             let ch = histkind::classify(&text(0), &text(1));
             let (before, after) = beds.iter().position(|b| b.0 == bed).map(|i| beds.remove(i)).map(|b| (b.1, b.2)).unwrap_or_default();
             beds.retain(|b| b.1 != b.2);
-            Step { bed, back, before, after, kind: ch.kind, n: ch.n, others: beds, data }
+            Step { bed, back, before, after, kind: ch.kind, n: ch.n, others: beds, data, added, home }
         });
         self.steps.truncate(self.pos);
         self.steps.push(one);
@@ -382,7 +410,7 @@ impl Editor {
     fn push_empty(&mut self, p: &Project) {
         let l = p.shapes().to_vec();
         self.steps.truncate(self.pos);
-        self.steps.push(Step { bed: p.active, back: p.back_shown(p.active), before: l.clone(), after: l, kind: Kind::Other, n: 0, others: Vec::new(), data: Vec::new() });
+        self.steps.push(Step { bed: p.active, back: p.back_shown(p.active), before: l.clone(), after: l, kind: Kind::Other, n: 0, others: Vec::new(), data: Vec::new(), added: Vec::new(), home: None });
         if self.steps.len() > MAX_STEPS {
             self.steps.remove(0);
         }
@@ -519,10 +547,23 @@ impl Editor {
     /// Betten, die der Verlauf auf dem Weg zu diesem Stand zeigt
     pub fn beds_on_way(&self, to: usize) -> Vec<usize> {
         let to = to.min(self.steps.len());
-        self.steps[self.pos.min(to)..self.pos.max(to)].iter().map(|s| s.bed).collect()
+        self.steps[self.pos.min(to)..self.pos.max(to)].iter().flat_map(|s| std::iter::once(s.bed).chain(s.home)).collect()
+    }
+    /// Betten, die auf dem Weg nach vorn wieder angelegt werden: Stelle und Eintrag der Bett-Liste
+    pub fn beds_back(&self, to: usize) -> impl Iterator<Item = (usize, &Value)> {
+        let to = to.min(self.steps.len());
+        self.steps[self.pos.min(to)..to].iter().flat_map(|s| s.added.iter()).filter_map(|(i, e)| Some((*i, e.as_ref()?)))
+    }
+    /// das vorderste Bett, das auf dem Weg zurück verschwinden kann
+    pub fn beds_going(&self, to: usize) -> Option<usize> {
+        self.steps[to.min(self.pos)..self.pos].iter().flat_map(|s| s.added.iter()).map(|a| a.0).min()
     }
     /// Bett i wurde gelöscht: seine Schritte fallen weg, die Betten dahinter rücken nach vorn
     pub fn bed_removed(&mut self, i: usize) {
+        // sind neue Betten gerade zurückgenommen, zählen die Schritte dahinter anders: Wiederholen geht dann nicht mehr
+        if self.beds_back(usize::MAX).next().is_some() {
+            self.steps.truncate(self.pos);
+        }
         let gone = self.steps[..self.pos].iter().filter(|s| s.bed == i).count();
         self.steps.retain(|s| s.bed != i);
         self.pos -= gone;
@@ -531,6 +572,10 @@ impl Editor {
             fix(&mut s.bed);
             s.others.retain(|o| o.0 != i);
             s.others.iter_mut().for_each(|o| fix(&mut o.0));
+            s.added.retain(|a| a.0 != i);
+            s.added.iter_mut().for_each(|a| fix(&mut a.0));
+            s.home = s.home.filter(|h| *h != i);
+            s.home.iter_mut().for_each(fix);
             for (_, was, now) in s.data.iter_mut().filter(|d| d.0 == guides::KEY) {
                 guides::bed_gone(was, i);
                 guides::bed_gone(now, i);
@@ -542,7 +587,8 @@ impl Editor {
     }
 
     pub fn undo(&mut self, p: &mut Project) -> bool {
-        if self.pos == 0 {
+        // ein Bett, das es nicht gibt, darf nie ein anderes überschreiben
+        if self.pos == 0 || self.steps[self.pos - 1].bed >= p.beds.len() {
             return false;
         }
         self.pos -= 1;
@@ -558,12 +604,39 @@ impl Editor {
         if s.data.iter().any(|d| d.0 == drawlayers::KEY) {
             drawlayers::restamp(p);
         }
+        self.take_added(p, self.pos);
         self.sel.clear();
         true
     }
 
+    /// Zurückgenommen: die Betten, die der Schritt angelegt hat, wieder weg – von hinten, solange sie leer sind
+    fn take_added(&mut self, p: &mut Project, i: usize) {
+        let s = &mut self.steps[i];
+        for (at, entry) in s.added.iter_mut().rev() {
+            if *at + 1 != p.beds.len() || *at < self.keep.max(1) || !p.beds[*at].is_empty() {
+                break;
+            }
+            *entry = Some(p.take_last_bed());
+        }
+        if s.bed >= p.beds.len() {
+            p.set_active(s.home.unwrap_or(0));
+        }
+    }
+    /// Wiederholt: diese Betten wieder her, an dieselbe Stelle
+    fn put_added(&mut self, p: &mut Project, i: usize) {
+        for (at, entry) in &mut self.steps[i].added {
+            if let Some(e) = entry.take().filter(|_| p.beds.len() <= *at) {
+                p.put_bed(e);
+            }
+        }
+    }
+
     pub fn redo(&mut self, p: &mut Project) -> bool {
         if self.pos >= self.steps.len() {
+            return false;
+        }
+        self.put_added(p, self.pos);
+        if self.steps[self.pos].bed >= p.beds.len() {
             return false;
         }
         self.move_others(p, self.pos, false);
@@ -1369,7 +1442,8 @@ mod tests {
         assert_eq!(e.steps().len(), 1);
         let after = p.beds.clone();
         assert!(e.undo(&mut p));
-        assert_eq!((p.beds[0].clone(), p.beds[1].clone(), p.beds[2].is_empty()), (before[0].clone(), before[1].clone(), true));
+        // das neue Bett ist wieder weg
+        assert_eq!(p.beds, before);
         assert!(e.stuck.is_empty());
         assert!(e.redo(&mut p));
         assert_eq!(p.beds, after);
@@ -1384,5 +1458,153 @@ mod tests {
         let same = p.beds.clone();
         e2.record_beds(&mut p, same);
         assert!(!e2.can_undo());
+    }
+
+    /// ein Kreis auf Bett 1 und eine Verteilung auf zwei neue Betten
+    fn spread_out() -> (Project, Editor) {
+        let (mut p, mut e) = (Project::empty(), Editor::new(5));
+        for x in 1..4 {
+            let c = circle(&mut e.seed, 10.0 * x as f64, 0.0, 2.0);
+            e.add(&mut p, vec![c]);
+        }
+        let before = p.beds.clone();
+        for k in 1..3 {
+            p.add_bed();
+            p.move_to_bed(&[1], k);
+        }
+        p.set_bed_field(2, "mode", Some("plasma".into()));
+        e.record_moved(&p, before);
+        (p, e)
+    }
+    fn counts(p: &Project) -> Vec<usize> {
+        p.beds.iter().map(Vec::len).collect()
+    }
+
+    #[test]
+    fn new_beds_come_and_go_with_their_step() {
+        let (mut p, mut e) = spread_out();
+        let after = p.beds.clone();
+        assert_eq!((counts(&p), e.pos, e.beds_going(3), e.beds_going(4)), (vec![1, 1, 1], 4, Some(1), None));
+        // ein Name, den es danach bekam, kommt mit zurück
+        p.set_bed_field(2, "name", Some("Rest".into()));
+        assert!(e.undo(&mut p));
+        assert_eq!((counts(&p), p.active, p.infos().len()), (vec![3], 0, 1));
+        assert_eq!(e.beds_back(4).map(|(i, b)| (i, b["mode"].as_str().unwrap().to_string())).collect::<Vec<_>>(), [(1, "mill".into()), (2, "plasma".into())]);
+        // davor geht es weiter, und alles wieder nach vorn
+        e.jump(&mut p, 1);
+        assert_eq!(counts(&p), [1]);
+        e.jump(&mut p, 4);
+        assert_eq!((&p.beds, p.bed_name(2).as_str(), p.machine_mode(2), p.machine_mode(1)), (&after, "Rest", "plasma", "mill"));
+        assert!(e.beds_back(4).next().is_none() && e.stuck.is_empty());
+    }
+
+    #[test]
+    fn beds_somebody_needs_stay() {
+        // danach von Hand ein Bett angelegt: keins rückt nach
+        let (mut p, mut e) = spread_out();
+        p.add_bed();
+        p.set_bed_field(3, "name", Some("mein".into()));
+        e.undo(&mut p);
+        assert_eq!((counts(&p), p.bed_name(3).as_str()), (vec![3, 0, 0, 0], "mein"));
+        e.redo(&mut p);
+        assert_eq!(counts(&p), [1, 1, 1, 0]);
+        // Platte auf Bett 2 schon benutzt: nur Bett 3 verschwindet
+        let (mut p, mut e) = spread_out();
+        e.keep = 2;
+        e.undo(&mut p);
+        assert_eq!(counts(&p), [3, 0]);
+        e.redo(&mut p);
+        assert_eq!((counts(&p), p.machine_mode(2)), (vec![1, 1, 1], "plasma"));
+        // ohne Schritt dorthin gelegt: bleibt liegen und wird gemeldet
+        let (mut p, mut e) = spread_out();
+        p.beds[2].push(serde_json::json!({"id": "x", "type": "circle"}));
+        e.undo(&mut p);
+        assert_eq!((counts(&p), &e.stuck), (vec![3, 0, 2], &vec![2]));
+    }
+
+    #[test]
+    fn a_removed_bed_never_lets_a_step_hit_another_one() {
+        // eins der neuen Betten gelöscht: das andere verschwindet trotzdem mit
+        let (mut p, mut e) = spread_out();
+        p.remove_bed(1);
+        e.bed_removed(1);
+        e.undo(&mut p);
+        assert_eq!(counts(&p), [3]);
+        e.redo(&mut p);
+        assert_eq!((counts(&p), p.machine_mode(1)), (vec![1, 1], "plasma"));
+        // zurückgenommen, ein anderes Bett dazu und wieder weg: Wiederholen fällt weg, davor geht alles
+        let (mut p, mut e) = spread_out();
+        e.undo(&mut p);
+        let i = p.add_bed();
+        p.remove_bed(i);
+        e.bed_removed(i);
+        assert!(!e.can_redo() && e.undo(&mut p));
+        assert_eq!(counts(&p), [2]);
+        // zurückgenommen und selbst ein Bett angelegt: Wiederholen benutzt es
+        let (mut p, mut e) = spread_out();
+        e.undo(&mut p);
+        p.add_bed();
+        e.redo(&mut p);
+        assert_eq!(counts(&p), [1, 1, 1]);
+    }
+
+    /// Zufällig zeichnen, verteilen, Betten anlegen und löschen, vor und zurück: jeder Stand sieht immer gleich aus
+    #[test]
+    fn every_state_comes_back() {
+        for case in 0..200u64 {
+            let mut r = case * 7919 + 13;
+            let mut rnd = |n: usize| {
+                r = r.wrapping_mul(6364136223846793005).wrapping_add(1442695040888963407);
+                (r >> 33) as usize % n
+            };
+            let (mut p, mut e) = (Project::empty(), Editor::new(case + 1));
+            // Inhalt aller Betten (ohne leere am Ende) je Stand des Verlaufs
+            let look = |p: &Project| {
+                let mut l: Vec<Vec<Value>> = p.beds.to_vec();
+                while l.last().is_some_and(Vec::is_empty) {
+                    l.pop();
+                }
+                l
+            };
+            let mut seen = vec![look(&p)];
+            for _ in 0..40 {
+                let mut new = false;
+                match rnd(7) {
+                    0 | 1 => {
+                        let c = circle(&mut e.seed, rnd(500) as f64, 0.0, 2.0);
+                        e.add(&mut p, vec![c]);
+                        new = true;
+                    }
+                    2 if p.shapes().len() > 1 => {
+                        let before = p.beds.clone();
+                        for _ in 0..1 + rnd(3) {
+                            let k = if rnd(3) == 0 { rnd(p.beds.len()) } else { p.add_bed() };
+                            p.move_to_bed(&[0], k);
+                        }
+                        // nur neue leere Betten sind kein Schritt
+                        new = look(&p) != seen[e.pos];
+                        if new {
+                            e.record_moved(&p, before);
+                        }
+                    }
+                    3 => {
+                        let i = rnd(p.beds.len());
+                        p.set_active(i);
+                    }
+                    4 => drop(p.add_bed()),
+                    _ => {
+                        let to = rnd(e.steps().len() + 1);
+                        e.jump(&mut p, to);
+                        assert_eq!(e.pos, to, "{case}");
+                    }
+                }
+                if new {
+                    seen.truncate(e.pos);
+                    seen.push(look(&p));
+                }
+                assert_eq!(look(&p), seen[e.pos], "{case}: {}", e.pos);
+                assert!(e.stuck.is_empty() && p.active < p.beds.len() && p.infos().len() == p.beds.len(), "{case}");
+            }
+        }
     }
 }

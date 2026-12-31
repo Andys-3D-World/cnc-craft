@@ -1007,17 +1007,11 @@ impl crate::App {
                 self.log(m);
             }
             Some(s) => {
-                self.project.beds = d.p.beds;
-                match d.p.data.get("beds") {
-                    Some(b) => self.project.data.insert("beds".into(), b.clone()),
-                    None => self.project.data.shift_remove("beds"),
-                };
+                let before = self.project.take_beds(d.p);
                 self.ed.notes.extend(d.ed.notes);
-                // die Teile liegen danach auf anderen Betten: der Verlauf beginnt neu (wie „Auf Bett verschieben“)
-                let tool = self.ed.tool;
-                self.ed.reset();
-                self.ed.tool = tool;
-                self.project.set_active(self.project.active);
+                // ein Schritt über alle Betten: Rückgängig holt die Teile zurück und nimmt die neuen Betten wieder weg
+                self.ed.record_moved(&self.project, before);
+                self.ed.sel.clear();
                 self.refresh(true);
                 if let Some((n, bed)) = s.too_big {
                     let m = self.tx.tv("nest.tooBig", &[("n", n.to_string()), ("name", self.bed_label(bed))]);
@@ -1230,12 +1224,78 @@ mod tests {
         t.app.project.bed = [200.0, 150.0];
         *t.app.project.shapes_mut() = (0..130).map(|i| rect(&mut seed, i as f64 * 200.0, 0.0, 150.0, 100.0)).collect();
         t.app.ed.reset();
+        let before = t.app.project.beds.clone();
         t.app.nest_run(Opts { overflow: true, ..Opts::default() }, false);
+        assert_eq!(t.app.project.beds.len(), 130);
+        // Rückgängig: alles wieder auf einem Bett
+        t.app.history_to(0);
+        assert_eq!(t.app.project.beds, before);
+        t.app.history_to(1);
         assert_eq!(t.app.project.beds.len(), 130);
         for b in t.app.project.beds.iter() {
             let q = shape_bounds(&b[0]).unwrap();
             assert!(b.len() == 1 && q.min_x >= 0.0 && q.min_y >= 0.0 && q.max_x <= 200.0 * MM && q.max_y <= 150.0 * MM, "{q:?}");
         }
+    }
+
+    /// Kopien eines änderbaren Musters auf mehreren Betten: jede bleibt genau einmal da, auch nach der nächsten Änderung
+    #[test]
+    fn a_pattern_over_several_beds_stays_complete() {
+        for (cols, first) in [(2.0, false), (3.0, false), (3.0, true)] {
+            let mut seed = 5u64;
+            let mut t = crate::slots::tests::app();
+            t.app.project = crate::project::Project::empty();
+            t.app.project.bed = [200.0, 150.0];
+            // ein großes Teil dabei, das zuerst Platz bekommt: das Original des Musters rutscht so auch auf andere Betten
+            let mut all = vec![rect(&mut seed, 0.0, 0.0, 60.0, 50.0)];
+            if first {
+                all.push(rect(&mut seed, 900.0, 0.0, 180.0, 130.0));
+            }
+            t.app.ed.reset();
+            t.app.ed.add(&mut t.app.project, all);
+            t.app.ed.sel = [0].into();
+            let o = crate::editcmd::ArrayOpts { kind: "grid".into(), cols, rows: 4.0, spacing: "gap".into(), gap_x: 10.0, gap_y: 10.0, count: 6.0, total: 360.0, rotate: true, cx: 0.0, cy: 0.0 };
+            t.app.ed.change(&mut t.app.project, |l, sel, seed| drop(crate::patterns::create(l, sel, seed, &o)));
+            let n = t.app.project.shapes().len();
+            assert_eq!(n, cols as usize * 4 + usize::from(first));
+            t.app.ed.sel.clear();
+            t.app.nest_run(Opts { overflow: true, ..Opts::default() }, false);
+            let count = |t: &crate::slots::tests::T| t.app.project.beds.iter().map(Vec::len).collect::<Vec<_>>();
+            let was = count(&t);
+            assert!(was.len() > 1 && was.iter().sum::<usize>() == n, "{was:?}");
+            for b in 0..was.len() {
+                t.app.project.set_active(b);
+                t.app.ed.sel = [0].into();
+                t.app.ed.move_by(&mut t.app.project, 2.0, 0.0);
+                assert_eq!(count(&t), was, "Bett {b}");
+            }
+            t.app.history_to(2);
+            assert_eq!(count(&t), [n]);
+        }
+    }
+
+    /// Ein Projekt mit nur einem Bett verteilt und gespeichert: beim Öffnen liegt jedes Teil wieder auf seinem Bett
+    #[test]
+    fn spread_parts_are_saved_with_their_beds() {
+        let mut seed = 9u64;
+        let mut t = crate::slots::tests::app();
+        t.app.project = crate::project::Project::empty();
+        t.app.project.bed = [200.0, 150.0];
+        t.app.project.data.insert("bed".into(), json!({ "w": 200, "h": 150 }));
+        *t.app.project.shapes_mut() = (0..5).map(|i| rect(&mut seed, i as f64 * 200.0, 0.0, 80.0, 100.0)).collect();
+        t.app.ed.reset();
+        let open = |app: &crate::App| crate::project::Project::parse(&app.project.to_text()).unwrap_or_else(|_| panic!("opens"));
+        t.app.nest_run(Opts { overflow: true, ..Opts::default() }, false);
+        t.app.project.set_bed_field(2, "name", Some(json!("Rest")));
+        let p = open(&t.app);
+        assert_eq!(p.beds.iter().map(Vec::len).collect::<Vec<_>>(), [2, 2, 1]);
+        assert_eq!((&p.beds, p.bed_name(2).as_str()), (&t.app.project.beds, "Rest"));
+        // zurückgenommen und wiederholt ebenso
+        t.app.history_to(0);
+        assert_eq!(open(&t.app).beds, t.app.project.beds);
+        t.app.history_to(1);
+        let p = open(&t.app);
+        assert_eq!((p.beds.len(), &p.beds, p.bed_name(2).as_str()), (3, &t.app.project.beds, "Rest"));
     }
 
     #[test]

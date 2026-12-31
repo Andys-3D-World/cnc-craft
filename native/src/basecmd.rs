@@ -125,18 +125,52 @@ impl App {
             return;
         }
         let before = self.cur_mode();
-        if self.ed.beds_on_way(to).into_iter().any(|i| self.bed_blocked(i)) {
+        let n = self.project.beds.len();
+        if self.ed.beds_on_way(to).into_iter().any(|i| i < n && self.bed_blocked(i)) || self.beds_back_blocked(to) {
             return;
         }
         let was = self.ed.pos;
+        self.ed.keep = self.beds_to_keep(to);
         self.ed.jump(&mut self.project, to);
+        self.ed.keep = 0;
         if self.ed.pos == was {
             return;
         }
         if self.cur_mode() != before {
             self.mode_taken();
         }
-        self.refresh(false);
+        let other = self.project.beds.len() != n;
+        if other {
+            // Betten kamen dazu oder verschwanden: offene Fragen dazu weg, alle zeigen
+            self.bed_ask_drop();
+            crate::rpanel::reload();
+        }
+        self.refresh(other);
+    }
+
+    /// Wiederholen legt Betten wieder an: während eines Auftrags nicht, wenn eins für eine andere Maschinen-Art ist
+    fn beds_back_blocked(&mut self, to: usize) -> bool {
+        if !self.link.has_job() && !self.plot.sending() {
+            return false;
+        }
+        let mode = self.cur_mode();
+        let other = self.ed.beds_back(to).map(|(i, e)| (i, e["name"].as_str().unwrap_or("").to_string(), e["mode"].as_str().unwrap_or("").to_string())).find(|e| e.2 != mode);
+        let Some((i, name, m)) = other else { return false };
+        let name = if name.is_empty() { self.tx.tv("bed.name", &[("n", (i + 1).to_string())]) } else { name };
+        self.log(self.tx.tv("bed.switchBlocked", &[("name", name), ("mode", self.tx.t(&format!("mode.{m}")))]));
+        true
+    }
+
+    /// So viele Betten bleiben beim Zurücknehmen stehen, auch wenn sie leer werden: alle, solange ein Auftrag läuft oder
+    /// seine Platte noch eingetragen wird (er merkt sich die Nummer des Bettes), sonst bis zum letzten mit eigener oder
+    /// schon benutzter Platte
+    fn beds_to_keep(&self, to: usize) -> usize {
+        let Some(first) = self.ed.beds_going(to) else { return 0 };
+        if self.link.has_job() || self.plot.sending() || self.rest.plate.open() {
+            return usize::MAX;
+        }
+        let st = crate::settings::Settings::load();
+        (first..self.project.beds.len()).rev().find(|&i| crate::bedtools::has_plate(&st, i, self.project.bed)).map_or(0, |i| i + 1)
     }
 
     /// Untermenü „Laser-Ebene“ bzw. „Fräsart“ (layer_entries); Plasma und andere: nichts
@@ -177,6 +211,75 @@ impl App {
 mod tests {
     use super::*;
     use eframe::egui::RawInput;
+    use serde_json::json;
+
+    /// drei Teile, zwei davon passen nur auf eigene Betten
+    fn spread(app: &mut crate::App) {
+        app.project = crate::project::Project::empty();
+        app.project.bed = [200.0, 150.0];
+        app.project.data.insert("machineMode".into(), json!("mill"));
+        let k = crate::project::MM_TO_PX;
+        let list = (0..3).map(|i| crate::edit::polyline(&mut 7u64.wrapping_add(i), &crate::shapes::make_rect_points(i as f64 * 400.0 * k, 0.0, (i as f64 * 400.0 + 150.0) * k, 100.0 * k, 0.0), true, "outside")).collect();
+        app.ed.reset();
+        app.ed.add(&mut app.project, list);
+        app.ed.sel.clear();
+        app.nest_run(crate::nestwin::Opts { overflow: true, ..Default::default() }, false);
+        assert_eq!(counts(app), [1, 1, 1]);
+    }
+    fn counts(app: &crate::App) -> Vec<usize> {
+        app.project.beds.iter().map(Vec::len).collect()
+    }
+
+    #[test]
+    fn spreading_over_beds_can_be_undone() {
+        let mut t = crate::slots::tests::app();
+        spread(&mut t.app);
+        let after = t.app.project.beds.clone();
+        t.app.step(true);
+        assert_eq!((counts(&t.app), t.app.project.active, t.app.view.fit), (vec![3], 0, true));
+        t.app.step(true);
+        assert_eq!(counts(&t.app), [0]);
+        t.app.history_to(2);
+        assert_eq!(t.app.project.beds, after);
+        // auf Bett 3 weitergezeichnet: erst das, dann die Verteilung
+        t.app.project.set_active(2);
+        let c = crate::edit::circle(&mut 3, 50.0, 50.0, 5.0);
+        t.app.ed.add(&mut t.app.project, vec![c]);
+        t.app.step(true);
+        assert_eq!((counts(&t.app), t.app.project.active), (vec![1, 1, 1], 2));
+        t.app.step(true);
+        assert_eq!((counts(&t.app), t.app.project.active), (vec![3], 0));
+        t.app.history_to(3);
+        assert_eq!((counts(&t.app), t.app.project.active), (vec![1, 1, 2], 2));
+        // die Platte auf Bett 2 ist schon benutzt: es bleibt stehen, Bett 3 geht
+        let mut p = crate::stockplate::Plate::blank(200.0, 150.0).unwrap();
+        p.used[0] = 1;
+        let mut own = crate::natstore::Store::load();
+        own.set(&crate::stockplate::key("mill", 1), p.to_text());
+        own.save().unwrap();
+        t.app.history_to(1);
+        assert_eq!(counts(&t.app), [3, 0]);
+    }
+
+    #[test]
+    fn a_running_job_keeps_its_bed() {
+        let mut t = crate::slots::tests::app();
+        let _b = t.connect("/dev/cu.beds");
+        spread(&mut t.app);
+        t.app.project.set_bed_field(2, "mode", Some(json!("laser")));
+        t.app.step(true);
+        assert_eq!(counts(&t.app), [3]);
+        t.job(crate::slots::tests::LONG);
+        // ein Bett für den Laser käme wieder: mitten im Fräsen nicht
+        t.app.history_to(2);
+        assert_eq!((counts(&t.app), t.app.ed.pos), (vec![3], 1));
+        assert!(t.app.st.log.iter().any(|l| l.contains("Bed 3")), "{:?}", t.app.st.log.last());
+        // verteilen geht; zurückgenommen bleiben die leeren Betten, solange der Auftrag läuft
+        t.app.nest_run(crate::nestwin::Opts { overflow: true, ..Default::default() }, false);
+        t.app.step(true);
+        assert_eq!(counts(&t.app), [3, 0, 0]);
+        t.app.link.stop().unwrap();
+    }
 
     fn press(m: Modifiers, k: Key) -> Vec<&'static str> {
         let mut i = InputState::default();

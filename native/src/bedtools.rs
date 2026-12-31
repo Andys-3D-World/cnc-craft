@@ -40,6 +40,11 @@ pub fn clean_name(text: &str, default: &str) -> String {
     }
 }
 
+/// Bett i hat eine eigene Platte oder eine, von der schon etwas verbraucht ist (gleich für welche Maschinen-Art)
+pub fn has_plate(st: &Settings, i: usize, bed: [f64; 2]) -> bool {
+    project::MODES.iter().any(|m| st.get(&stockplate::key(m, i)).is_some_and(|t| !t.is_empty()) && Plate::load(st, m, i, bed).is_some_and(|p| p.own || p.has_used()))
+}
+
 /// Bett i von n wurde gelöscht: die Platten der Betten dahinter rücken eine Stelle nach vorn (removeStockBed). Werte der
 /// App bleiben stehen; wo sie sonst durchscheinen würden, steht ein leerer Text (= ganze Platte frei)
 pub fn shift_plates(app: &Settings, own: &mut Store, i: usize, n: usize) {

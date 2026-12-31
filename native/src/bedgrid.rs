@@ -434,13 +434,14 @@ impl App {
         true
     }
 
-    /// Auswahl (mit ganzen Gruppen) auf Bett `t` legen, um `-o` verschoben (ins Raster des Ziels), als ein
+    /// Auswahl (mit ganzen Gruppen) auf Bett `t` legen (gibt es das noch nicht, auf ein neues), um `-o` verschoben (ins Raster des Ziels), als ein
     /// Rückgängig-Schritt über beide Betten; `start` = aktives Bett vor dem Ziehen. Meldet bed.moved (Teile).
     pub(crate) fn move_sel_to(&mut self, t: usize, start: Option<Vec<Value>>, o: [f64; 2]) {
         let mut before = self.project.beds.clone();
         if let Some(s) = start {
             before[self.project.active] = s;
         }
+        let t = if t < self.project.beds.len() { t } else { self.project.add_bed() };
         let idx: Vec<usize> = crate::edit::Editor::with_groups(&self.project, &self.ed.sel).into_iter().collect();
         let moving: Vec<Value> = idx.iter().filter_map(|&i| self.project.shapes().get(i).cloned()).collect();
         let n = parts(&moving);

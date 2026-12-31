@@ -960,8 +960,7 @@ impl App {
         }
         if let Some(target) = move_to {
             // Lage bleibt gleich; ein Rückgängig-Schritt über beide Betten (bedgrid.rs)
-            let target = target.unwrap_or_else(|| self.project.add_bed());
-            self.move_sel_to(target, None, [0.0, 0.0]);
+            self.move_sel_to(target.unwrap_or(self.project.beds.len()), None, [0.0, 0.0]);
         }
         if let Some(i) = switch_to {
             let added = i >= infos.len();

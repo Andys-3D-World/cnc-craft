@@ -360,22 +360,29 @@ impl App {
         let (run, close) = tiles_ui(ctx, &self.tx, o, bed, size);
         if run {
             let o = o.clone();
-            self.ed_remember("tiles");
-            let ctx_e = Ctx::of(&self.project);
-            let mut out = e2::TilesOut { msgs: Vec::new(), to_beds: Vec::new() };
-            self.ed.change(&mut self.project, |s, sel, seed| out = e2::tiles(s, sel, seed, &o, bed, &ctx_e));
-            let moved = tiles_to_beds(&mut self.project, &out.to_beds);
-            if moved {
-                // wie die App (moveToBed): der Verlauf des Betts beginnt danach neu
-                let tool = self.ed.tool;
-                self.ed.reset();
-                self.ed.tool = tool;
-            }
-            self.refresh(moved);
-            self.edit_log(out.msgs);
+            self.tiles_run(&o);
             return true;
         }
         close
+    }
+
+    fn tiles_run(&mut self, o: &TileOpts) {
+        let bed = self.project.bed;
+        self.ed_remember("tiles");
+        let ctx_e = Ctx::of(&self.project);
+        let mut out = e2::TilesOut { msgs: Vec::new(), to_beds: Vec::new() };
+        // Kacheln und neue Betten sind zusammen ein Schritt
+        let old = self.ed.set_aside();
+        self.ed.change(&mut self.project, |s, sel, seed| out = e2::tiles(s, sel, seed, o, bed, &ctx_e));
+        let before = (!out.to_beds.is_empty()).then(|| self.project.beds.clone());
+        let moved = tiles_to_beds(&mut self.project, &out.to_beds);
+        if let Some(b) = before {
+            self.ed.record_moved(&self.project, b);
+            self.ed.sel.clear();
+        }
+        self.ed.squash(old);
+        self.refresh(moved);
+        self.edit_log(out.msgs);
     }
 
     fn win_keep_out(&mut self, ctx: &egui::Context) -> bool {
@@ -767,6 +774,27 @@ pub const KEYS_USED2: &[&str] = &[
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    /// Kacheln auf eigene Betten: zusammen ein Schritt, Rückgängig bringt die ganze Zeichnung wieder
+    #[test]
+    fn tiles_on_beds_can_be_undone() {
+        let mut t = crate::slots::tests::app();
+        let a = &mut t.app;
+        a.project = crate::project::Project::empty();
+        a.project.bed = [300.0, 200.0];
+        a.ed.reset();
+        let k = crate::project::MM_TO_PX;
+        let big = crate::edit::polyline(&mut 3, &crate::shapes::make_rect_points(0.0, 0.0, 250.0 * k, 80.0 * k, 0.0), true, "outside");
+        a.ed.add(&mut a.project, vec![big]);
+        let before = a.project.beds.clone();
+        a.tiles_run(&TileOpts { w: 100.0, h: 100.0, beds: true, marks: true });
+        let after = a.project.beds.clone();
+        assert_eq!((after.len(), a.ed.pos, a.ed.steps().len()), (3, 2, 2));
+        a.history_to(1);
+        assert_eq!(a.project.beds, before);
+        a.history_to(2);
+        assert_eq!(a.project.beds, after);
+    }
 
     #[test]
     fn every_language_has_the_texts_of_part_two() {
