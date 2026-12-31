@@ -6,7 +6,7 @@ Free, open-source software for **laser engravers, CNC routers and plasma cutters
 as a first stage, lathes) – design, CAM and machine control in one app, so you no longer switch between three programs.
 Runs on macOS, Windows and Linux. Written in Rust, drawn by the graphics card, without a web view.
 
-**Status: 0.7.2 Beta** – a program of its own without a web view since 0.6.0. Please test, report bugs, and try machines without a workpiece / at low power first.
+**Status: 0.7.3 Beta** – a program of its own without a web view since 0.6.0. Please test, report bugs, and try machines without a workpiece / at low power first.
 
 ![CNC Craft – drawing and toolpaths](docs/screenshots/en/01-design-router.png)
 
@@ -72,6 +72,8 @@ Runs on macOS, Windows and Linux. Written in Rust, drawn by the graphics card, w
 **Laser**
 - Layers like in LightBurn (fill, line, cut, fill + line) with cut order, lead-ins, cut width compensation and holding tabs; each layer can be
   switched off
+- Every layer can be hidden, locked or faded while you draw; on request each part is engraved and cut out completely
+  before the next one starts
 - Frame with weak laser light while you hold a button; curved parts, where the head follows the curve in Z
 - Image engraving with 14 styles, tone curve, auto enhance and before/after preview – adjusted on the graphics card
 - Material view with 29 materials (wood, plywood, MDF, acrylic, laminate, raw and anodized aluminium, brass, steel,

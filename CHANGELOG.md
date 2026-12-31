@@ -2,6 +2,8 @@
 
 ## Next version (unreleased)
 
+## 0.7.3 Beta
+
 **New**
 - **Laser: finish part by part.** Until now a sheet with several parts was always done layer by layer: first everything engraved, then everything cut. The laser settings have a new switch *Finish part by part*: each part is engraved, scored and cut out completely before the next one starts, so a power cut leaves some finished parts instead of many half-finished ones (issue #44). A group counts as one part. Without groups, everything inside the same outline belongs together, so nothing has to be grouped by hand. Within a part the order of the layers stays the same, engravings across several parts come first, and *Resume from …* offers the start of every part. It is off by default, and without it the G-code stays the same. Parts that are already cut out can tip up while the next one is engraved, so use holding tabs or hold the material down well. Not tried on a real laser yet.
 - **Laser layers: hide, lock and fade.** Every laser layer in the list on the right has an eye and a lock, and the "…" menu has an opacity slider, *Show only this one* and *Lock all others* (issue #45). A hidden layer is out of the way while you draw, but it is still lasered: that is what the switch on the left is for. So nothing is burnt by surprise, a yellow note says how many hidden shapes are in the job: below the list, at the bottom left of the canvas and in the notes of the job. A locked layer stays visible, but nothing on it can be selected or changed. If you draw something new on a hidden or locked layer, that layer opens again. All of this is saved with the project, and the G-code stays the same. Drawing layers have the opacity slider too.

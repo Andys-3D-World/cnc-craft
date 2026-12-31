@@ -6,7 +6,7 @@ Open-Source-Programm für **Laser, CNC-Fräse und Plasma** (auch für Schneide- 
 die Drehbank) – Design, CAM und Maschinensteuerung in einem, kein Wechseln mehr zwischen drei Programmen.
 Läuft auf macOS, Windows und Linux. In Rust geschrieben, gezeichnet von der Grafikkarte, ohne Web-Ansicht.
 
-**Status: 0.7.2 Beta** – seit 0.6.0 ein eigenes Programm ohne Web-Ansicht. Bitte testen, Fehler melden, und Maschinen zuerst ohne Werkstück / mit wenig Leistung ausprobieren.
+**Status: 0.7.3 Beta** – seit 0.6.0 ein eigenes Programm ohne Web-Ansicht. Bitte testen, Fehler melden, und Maschinen zuerst ohne Werkstück / mit wenig Leistung ausprobieren.
 
 ![CNC Craft – Zeichnen und Fräsbahnen](docs/screenshots/01-design-fraese.png)
 
@@ -75,6 +75,8 @@ Läuft auf macOS, Windows und Linux. In Rust geschrieben, gezeichnet von der Gra
 **Laser**
 - Ebenen wie in LightBurn (Füllen, Linie, Schneiden, Füllen + Linie) mit Schnittreihenfolge, Freischnitt, Schnittbreiten-Ausgleich und Haltestegen;
   jede Ebene lässt sich abschalten
+- Jede Ebene lässt sich beim Zeichnen ausblenden, sperren oder abblenden; auf Wunsch wird jedes Teil ganz fertig
+  graviert und ausgeschnitten, bevor das nächste beginnt
 - Rahmen mit schwachem Laserlicht, solange du den Knopf hältst; gewölbte Teile, bei denen der Kopf der Wölbung in Z folgt
 - Bildgravur mit 14 Arten, Gradationskurve, automatischem Verbessern und Vorher/Nachher-Vorschau – auf der Grafikkarte
   nachbearbeitet
