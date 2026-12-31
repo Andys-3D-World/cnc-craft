@@ -97,7 +97,11 @@ jobs:
           TAURI_SIGNING_PRIVATE_KEY: ${{ secrets.TAURI_SIGNING_PRIVATE_KEY }}
           TAURI_SIGNING_PRIVATE_KEY_PASSWORD: ${{ secrets.TAURI_SIGNING_PRIVATE_KEY_PASSWORD }}
           TARGET: ${{ matrix.target }}
-        run: npm run native:pack -- ${TARGET:+--target "$TARGET"}
+        # Auf dem Mac-Rechner von GitHub scheiterte das Einpacken in die .dmg schon grundlos (31.12.2026, 0.7.3). Der zweite Versuch
+        # nimmt das fertig gebaute Programm und dauert nur kurz, statt wieder eine Stunde zu bauen
+        run: |
+          pack() { npm run native:pack -- ${TARGET:+--target "$TARGET"}; }
+          pack || { echo "::warning::Packen gescheitert, zweiter Versuch"; sleep 20; pack; }
       - name: In den Entwurf laden
         shell: bash
         env:

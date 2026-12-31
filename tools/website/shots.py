@@ -76,7 +76,7 @@ def scenes(lang):
     laser = [mode("laser"), gen("nameGen", 240, 30, 195, text=name), gen("mandala", 150, 75, 15)]
     return {
         "design": (mill, {}),
-        "simulation": (sim, {"CNC_NATIVE_SHOW": "sim.iso", "CNC_NATIVE_TIME": "96%"}),
+        "simulation": (sim, {"CNC_NATIVE_SHOW": "sim.iso", "CNC_NATIVE_TIME": "96%", "CNC_NATIVE_SHOT_AFTER": "3"}),
         "laser": (laser, {}),
         "plasma": ([mode("plasma"), gen("gear", 130, 20, 85), gen("vent", 120, 160, 90)], {}),
         "wiring": ([{"wiring": {"board": "mks-dlc32-v21"}}], {}),
@@ -104,7 +104,7 @@ def scenes(lang):
         "village": ([mode("laser"), {"open": "villageHouse", "set": {"kind": "timber"}, "view3d": True}], {"CNC_NATIVE_SHOT_AFTER": "3"}),
         "arch": ([mode("laser"), {"open": "candleArch", "set": {"hang": "star"}, "view3d": True}], {"CNC_NATIVE_SHOT_AFTER": "3"}),
         "elephant": ([mode("laser"), {"open": "animals", "view3d": True}], {"CNC_NATIVE_SHOT_AFTER": "3"}),
-        "section": (sim[:3] + [{"cut": [False, 0.42]}, NONE], {"CNC_NATIVE_SHOW": "sim.iso", "CNC_NATIVE_TIME": "100%"}),
+        "section": (sim[:3] + [{"cut": [False, 0.42]}, NONE], {"CNC_NATIVE_SHOW": "sim.iso", "CNC_NATIVE_TIME": "100%", "CNC_NATIVE_SHOT_AFTER": "3"}),
         "touch": (sim, {"CNC_NATIVE_SHOW": "touch"}),
     }
 
