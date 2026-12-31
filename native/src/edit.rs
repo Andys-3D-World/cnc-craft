@@ -107,6 +107,8 @@ impl Tool {
 struct Gone {
     /// Nummer vor dem Löschen
     at: usize,
+    /// es war gerade zu sehen: Rückgängig zeigt es wieder
+    shown: bool,
     /// Eintrag der Bett-Liste (Name, Maschinen-Art …)
     entry: Value,
     shapes: Vec<Value>,
@@ -117,13 +119,14 @@ struct Gone {
 
 /// Alle Betten vor einer Änderung, die auch Betten löscht oder ihre Einträge ändert (`Editor::record_sheets`)
 pub struct Sheets {
+    active: usize,
     beds: Vec<Vec<Value>>,
     entries: Vec<Value>,
     guides: Vec<guides::Guide>,
 }
 impl Sheets {
     pub fn of(p: &Project) -> Self {
-        Sheets { beds: p.beds.to_vec(), entries: p.bed_entries(), guides: guides::of(p) }
+        Sheets { active: p.active, beds: p.beds.to_vec(), entries: p.bed_entries(), guides: guides::of(p) }
     }
 }
 
@@ -150,25 +153,6 @@ pub struct Step {
     gone: Vec<Gone>,
     /// Felder in der Bett-Liste, die er geändert hat: (Bett, Feld, vorher, nachher)
     fields: Vec<(usize, String, Option<Value>, Option<Value>)>,
-}
-
-impl Step {
-    /// Diese Betten gibt es nicht mehr (Nummern nach dem Schritt); None = der Schritt gehörte zu einem davon
-    fn forget(mut self, off: &[usize]) -> Option<Step> {
-        let new = |b: usize| without(b, off.iter().copied());
-        self.bed = new(self.bed)?;
-        self.home = self.home.and_then(new);
-        self.others = self.others.into_iter().filter_map(|o| Some((new(o.0)?, o.1, o.2))).collect();
-        self.added = self.added.into_iter().filter_map(|a| Some((new(a.0)?, a.1))).collect();
-        self.fields = self.fields.into_iter().filter_map(|f| Some((new(f.0)?, f.1, f.2, f.3))).collect();
-        for (_, was, now) in self.data.iter_mut().filter(|d| d.0 == guides::KEY) {
-            for b in off.iter().rev() {
-                guides::bed_gone(was, *b);
-                guides::bed_gone(now, *b);
-            }
-        }
-        Some(self)
-    }
 }
 
 /// Nummer eines Bettes, wenn die Betten `off` wegfallen; None = es ist selbst dabei
@@ -323,20 +307,29 @@ impl Editor {
     }
 
     /// Wie `record_moved`, wenn dabei auch Betten weggefallen sind (`gone` = ihre Nummern vorher) oder sich Einträge der
-    /// Bett-Liste geändert haben (Aufteilung, Name …): „Großes Teil teilen“ (seamwin.rs)
+    /// Bett-Liste geändert haben (Aufteilung, Name …): „Großes Teil teilen“ (seamwin.rs), Bett löschen (bedtools.rs)
     pub fn record_sheets(&mut self, p: &Project, was: Sheets, gone: &[usize]) {
         let (mut before, mut entries, mut out) = (Vec::new(), Vec::new(), Vec::new());
         for (i, (shapes, entry)) in was.beds.into_iter().zip(was.entries).enumerate() {
             if gone.contains(&i) {
                 let guides = was.guides.iter().filter(|g| g.bed == i).cloned().collect();
-                out.push(Gone { at: i, entry, shapes, guides, plates: Vec::new() });
+                out.push(Gone { at: i, shown: i == was.active, entry, shapes, guides, plates: Vec::new() });
             } else {
                 before.push(shapes);
                 entries.push(entry);
             }
         }
         self.push_beds(p, before, Vec::new(), out);
+        if gone.contains(&was.active) {
+            self.sel.clear();
+            self.line.clear();
+            self.moving = None;
+        }
         let Some(s) = self.steps.last_mut() else { return };
+        // ein leeres Bett gelöscht
+        if s.n == 0 && !gone.is_empty() {
+            s.kind = Kind::Del;
+        }
         for (i, now) in p.bed_entries().iter().enumerate() {
             let fresh = json!({ "name": "", "done": false, "mode": now["mode"] });
             let old = entries.get(i).unwrap_or(&fresh);
@@ -681,40 +674,6 @@ impl Editor {
     pub fn beds_going(&self, to: usize) -> Option<usize> {
         self.steps[to.min(self.pos)..self.pos].iter().flat_map(|s| s.added.iter()).map(|a| a.0).min()
     }
-    /// Bett i wurde gelöscht: seine Schritte fallen weg, die Betten dahinter rücken nach vorn
-    pub fn bed_removed(&mut self, i: usize) {
-        // sind neue Betten gerade zurückgenommen oder gelöschte wieder da, zählen die Schritte dahinter anders: Wiederholen
-        // geht dann nicht mehr
-        if self.steps[self.pos..].iter().any(|s| !s.gone.is_empty() || s.added.iter().any(|a| a.1.is_some())) {
-            self.steps.truncate(self.pos);
-        }
-        let ahead = self.steps.split_off(self.pos);
-        // rückwärts: hat ein Schritt selbst Betten gelöscht, gelten davor andere Nummern. `off` = Betten, die es für die
-        // Schritte davor nicht mehr gibt
-        let (mut off, mut kept): (Vec<usize>, Vec<Step>) = (vec![i], Vec::new());
-        for s in std::mem::take(&mut self.steps).into_iter().rev() {
-            let gone: Vec<Gone> = s.gone.clone();
-            let mut earlier: Vec<usize> = off.iter().map(|b| with(*b, &gone)).collect();
-            match s.forget(&off) {
-                Some(mut s) => {
-                    s.gone.iter_mut().for_each(|g| g.at -= earlier.iter().filter(|b| **b < g.at).count());
-                    kept.push(s);
-                }
-                // seine gelöschten Betten kommen nicht wieder
-                None => earlier.extend(gone.iter().map(|g| g.at)),
-            }
-            earlier.sort_unstable();
-            off = earlier;
-        }
-        kept.reverse();
-        self.pos = kept.len();
-        kept.extend(ahead.into_iter().filter_map(|s| s.forget(&[i])));
-        self.steps = kept;
-        self.sel.clear();
-        self.line.clear();
-        self.moving = None;
-    }
-
     pub fn undo(&mut self, p: &mut Project) -> bool {
         // ein Bett, das es nicht gibt, darf nie ein anderes überschreiben
         if self.pos == 0 || self.steps[self.pos - 1].bed >= p.beds.len() {
@@ -732,12 +691,14 @@ impl Editor {
         for (b, k, was, now) in &s.fields {
             put_field(p, *b, k, now, was);
         }
-        crate::linked::refresh_shown(p);
-        if s.data.iter().any(|d| d.0 == drawlayers::KEY) {
-            drawlayers::restamp(p);
-        }
+        let layers = s.data.iter().any(|d| d.0 == drawlayers::KEY);
+        // Kopien folgen erst, wenn alle Betten wieder da sind: ihr Original kann auf einem gelöschten liegen
         self.take_added(p, self.pos);
         self.put_gone(p, self.pos);
+        crate::linked::refresh_shown(p);
+        if layers {
+            drawlayers::restamp(p);
+        }
         self.sel.clear();
         true
     }
@@ -760,6 +721,9 @@ impl Editor {
         for g in &mut self.steps[i].gone {
             p.insert_bed(g.at, std::mem::take(&mut g.entry), std::mem::take(&mut g.shapes));
             guides::bed_back(p, g.at, &g.guides);
+        }
+        if let Some(g) = self.steps[i].gone.iter().find(|g| g.shown) {
+            p.set_active(g.at);
         }
     }
     /// Wiederholt: diese Betten wieder weg
@@ -1385,7 +1349,7 @@ pub fn hit(p: &Project, x: f64, y: f64, tol: f64) -> Option<usize> {
 }
 
 #[cfg(test)]
-mod tests {
+pub(crate) mod tests {
     use super::*;
 
     fn proj() -> Project {
@@ -1558,7 +1522,7 @@ mod tests {
     }
 
     #[test]
-    fn removed_bed_takes_its_steps_along() {
+    fn a_deleted_bed_comes_back_with_its_steps() {
         let mut p = Project::empty();
         let mut e = Editor::new(3);
         let add = |e: &mut Editor, p: &mut Project, bed: usize, x: f64| {
@@ -1571,15 +1535,58 @@ mod tests {
         for (b, x) in [(0, 1.0), (1, 2.0), (2, 3.0), (1, 4.0), (2, 5.0)] {
             add(&mut e, &mut p, b, x);
         }
+        assert_eq!(e.beds_on_way(0), [0, 1, 2, 1, 2]);
+        p.set_active(1);
+        e.select_all(&p);
+        drop_bed(&mut p, &mut e, 1);
+        // ein Schritt mehr; die Schritte auf dem gelöschten Bett gibt es heute nicht, Bett 3 ist jetzt Bett 2
+        let last = e.steps().last().unwrap();
+        assert_eq!((e.pos, last.kind, last.n, e.sel.len()), (6, Kind::Del, 2, 0));
+        assert_eq!((counts(&p), e.beds_on_way(0)), (vec![1, 2], vec![0, 1, 1, 1]));
+        assert_eq!(e.beds_back(0).map(|b| b.0).collect::<Vec<_>>(), [1]);
+        // zurück: das Bett ist wieder da und zu sehen
         e.undo(&mut p);
-        assert_eq!(e.beds_on_way(0), [0, 1, 2, 1]);
-        p.remove_bed(1);
-        e.bed_removed(1);
-        assert_eq!((e.pos, e.steps().len()), (2, 3));
-        assert_eq!(e.steps().iter().map(|s| s.bed).collect::<Vec<_>>(), [0, 1, 1]);
-        assert!(e.redo(&mut p) && p.active == 1 && p.beds[1].len() == 2);
-        e.jump(&mut p, 0);
-        assert_eq!(p.beds.iter().map(Vec::len).collect::<Vec<_>>(), [0, 0]);
+        assert_eq!((counts(&p), p.active), (vec![1, 2, 2], 1));
+        e.jump(&mut p, 2);
+        assert_eq!(counts(&p), [1, 1, 0]);
+        e.jump(&mut p, 6);
+        assert_eq!((counts(&p), p.active), (vec![1, 2], 1));
+        // ein leeres Bett: auch ein Schritt
+        let i = p.add_bed();
+        p.set_active(i);
+        drop_bed(&mut p, &mut e, i);
+        let last = e.steps().last().unwrap();
+        assert_eq!((e.pos, last.kind, last.n), (7, Kind::Del, 0));
+        e.undo(&mut p);
+        assert_eq!((counts(&p), p.active), (vec![1, 2, 0], 2));
+    }
+
+    /// Bett löschen wie der Papierkorb (bedtools.rs)
+    pub(crate) fn drop_bed(p: &mut Project, e: &mut Editor, i: usize) {
+        let was = Sheets::of(p);
+        p.remove_bed(i);
+        e.record_sheets(p, was, &[i]);
+    }
+
+    /// Kopien auf einem anderen Bett: Original samt Bett weg und wieder da, die Verknüpfung hält
+    #[test]
+    fn links_survive_a_deleted_bed() {
+        let (mut p, mut e) = (Project::empty(), Editor::new(5));
+        p.beds[0] = vec![json!({ "id": "a", "type": "circle", "x": 0, "y": 0, "w": 20, "h": 20, "rotation": 0 })];
+        let k = p.add_bed();
+        p.beds[k] = vec![json!({ "id": "b", "type": "circle", "x": 50, "y": 0, "w": 20, "h": 20, "rotation": 0, "link": { "of": "a" } })];
+        // das Programm trägt Lage und Stempel des Originals nach
+        p.set_active(k);
+        assert!(crate::linked::refresh_shown(&mut p) && p.beds[k][0]["link"].get("h").is_some());
+        let before = p.beds.clone();
+        drop_bed(&mut p, &mut e, 0);
+        for _ in 0..2 {
+            e.undo(&mut p);
+            assert_eq!(p.beds, before);
+            // ohne Original ist die Kopie so lange eine normale Form
+            e.redo(&mut p);
+            assert_eq!((counts(&p), &p.beds[0][0]["x"], p.beds[0][0].get("link")), (vec![1], &before[1][0]["x"], None));
+        }
     }
 
     #[test]
@@ -1680,22 +1687,24 @@ mod tests {
 
     #[test]
     fn a_removed_bed_never_lets_a_step_hit_another_one() {
-        // eins der neuen Betten gelöscht: das andere verschwindet trotzdem mit
+        // eins der neuen Betten gelöscht: erst kommt es zurück, dann verschwinden beide
         let (mut p, mut e) = spread_out();
-        p.remove_bed(1);
-        e.bed_removed(1);
+        drop_bed(&mut p, &mut e, 1);
+        assert_eq!((counts(&p), p.machine_mode(1)), (vec![1, 1], "plasma"));
+        e.undo(&mut p);
+        assert_eq!(counts(&p), [1, 1, 1]);
         e.undo(&mut p);
         assert_eq!(counts(&p), [3]);
-        e.redo(&mut p);
+        let end = e.steps().len();
+        e.jump(&mut p, end);
         assert_eq!((counts(&p), p.machine_mode(1)), (vec![1, 1], "plasma"));
-        // zurückgenommen, ein anderes Bett dazu und wieder weg: Wiederholen fällt weg, davor geht alles
+        // zurückgenommen, ein anderes Bett dazu und wieder weg: das ist ein neuer Schritt, davor geht alles
         let (mut p, mut e) = spread_out();
         e.undo(&mut p);
         let i = p.add_bed();
-        p.remove_bed(i);
-        e.bed_removed(i);
-        assert!(!e.can_redo() && e.undo(&mut p));
-        assert_eq!(counts(&p), [2]);
+        drop_bed(&mut p, &mut e, i);
+        assert!(!e.can_redo() && e.undo(&mut p) && e.undo(&mut p));
+        assert_eq!(counts(&p), [2, 0]);
         // zurückgenommen und selbst ein Bett angelegt: Wiederholen benutzt es
         let (mut p, mut e) = spread_out();
         e.undo(&mut p);
@@ -1772,21 +1781,25 @@ mod tests {
         e.jump(&mut p, 0);
         assert_eq!(counts(&p), [0; 5]);
         e.jump(&mut p, 6);
-        // „Eigenes“ gelöscht: sein Schritt fällt weg, alles andere geht weiter
-        p.remove_bed(2);
-        e.bed_removed(2);
-        assert_eq!((e.pos, e.steps().len()), (5, 5));
+        // „Eigenes“ und dann das geteilte Bett selbst gelöscht: alles kommt der Reihe nach zurück
+        drop_bed(&mut p, &mut e, 2);
+        drop_bed(&mut p, &mut e, 0);
+        assert_eq!((names(&p), e.steps().len()), (["Meins", "D1"].map(String::from).to_vec(), 8));
         e.undo(&mut p);
-        assert_eq!((names(&p), counts(&p)), (["Teil", "Meins", "B1", "C1"].map(String::from).to_vec(), vec![1; 4]));
+        assert_eq!((names(&p), sc_split(&p)), (["Teil", "Meins", "D1"].map(String::from).to_vec(), true));
+        e.undo(&mut p);
+        assert_eq!(names(&p), ["Teil", "Meins", "Eigenes", "D1"]);
+        assert_eq!(guides::of(&p), after.2);
+        e.undo(&mut p);
+        assert_eq!((names(&p), counts(&p)), (["Teil", "Meins", "B1", "C1", "Eigenes"].map(String::from).to_vec(), vec![1; 5]));
+        assert_eq!((guides::of(&p), sc_split(&p)), (before.2, false));
         e.jump(&mut p, 0);
-        assert_eq!(counts(&p), [0; 4]);
-        e.jump(&mut p, 5);
-        // das geteilte Bett selbst gelöscht: seine Teilung und die weggefallenen Betten kommen nicht mehr vor
-        p.remove_bed(0);
-        e.bed_removed(0);
-        assert_eq!((names(&p), e.steps().len()), (["Meins", "D1"].map(String::from).to_vec(), 1));
-        e.undo(&mut p);
-        assert_eq!((names(&p).len(), counts(&p)), (2, vec![0, 1]));
+        assert_eq!(counts(&p), [0; 5]);
+        e.jump(&mut p, 8);
+        assert_eq!((names(&p), counts(&p)), (["Meins", "D1"].map(String::from).to_vec(), vec![0, 1]));
+    }
+    fn sc_split(p: &Project) -> bool {
+        p.bed_entry(0).is_some_and(|b| b.get("split").is_some())
     }
 
     /// Betten auch selbst löschen, alles durcheinander: kein Bett bekommt je die Formen eines anderen
@@ -1830,8 +1843,7 @@ mod tests {
                     5 => drop(p.add_bed()),
                     6 if p.beds.len() > 1 => {
                         let i = rnd(p.beds.len());
-                        p.remove_bed(i);
-                        e.bed_removed(i);
+                        drop_bed(&mut p, &mut e, i);
                     }
                     _ => {
                         let to = rnd(e.steps().len() + 1);
@@ -1851,7 +1863,7 @@ mod tests {
         }
     }
 
-    /// Zufällig zeichnen, verteilen, teilen, Betten anlegen, vor und zurück: jeder Stand sieht immer gleich aus
+    /// Zufällig zeichnen, verteilen, teilen, Betten anlegen und löschen, vor und zurück: jeder Stand sieht immer gleich aus
     #[test]
     fn every_state_comes_back() {
         for case in 0..200u64 {
@@ -1872,7 +1884,12 @@ mod tests {
             let mut seen = vec![look(&p)];
             for _ in 0..40 {
                 let mut new = false;
-                match rnd(8) {
+                match rnd(9) {
+                    8 if p.beds.len() > 1 => {
+                        let i = if rnd(2) == 0 { p.active } else { rnd(p.beds.len()) };
+                        drop_bed(&mut p, &mut e, i);
+                        new = true;
+                    }
                     7 => {
                         resplit(&mut p, &mut e, &mut rnd);
                         new = true;

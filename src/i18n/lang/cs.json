@@ -977,7 +977,7 @@
   "bed.moveTip": "Přesune vybrané díly na jiný stůl (stejná poloha)",
   "bed.moveNew": "nový stůl",
   "bed.delTip": "Smazat tento stůl",
-  "bed.confirmDelete": "Smazat {name}? Počet dílů: {n}.",
+  "bed.confirmDelete": "Smazat {name}? Počet dílů: {n}. Pomocí Zpět (Ctrl+Z) se to vrátí.",
   "bed.moved": "[Stůl] Dílů přesunutých na {name}: {n}.",
   "bed.modeSet": "[Stůl] {name} se teď vyrábí v režimu: {mode} (jen tento stůl).",
   "bed.switchBlocked": "[Stůl] {name} je v režimu {mode} – během úlohy nelze přepnout na stůl s jiným typem stroje. Nejdřív dokonči úlohu.",

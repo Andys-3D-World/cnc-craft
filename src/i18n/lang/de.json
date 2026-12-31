@@ -977,7 +977,7 @@
   "bed.moveTip": "Ausgewählte Teile auf ein anderes Bett legen (Lage bleibt gleich)",
   "bed.moveNew": "neues Bett",
   "bed.delTip": "Dieses Bett löschen",
-  "bed.confirmDelete": "{name} mit {n} Teilen löschen?",
+  "bed.confirmDelete": "{name} mit {n} Teilen löschen? Mit Rückgängig (Strg+Z) kommt es zurück.",
   "bed.moved": "[Bett] {n} Teile nach {name} verschoben.",
   "bed.modeSet": "[Bett] {name} wird jetzt mit {mode} bearbeitet (nur dieses Bett).",
   "bed.switchBlocked": "[Bett] {name} ist {mode} – während ein Auftrag läuft, geht der Wechsel auf ein Bett mit anderer Maschinenart nicht. Erst den Auftrag beenden.",

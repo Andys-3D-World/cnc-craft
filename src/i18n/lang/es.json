@@ -977,7 +977,7 @@
   "bed.moveTip": "Poner las piezas seleccionadas en otra cama (misma posición)",
   "bed.moveNew": "cama nueva",
   "bed.delTip": "Eliminar esta cama",
-  "bed.confirmDelete": "¿Eliminar {name} con {n} piezas?",
+  "bed.confirmDelete": "¿Eliminar {name} con {n} piezas? Con Deshacer (Ctrl+Z) vuelve.",
   "bed.moved": "[Cama] {n} piezas movidas a {name}.",
   "bed.modeSet": "[Cama] {name} se trabaja ahora con {mode} (solo esta cama).",
   "bed.switchBlocked": "[Cama] {name} es {mode} – mientras se ejecuta un trabajo no se puede cambiar a una cama con otro tipo de máquina. Termina primero el trabajo.",

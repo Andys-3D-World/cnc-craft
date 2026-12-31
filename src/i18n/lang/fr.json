@@ -977,7 +977,7 @@
   "bed.moveTip": "Mettre les pièces sélectionnées sur un autre plateau (même position)",
   "bed.moveNew": "nouveau plateau",
   "bed.delTip": "Supprimer ce plateau",
-  "bed.confirmDelete": "Supprimer {name} avec {n} pièces ?",
+  "bed.confirmDelete": "Supprimer {name} avec {n} pièces ? Ctrl+Z permet de le retrouver.",
   "bed.moved": "[Plateau] {n} pièces déplacées vers {name}.",
   "bed.modeSet": "[Plateau] {name} est maintenant usiné avec {mode} (ce plateau seulement).",
   "bed.switchBlocked": "[Plateau] {name} est {mode} – pendant une tâche, impossible de passer à un plateau d'un autre type de machine. Terminez d'abord la tâche.",

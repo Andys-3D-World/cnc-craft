@@ -977,7 +977,7 @@
   "bed.moveTip": "将选定的零件放在另一个台面上（相同位置）",
   "bed.moveNew": "新台面",
   "bed.delTip": "删除这个台面",
-  "bed.confirmDelete": "删除 {name}（含 {n} 个零件）？",
+  "bed.confirmDelete": "删除 {name}（含 {n} 个零件）？撤销 (Ctrl+Z) 可以恢复。",
   "bed.moved": "[台面] 已将 {n} 个零件移到 {name}。",
   "bed.modeSet": "[台面] {name} 现在用{mode}制作（仅此台面）。",
   "bed.switchBlocked": "[台面] {name} 是 {mode} – 作业运行时，不能切换到其他机器类型的台面。请先完成作业。",

@@ -977,7 +977,7 @@
   "bed.moveTip": "Put the selected parts on another bed (same position)",
   "bed.moveNew": "new bed",
   "bed.delTip": "Delete this bed",
-  "bed.confirmDelete": "Delete {name} with {n} parts?",
+  "bed.confirmDelete": "Delete {name} with {n} parts? Undo (Ctrl+Z) brings it back.",
   "bed.moved": "[Bed] Moved {n} parts to {name}.",
   "bed.modeSet": "[Bed] {name} is now made on the {mode} (this bed only).",
   "bed.switchBlocked": "[Bed] {name} is {mode} – while a job is running you cannot switch to a bed with another machine type. Finish the job first.",

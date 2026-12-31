@@ -977,7 +977,7 @@
   "bed.moveTip": "Seçili parçaları başka bir tablaya koy (aynı konumda)",
   "bed.moveNew": "yeni tabla",
   "bed.delTip": "Bu tablayı sil",
-  "bed.confirmDelete": "{name} ve içindeki {n} parça silinsin mi?",
+  "bed.confirmDelete": "{name} ve içindeki {n} parça silinsin mi? Geri al (Ctrl+Z) ile geri gelir.",
   "bed.moved": "[Tabla] {n} parça {name} tablasına taşındı.",
   "bed.modeSet": "[Tabla] {name} artık {mode} ile yapılıyor (yalnız bu tabla).",
   "bed.switchBlocked": "[Tabla] {name} tablası {mode} – bir iş çalışırken başka makine tipindeki bir tablaya geçilemez. Önce işi bitirin.",

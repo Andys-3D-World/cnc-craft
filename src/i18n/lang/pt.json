@@ -977,7 +977,7 @@
   "bed.moveTip": "Colocar as peças selecionadas em outra mesa (mesma posição)",
   "bed.moveNew": "nova mesa",
   "bed.delTip": "Excluir esta mesa",
-  "bed.confirmDelete": "Excluir {name} com {n} peças?",
+  "bed.confirmDelete": "Excluir {name} com {n} peças? Desfazer (Ctrl+Z) traz de volta.",
   "bed.moved": "[Mesa] {n} peças movidas para {name}.",
   "bed.modeSet": "[Mesa] {name} agora é feita no modo {mode} (só esta mesa).",
   "bed.switchBlocked": "[Mesa] {name} é {mode} – com um trabalho em execução não dá para mudar para uma mesa de outro tipo de máquina. Termine o trabalho primeiro.",

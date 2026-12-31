@@ -746,11 +746,14 @@ mod tests {
         p.add_bed();
         let mut ed = Editor::new(1);
         ed.set_guides(&mut p, &[g(0, true, 1.0, None), g(1, true, 2.0, None), g(2, true, 3.0, None)]);
-        p.remove_bed(1);
-        ed.bed_removed(1);
+        let all = of(&p);
+        crate::edit::tests::drop_bed(&mut p, &mut ed, 1);
         assert_eq!(of(&p), vec![g(0, true, 1.0, None), g(1, true, 3.0, None)]);
         ed.undo(&mut p);
+        assert_eq!(of(&p), all);
+        ed.undo(&mut p);
         assert!(of(&p).is_empty());
+        ed.redo(&mut p);
         ed.redo(&mut p);
         assert_eq!(of(&p), vec![g(0, true, 1.0, None), g(1, true, 3.0, None)]);
     }

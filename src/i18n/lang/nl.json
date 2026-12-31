@@ -977,7 +977,7 @@
   "bed.moveTip": "Geselecteerde onderdelen op een ander bed leggen (zelfde positie)",
   "bed.moveNew": "nieuw bed",
   "bed.delTip": "Dit bed verwijderen",
-  "bed.confirmDelete": "{name} met {n} onderdelen verwijderen?",
+  "bed.confirmDelete": "{name} met {n} onderdelen verwijderen? Met Ongedaan maken (Ctrl+Z) komt het terug.",
   "bed.moved": "[Bed] {n} onderdelen naar {name} verplaatst.",
   "bed.modeSet": "[Bed] {name} wordt nu met {mode} bewerkt (alleen dit bed).",
   "bed.switchBlocked": "[Bed] {name} is {mode} – terwijl een opdracht loopt, kun je niet naar een bed met een ander machinetype wisselen. Rond eerst de opdracht af.",

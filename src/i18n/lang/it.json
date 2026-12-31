@@ -977,7 +977,7 @@
   "bed.moveTip": "Metti i pezzi selezionati su un altro piano (stessa posizione)",
   "bed.moveNew": "nuovo piano",
   "bed.delTip": "Elimina questo piano",
-  "bed.confirmDelete": "Eliminare {name} con {n} pezzi?",
+  "bed.confirmDelete": "Eliminare {name} con {n} pezzi? Con Ctrl+Z torna come prima.",
   "bed.moved": "[Piano] {n} pezzi spostati su {name}.",
   "bed.modeSet": "[Piano] {name} ora si lavora con {mode} (solo questo piano).",
   "bed.switchBlocked": "[Piano] {name} è {mode} – mentre un lavoro è in corso non si può passare a un piano con un altro tipo di macchina. Prima termina il lavoro.",

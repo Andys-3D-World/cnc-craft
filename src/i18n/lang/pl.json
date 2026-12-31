@@ -977,7 +977,7 @@
   "bed.moveTip": "Przenieś zaznaczone części na inny stół (ta sama pozycja)",
   "bed.moveNew": "nowy stół",
   "bed.delTip": "Usuń ten stół",
-  "bed.confirmDelete": "Usunąć {name} z {n} częściami?",
+  "bed.confirmDelete": "Usunąć {name} z {n} częściami? Cofnij (Ctrl+Z) go przywraca.",
   "bed.moved": "[Stół] Przeniesiono {n} części na {name}.",
   "bed.modeSet": "[Stół] {name} jest teraz obrabiany na: {mode} (tylko ten stół).",
   "bed.switchBlocked": "[Stół] {name} to {mode} – podczas trwającego zadania nie można przejść na stół z innym typem maszyny. Najpierw zakończ zadanie.",

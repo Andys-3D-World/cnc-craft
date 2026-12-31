@@ -154,6 +154,7 @@ impl App {
         self.edw.seam.dirty = true;
         if self.cur_mode() != before {
             self.mode_taken();
+            self.bed_fit_note();
         }
         let other = moved || self.project.beds.len() != n;
         if other {

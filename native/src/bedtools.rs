@@ -187,13 +187,19 @@ impl App {
         }
         let before = self.cur_mode();
         self.plate_wait();
-        if !self.plates_change(|app, own| drop(shift_plates(app, own, i, n))) {
+        let mut plates = PlateTexts::new();
+        if !self.plates_change(|app, own| plates = shift_plates(app, own, i, n)) {
             return;
         }
         self.rest.plate.bed_out(i);
         let active_gone = i == self.project.active;
+        // ein Schritt im Verlauf: Rückgängig bringt das Bett samt Platte zurück
+        let was = crate::edit::Sheets::of(&self.project);
         self.project.remove_bed(i);
-        self.ed.bed_removed(i);
+        self.ed.record_sheets(&self.project, was, &[i]);
+        for (_, place) in self.ed.gone_beds(self.ed.pos - 1) {
+            *place = std::mem::take(&mut plates);
+        }
         self.beds.rename = None;
         if self.cur_mode() != before {
             self.mode_taken();
@@ -301,6 +307,61 @@ mod tests {
         assert_eq!(clean_name("Bed 1", "Bed 1"), "");
         assert_eq!(clean_name(&"x".repeat(60), "Bed 1").len(), 40);
         assert_eq!(clean_name("   ", "Bed 1"), "");
+    }
+
+    #[test]
+    fn a_deleted_bed_comes_back_with_everything() {
+        let mut t = crate::slots::tests::app();
+        let look = |t: &crate::slots::tests::T| (t.app.project.beds.to_vec(), t.app.project.bed_entries(), crate::guides::of(&t.app.project), t.app.project.active);
+        // drei Fräs-Betten, eins für den Laser; Teile, Name, Hilfslinie und Platte auf Bett 2
+        for (i, x) in [10.0, 30.0, 50.0, 70.0].into_iter().enumerate() {
+            if i > 0 {
+                t.app.project.add_bed();
+            }
+            t.app.project.set_active(i);
+            let c = crate::edit::circle(&mut (100 + i as u64), x, 50.0, 5.0);
+            t.app.ed.add(&mut t.app.project, vec![c]);
+        }
+        t.app.project.set_bed_field(3, "mode", Some(json!("laser")));
+        t.app.project.set_bed_field(1, "name", Some(json!("Front")));
+        t.app.project.set_bed_field(1, "done", Some(json!(true)));
+        t.app.project.data.insert(crate::guides::KEY.into(), json!([{ "axis": "x", "pos": 5, "bed": 1 }, { "axis": "y", "pos": 7, "bed": 2 }]));
+        t.app.project.set_active(1);
+        let mode = t.app.project.bed_mode(0).to_string();
+        let key = |b| stockplate::key(&mode, b);
+        let plates = || (0..5).map(|b| Store::load().get(&key(b)).unwrap_or("").to_string()).collect::<Vec<_>>();
+        let mut st = Store::load();
+        st.set(&key(1), "zwei".into());
+        st.set(&key(2), "drei".into());
+        st.save().unwrap();
+        let (start, marked) = (look(&t), plates());
+        assert_eq!((start.2.len(), t.app.ed.pos), (2, 4));
+        // Papierkorb: erst die Frage, dann weg
+        t.app.bed_delete();
+        assert!(matches!(t.app.beds.ask, Some(Ask::Delete(1, 1))) && look(&t) == start);
+        t.app.bed_remove(1);
+        let gone = look(&t);
+        assert_eq!((gone.0.len(), gone.2.len(), gone.2[0].bed, t.app.ed.pos), (3, 1, 1, 5));
+        assert_eq!(plates()[..3], ["", "drei", ""]);
+        for _ in 0..2 {
+            t.app.history_to(4);
+            assert!(look(&t) == start && plates() == marked);
+            assert_eq!((t.app.project.bed_name(1).as_str(), t.app.project.active), ("Front", 1));
+            t.app.history_to(5);
+            assert!(look(&t) == gone);
+            assert_eq!(plates()[..3], ["", "drei", ""]);
+        }
+        // das Laser-Bett gelöscht: Rückgängig zeigt es wieder, mitten in einem Auftrag der Fräse aber nicht
+        t.app.project.set_active(2);
+        t.app.bed_remove(2);
+        assert_eq!((t.app.project.beds.len(), t.app.project.bed_mode(t.app.project.active)), (2, mode.as_str()));
+        t.app.history_to(5);
+        assert_eq!((t.app.project.active, t.app.project.bed_mode(2)), (2, "laser"));
+        t.app.history_to(6);
+        let _board = t.connect("/dev/cu.x");
+        t.job(crate::slots::tests::LONG);
+        t.app.history_to(5);
+        assert_eq!((t.app.ed.pos, t.app.project.beds.len()), (6, 2));
     }
 
     #[test]
