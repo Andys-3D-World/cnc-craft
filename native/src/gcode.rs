@@ -95,6 +95,8 @@ pub struct Made {
     pub section_tools: Vec<Option<(u32, String)>>,
     /// gefräste Gewinde (lastThreads) – die 3D-Ansicht zeichnet daraus die Gewindegänge
     pub threads: Vec<crate::millgcode::ThreadInfo>,
+    /// Fräse: was nicht so gefräst wird wie gezeichnet (fitwin.rs)
+    pub missed: Vec<crate::toolfit::Row>,
 }
 
 /// Listen wie nach dem Öffnen (Job::libraries)
@@ -688,10 +690,21 @@ struct Extra {
     milled: Vec<Value>,
 }
 
+/// Ergebnis der Fräse
+struct Milled {
+    gcode: String,
+    warnings: Vec<String>,
+    sections: Vec<Option<(u32, String)>>,
+    threads: Vec<crate::millgcode::ThreadInfo>,
+    missed: Vec<crate::toolfit::Row>,
+}
+
 /// Antwort des G-Code-Teils (RustInner in cam.ts)
 enum Inner {
     /// G-Code (None = nichts zu tun), Hinweise, Werkzeug je Abschnitt, Gewinde
     Ok(Option<String>, Vec<String>, Vec<Option<(u32, String)>>, Vec<crate::millgcode::ThreadInfo>),
+    /// dasselbe von der Fräse, dazu was sie ausgelassen hat
+    Mill(Box<Milled>),
     /// Rust kann es nicht: der Grund
     No(String),
 }
@@ -1023,6 +1036,10 @@ impl Job<'_> {
                 made.warnings = vec![refusal_text(&why, self.tx)];
                 made.none = made.warnings[0].clone();
                 return Ok(made);
+            }
+            Inner::Mill(m) => {
+                (made.warnings, made.threads, made.missed) = (m.warnings, m.threads, m.missed);
+                (Some(m.gcode), m.sections)
             }
             Inner::Ok(gcode, warnings, sections, threads) => {
                 made.warnings = warnings;
@@ -1405,7 +1422,12 @@ impl Job<'_> {
         let Some(job) = r.get("job").filter(|j| j.is_object()).cloned() else {
             return Inner::No(str_of(&r, "no").unwrap_or("no job").to_string());
         };
-        let full = serde_json::from_value::<millgcode::Job>(js_roundtrip(job)).map_err(|e| e.to_string()).and_then(|j| millgcode::generate_full(&j));
+        let mut missed = vec![];
+        let full = serde_json::from_value::<millgcode::Job>(js_roundtrip(job)).map_err(|e| e.to_string()).and_then(|j| {
+            let out = millgcode::generate_full(&j);
+            missed = out.as_ref().map_or(vec![], |o| crate::toolfit::rows(&j, &o.missed));
+            out
+        });
         match full {
             Ok(f) if !f.gcode.trim().is_empty() => {
                 let ws = js_roundtrip(serde_json::to_value(&f.warnings).unwrap_or(Value::Null));
@@ -1420,7 +1442,7 @@ impl Job<'_> {
                         Some((j as u32 + 1, str_of(t, "name").unwrap_or("").to_string()))
                     })
                     .collect();
-                Inner::Ok(Some(f.gcode), warn_texts(Some(&ws), tx), sections, f.threads)
+                Inner::Mill(Box::new(Milled { missed, gcode: f.gcode, warnings: warn_texts(Some(&ws), tx), sections, threads: f.threads }))
             }
             Ok(_) => Inner::No("millgcode_make: answer not usable".into()),
             Err(e) => Inner::No(format!("millgcode_make: {e}")),

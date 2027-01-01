@@ -66,6 +66,8 @@ impl App {
 
     /// Der gerechnete G-Code (`ready`, samt Text) wird der geladene Job. false = nicht geladen
     fn job_made(&mut self, name: &str, made: Result<gcode::Made, gcode::Refusal>, ready: Option<(Ready, std::sync::Arc<String>)>, print: String, first: Option<String>) -> bool {
+        // der Text steckt schon in `ready`: ohne ihn gibt es keinen G-Code, und das Fenster sagt, warum
+        self.fit_say(made.as_ref(), ready.is_some(), true);
         let made = match made {
             Ok(m) => m,
             Err(r) => {

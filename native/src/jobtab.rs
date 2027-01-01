@@ -186,6 +186,7 @@ impl App {
     }
 
     fn simulate_made(&mut self, settings: &Settings, made: Result<gcode::Made, gcode::Refusal>, shown: &mut Shown) {
+        self.fit_say(made.as_ref(), made.as_ref().is_ok_and(|m| m.gcode.is_some()), false);
         let made = match made {
             Ok(m) => m,
             Err(r) => {
@@ -221,6 +222,8 @@ impl App {
     }
 
     fn save_made(&mut self, out: Result<gcode::FileOut, gcode::Refusal>, shown: &mut Shown) {
+        let made = out.as_ref().map(|o| &o.made);
+        self.fit_say(made, made.is_ok_and(|m| m.gcode.is_some()), true);
         let out = match out {
             Ok(m) => m,
             Err(r) => {

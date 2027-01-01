@@ -1170,6 +1170,8 @@ mod cutout;
 mod cutoutwin;
 #[path = "../../core/src/drawcheck.rs"]
 mod drawcheck;
+#[path = "../../core/src/toolfit.rs"]
+mod toolfit;
 #[path = "../../core/src/drawmore.rs"]
 mod drawmore;
 mod drawlook;
@@ -1306,6 +1308,7 @@ mod fncfgsimple;
 mod fncfgui;
 mod setpage;
 // Seite „Board flashen“ (flashpw.rs/flashw.rs/flinsp.rs + Befehle flash_firmware/flash_zip aus lib.rs)
+mod fitwin;
 mod flashpage;
 // Fenster „WLAN einrichten“ (wifih.rs + wifiplan.rs)
 mod wifipage;

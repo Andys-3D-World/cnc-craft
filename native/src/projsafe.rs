@@ -521,6 +521,7 @@ impl App {
         self.con_reset();
         self.read_stop();
         self.work_stop();
+        self.rest.fit = None;
         self.edw.seam.open = false; // seine Teile stammen aus dem alten Projekt
         let before = self.cur_mode();
         self.project = pr;

@@ -911,7 +911,27 @@ pub struct Output {
     pub warnings: Vec<Warn>,
     pub threads: Vec<ThreadInfo>,
     pub section_tools: Vec<Option<usize>>,
+    /// Formen, die (oder deren weitere Bearbeitung) dieses Programm nicht fräst
+    #[serde(skip)]
+    pub missed: Vec<Missed>,
 }
+
+/// Eine Form, bei der etwas nicht gefräst wird: Nummer in job.shapes, Hinweis dazu und Ø des Werkzeugs (mm)
+#[derive(Clone, Debug, PartialEq)]
+pub struct Missed {
+    pub shape: usize,
+    /// Schlüssel des Hinweises; „narrow“ = gefräst, aber der Fräser kommt nicht überall hin (dafür gibt es keinen Hinweis)
+    pub key: String,
+    pub text: String,
+    pub d: f64,
+    /// Stelle (mm), wenn es nicht die ganze Form ist
+    pub at: Option<P>,
+}
+
+/// Hinweise, nach denen eine Form nicht gefräst ist (die übrigen sagen nur, dass etwas anders läuft als gedacht)
+const MISSED: [&str; 25] = ["gcw.toolTooBig", "gcw.circleTooSmall", "gcw.skinTooThick", "gcw.chamferTool", "gcw.chamferWide", "gcw.roundTool", "gcw.faceEmpty",
+    "gcw.cboreShape", "gcw.cboreSmall", "gcw.vNeedsVbit", "gcw.vEmpty", "gcw.threadTool", "gcw.threadCircle", "gcw.threadSide", "gcw.thread.pitch", "gcw.thread.length",
+    "gcw.thread.toolTooBig", "gcw.thread.toolNoFit", "gcw.thread.small", "gcw.knifeMode", "gcw.slotTool", "gcw.slotOnly", "gcw.slotShallow", "gcw.slotDeep", "gcw.drillSize"];
 
 /// Bahn einer Form, an der eine Anfahrbahn vorbeikommen muss
 #[derive(Deserialize, Clone, Debug)]
@@ -964,6 +984,14 @@ struct Gen<'a> {
     both_ways: bool,
     /// Schleppmesser: wohin die Schneide gerade zeigt
     blade: P,
+    /// was nicht gefräst wird (Output::missed)
+    missed: Vec<Missed>,
+    /// V-Carve fräst mehrere Formen zusammen: ihre Nummern, für `missed`
+    together: Vec<usize>,
+    /// Formen, die das Restmaterial-Werkzeug (auch) gefräst hat
+    rested: HashSet<usize>,
+    /// Formen, deren Engstellen schon gesucht sind (`narrow`)
+    narrow_seen: HashSet<usize>,
 }
 
 fn to_machine(x: f64, y: f64) -> P {
@@ -1313,6 +1341,17 @@ impl Gen<'_> {
     }
     fn too_big(&mut self) {
         self.w("gcw.toolTooBig", &[("n", self.n.to_string()), ("d", js_num(self.tool_radius * 2.0))]);
+    }
+    /// Arme und Schlitze, in die der Fräser nicht hineinkommt (für das Fenster nach dem Rechnen, toolfit.rs)
+    /// `allow` = so weit bleiben die Bahnen noch von der Kontur weg
+    fn narrow(&mut self, k: usize, lines: &[&[P]], paths: &[(&[P], bool)], allow: f64) {
+        // jede Form nur einmal, nicht für jede Ebene wieder
+        if !self.narrow_seen.insert(k) {
+            return;
+        }
+        if let Some(at) = crate::toolfit::unreached(lines, paths, self.tool_radius, allow) {
+            self.missed.push(Missed { shape: k, key: "narrow".into(), text: String::new(), d: self.tool_radius * 2.0, at: Some(at) });
+        }
     }
     fn no_lead(&mut self) {
         self.w_once("gcw.leadNoRoom", &[("n", self.n.to_string())]);
@@ -2088,6 +2127,8 @@ impl Gen<'_> {
         if pieces == 0 {
             let line = format!("{}\n", self.c("gc.restNone", &[]));
             self.push(&line);
+        } else {
+            self.rested.insert(k);
         }
     }
 
@@ -2202,6 +2243,7 @@ impl Gen<'_> {
     /// nur die Wände und einen Streifen davor, so breit wie dieser Radius plus `CLEAR_OVERLAP`
     fn mill_vcarve(&mut self, list: &[usize], plug: bool, depth: f64, start: f64, center: bool, allow: f64, clear: Option<f64>) {
         const VSTEP: f64 = 0.12;
+        self.together = list.to_vec();
         let Some(tool) = self.tool.filter(|t| t.cone && t.angle > 0.0) else {
             return self.wn("gcw.vNeedsVbit");
         };
@@ -2641,7 +2683,10 @@ impl Gen<'_> {
         let passes = self.passes.clone();
         let extra = self.detour(passes.first().copied().unwrap_or(0.0));
         let region = Region::new(zone(outer, &islands, self.tool_radius + allow, dir));
-        let walls = pocket_wall_paths(outer, &islands, self.tool_radius + allow, dir).len();
+        let walls = pocket_wall_paths(outer, &islands, self.tool_radius + allow, dir);
+        let lines: Vec<&[P]> = std::iter::once(outer).chain(islands.iter().map(Vec::as_slice)).collect();
+        self.narrow(k, &lines, &walls.iter().map(|w| (w.pts.as_slice(), w.closed)).collect::<Vec<_>>(), allow);
+        let walls = walls.len();
         let plan = pocketlink::plan(paths, walls, &region, strategy, step, self.tool_radius * 2.0, extra);
         for (i, &z) in passes.iter().enumerate() {
             let prev_z = if i > 0 { passes[i - 1] } else { 0.0 };
@@ -2846,6 +2891,9 @@ impl Gen<'_> {
         }
         if loops.len() > 1 {
             self.w("gcw.split", &[("n", self.n.to_string()), ("parts", loops.len().to_string())]);
+        }
+        if !last {
+            self.narrow(self.cur_shape, &[&pts], &loops.iter().map(|l| (l.as_slice(), true)).collect::<Vec<_>>(), allow);
         }
         // Standard: außen gegen den Uhrzeigersinn, innen im Uhrzeigersinn; mit Vorgabe der Form die gewählte Richtung
         let inside = mode == "inside";
@@ -3725,7 +3773,7 @@ pub fn generate_full(job: &Job) -> Result<Output, String> {
         }
         None => job,
     };
-    let mut g = Gen { job, out: String::new(), tool_radius: 1.5, step_z: 1.5, feed_xy: 800.0, rpm: 12000.0, plunge: 300.0, ramp_tan: 0.0, passes: vec![], cur_lead: None, cur_shape: 0, reamer: false, tool: None, converted: false, pass_top: 0.0, skin_depth: None, level_last: None, warns: vec![], threads: vec![], sections: vec![], n: 0, skin_ignored: 0, both_ways: false, blade: crate::dragknife::START };
+    let mut g = Gen { job, out: String::new(), tool_radius: 1.5, step_z: 1.5, feed_xy: 800.0, rpm: 12000.0, plunge: 300.0, ramp_tan: 0.0, passes: vec![], cur_lead: None, cur_shape: 0, reamer: false, tool: None, converted: false, pass_top: 0.0, skin_depth: None, level_last: None, warns: vec![], threads: vec![], sections: vec![], n: 0, skin_ignored: 0, both_ways: false, blade: crate::dragknife::START, missed: vec![], together: vec![], rested: HashSet::new(), narrow_seen: HashSet::new() };
 
     // ---- Kopf ----
     let head = format!("G21 {}\nG90 {}\nG0 Z{} {}\n", g.c("gc.unitMm", &[]), g.c("gc.absolute", &[]), f2(SAFE_Z), g.c("gc.safeZ", &[]));
@@ -4164,6 +4212,13 @@ pub fn generate_full(job: &Job) -> Result<Output, String> {
                 let new = g.warns.split_off(known);
                 g.warns.extend(new.into_iter().filter(|w| !old.contains(&w.text)));
             }
+            let who = match std::mem::take(&mut g.together) {
+                l if l.is_empty() => vec![k % job.shapes.len()],
+                l => l,
+            };
+            for w in g.warns[known..].iter().filter(|w| MISSED.contains(&w.key.as_str())) {
+                g.missed.extend(who.iter().map(|&shape| Missed { shape, key: w.key.clone(), text: w.text.clone(), d: g.tool_radius * 2.0, at: None }));
+            }
             if adapts {
                 let own = g.out.split_off(mark);
                 let adapted = crate::feedadapt::adapt_feed(&own, g.tool_radius, job.feed_adapt.unwrap_or(100.0));
@@ -4268,7 +4323,10 @@ pub fn generate_full(job: &Job) -> Result<Output, String> {
         let w = g.warn_of("img.onlyLaser", &[("n", job.images.to_string())]);
         g.warns.insert(0, w);
     }
-    Ok(Output { gcode: g.out, warnings: g.warns, threads: g.threads, section_tools: g.sections })
+    // zu dick, aber das kleinere Restmaterial-Werkzeug hat die Form ganz gefräst: dann fehlt nichts
+    let rested = g.rested;
+    g.missed.retain(|m| !(matches!(m.key.as_str(), "gcw.toolTooBig" | "narrow") && rested.contains(&m.shape)));
+    Ok(Output { gcode: g.out, warnings: g.warns, threads: g.threads, section_tools: g.sections, missed: g.missed })
 }
 
 /// Zwei Zeilen sind „fast gleich“, wenn nur Zahlen um höchstens ein Tausendstel abweichen (X12.345 / X12.346).

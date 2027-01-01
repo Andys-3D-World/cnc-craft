@@ -1057,6 +1057,7 @@ impl App {
             let s = self.tx.tv("tl.mats.wrong", &[("for", catalogwin::ticks_text(&tools[i], &self.tx)), ("mat", self.tx.t(&format!("tl.mat.{material}")))]);
             ui.add(egui::Label::new(RichText::new(format!("⚠ {s}")).font(theme::font(9.4, W::Regular)).color(theme::WARNING)).wrap());
         }
+        self.fit_note(ui, &tools, def);
         let mut rest_pick = None;
         if let Some(rv) = &rest_value {
             let mut ropts = vec![];

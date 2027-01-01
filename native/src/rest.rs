@@ -22,6 +22,10 @@ pub struct Rest {
     /// Fenster „Meine Maschine melden“ und die Frage danach (okwin.rs)
     pub ok: Option<crate::okwin::OkWin>,
     pub ok_ask: Option<crate::okwin::Ask>,
+    /// „Das wird nicht gefräst“ und was davon zuletzt weggeklickt wurde (fitwin.rs)
+    pub fit: Option<crate::fitwin::FitWin>,
+    pub fit_seen: Vec<crate::toolfit::Row>,
+    pub fit_note: crate::fitwin::Note,
     /// Werkzeugreihe in der Zeichnung
     pub rack: crate::rackview::Rack,
     /// Fräsen + Laser: Felder und Messen des Laser-Kopfs (laserstepui.rs)
@@ -39,6 +43,7 @@ impl App {
         self.support_tip(ctx);
         self.ok_ask(ctx);
         self.ok_window(ctx);
+        self.fit_window(ctx);
         self.bug_window(ctx);
     }
 }

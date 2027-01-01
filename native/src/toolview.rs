@@ -4,7 +4,8 @@
 //! der App: cnc_craft_editor_options.showTools (ab Werk an), geschrieben nur in trial-settings.json.
 //! Fräse: Fräser der Form (toolId → aktives → erstes); Plasma: Schnitt der Form (Fuge, mindestens 0,3 mm). Laser und
 //! Plotter: nichts. Taschen sind ganz gefüllt (die Fläche wird abgetragen); wo der Fräser nicht hineinpasst, liegt der
-//! Umriss rot gestrichelt darüber (Style::Normal mit too_big in src-ui/lib.rs).
+//! Umriss rot gestrichelt darüber (Style::Normal mit too_big in src-ui/lib.rs) und ein rotes Ausrufezeichen, auch an
+//! Löchern, die beim Bohren deutlich größer werden (toolfit.rs).
 use crate::many;
 use crate::natstore::Store;
 use crate::polyoffset;
@@ -70,14 +71,18 @@ impl Tools {
     }
 }
 
-/// Bilder, Sperrzonen, „nicht fräsen“ und ausgeblendete Ebenen haben keine Fräserbreite (lookOf in view2dRust.ts)
+/// Bilder, Sperrzonen, „nicht fräsen“, ausgeblendete Ebenen und was der Laser in Schritt 2 macht, haben keine
+/// Fräserbreite (lookOf in view2dRust.ts)
 fn plain(s: &Value) -> bool {
     let on = |k: &str| s.get(k).is_some_and(|v| !v.is_null() && v.as_bool() != Some(false));
-    s.get("type").and_then(Value::as_str) == Some("image") || on("keepOut") || on("noMill") || crate::drawlayers::hidden(s) || crate::drawlayers::off(s)
+    s.get("type").and_then(Value::as_str) == Some("image") || on("keepOut") || on("noMill") || crate::laserstep::flag(s) || crate::drawlayers::hidden(s) || crate::drawlayers::off(s)
 }
 
 /// so viele Marken T1, T2 … im Bild; mehr wären ein Brei (und das Verteilen dauert bei Tausenden zu lange)
 const MOST_BADGES: usize = 300;
+
+/// so viele Ausrufezeichen im Bild
+const MOST_MARKS: usize = 300;
 
 /// Gibt es bei dieser Maschinen-Art Bänder?
 fn has_bands(mode: &str) -> bool {
@@ -246,6 +251,19 @@ pub struct BandArea {
     pub pocket: Vec<[f32; 2]>,
     /// Fräser passt nicht: Umriss, rot gestrichelt
     pub no_fit: Vec<Vec<[f64; 2]>>,
+    /// Fräser passt nicht oder bohrt viel zu groß: hier steht ein Ausrufezeichen
+    pub mark: Option<[f64; 2]>,
+}
+
+/// Kreis, in den der Fräser nicht passt oder der beim Bohren viel größer wird
+fn circle_misfit(s: &Value, d: f64) -> bool {
+    let Some(w) = s.get("w").and_then(Value::as_f64).filter(|_| s.get("type").and_then(Value::as_str) == Some("circle")) else { return false };
+    let hole = 2.0 * w.abs() / MM_TO_PX;
+    match s.get("millingMode").and_then(Value::as_str) {
+        Some("inside" | "pocket") => crate::toolfit::too_thick(hole, d),
+        Some("drill") => crate::toolfit::drills_bigger(hole, d),
+        _ => false,
+    }
 }
 
 /// `tabs`: Art der Haltestege wie look.tabs in src/view2dRust.ts ("mill" mit Höhe, "plasma" ohne)
@@ -281,6 +299,10 @@ pub fn band_area(s: &Value, d: f64, col: Color32, tabs: &str) -> BandArea {
                 a.no_fit.push(l);
             }
         }
+    }
+    // ohne Höhe der Stege ist es Plasma: dort gibt es kein „passt nicht hinein“ beim Bohren
+    if !a.no_fit.is_empty() || (tabs == "mill" && circle_misfit(s, d)) {
+        a.mark = shapes::shape_bounds(s).map(|b| [(b.min_x + b.max_x) / 2.0, (b.min_y + b.max_y) / 2.0]);
     }
     if m == "outside" || m == "inside" {
         if let Some((ring, _)) = paths.iter().find(|(p, c)| *c && p.len() > 2) {
@@ -507,6 +529,13 @@ pub fn paint(p: &egui::Painter, view: &View, vr: Rect, mode: &str, shapes_: &[Va
             p.extend(egui::Shape::dashed_line(&l, Stroke::new(2.5, hex("#ff4d4d")), 6.0, 4.0));
         }
     }
+    // immer gleich groß: an einem kleinen Loch wäre der Umriss allein nicht zu sehen
+    let marks = cache.areas.iter().filter_map(|a| a.mark).map(scr).filter(|q| vr.contains(*q));
+    for q in marks.take(MOST_MARKS) {
+        p.circle_filled(q, 8.0, hex("#e03131"));
+        p.circle_stroke(q, 8.0, Stroke::new(1.2, Color32::WHITE));
+        p.text(q, egui::Align2::CENTER_CENTER, "!", crate::theme::font(12.0, crate::theme::W::Bold), Color32::WHITE);
+    }
     if mode == "laser" || mode == "plasma" || mode == "lathe" || mode == "plotter" {
         return;
     }
@@ -548,6 +577,22 @@ mod tests {
 
     fn tri_area(t: &[[f32; 2]]) -> f64 {
         t.chunks(3).map(|c| (((c[1][0] - c[0][0]) * (c[2][1] - c[0][1]) - (c[2][0] - c[0][0]) * (c[1][1] - c[0][1])) as f64 / 2.0).abs()).sum()
+    }
+
+    #[test]
+    fn a_cutter_that_does_not_fit_gets_a_mark() {
+        let c = |dia: f64, m: &str| json!({"type": "circle", "x": 40, "y": 30, "w": dia, "h": dia, "millingMode": m});
+        let mark = |s: &Value, tabs: &str| band_area(s, 8.0, Color32::WHITE, tabs).mark;
+        for m in ["inside", "pocket", "drill"] {
+            assert_eq!(mark(&c(4.0, m), "mill"), Some([40.0, 30.0]), "{m}");
+            assert_eq!(mark(&c(12.0, m), "mill"), None, "{m}");
+        }
+        // exactly as big: too thick for a circle, right for drilling
+        assert!(mark(&c(8.0, "inside"), "mill").is_some() && mark(&c(8.0, "drill"), "mill").is_none());
+        assert!(mark(&c(4.0, "outside"), "mill").is_none() && mark(&c(4.0, "on-line"), "mill").is_none());
+        assert!(mark(&c(4.0, "drill"), "plasma").is_none());
+        let slot = json!({"type": "polyline", "closed": true, "millingMode": "inside", "x": 0, "y": 0, "w": 60, "h": 10, "points": [{"x": 0, "y": 0}, {"x": 60, "y": 0}, {"x": 60, "y": 10}, {"x": 0, "y": 10}]});
+        assert_eq!(mark(&slot, "mill"), Some([30.0, 5.0]));
     }
 
     #[test]

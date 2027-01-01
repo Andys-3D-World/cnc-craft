@@ -15,7 +15,7 @@ fn read(st: &Settings, key: &str) -> Value {
 
 /// Ergebnis ohne G-Code mit dieser Meldung
 fn none(msg: String, warnings: Vec<String>) -> Made {
-    Made { gcode: None, warnings, notes: vec![], none: msg, nut: vec![], section_tools: vec![], threads: vec![] }
+    Made { gcode: None, warnings, notes: vec![], none: msg, nut: vec![], section_tools: vec![], threads: vec![], missed: vec![] }
 }
 
 fn refusal(why: &str, tx: &Texts) -> String {
@@ -102,7 +102,7 @@ pub fn lathe(shapes: &[Value], st: &Settings, tx: &Texts) -> Made {
         notes.clear();
     }
     let msg = if gcode.is_some() { String::new() } else { warnings.first().cloned().unwrap_or_else(|| tx.raw("gcw.noObjects")) };
-    Made { gcode, warnings, notes, none: msg, nut: vec![], section_tools: vec![], threads: vec![] }
+    Made { gcode, warnings, notes, none: msg, nut: vec![], section_tools: vec![], threads: vec![], missed: vec![] }
 }
 
 /// Plotter-Einstellungen (initPlotter)
@@ -157,7 +157,7 @@ pub fn plotter_gcode(shapes: &[Value], bed: [f64; 2], st: &Settings, tx: &Texts)
         Err(no) => return none(no, vec![]),
     };
     match out.text {
-        Some(t) if !t.is_empty() => Made { gcode: Some(t), warnings: out.warnings, notes: vec![], none: String::new(), nut: vec![], section_tools: vec![], threads: vec![] },
+        Some(t) if !t.is_empty() => Made { gcode: Some(t), warnings: out.warnings, notes: vec![], none: String::new(), nut: vec![], section_tools: vec![], threads: vec![], missed: vec![] },
         _ => none(out.warnings.first().cloned().unwrap_or_else(|| tx.raw("gcw.noObjects")), out.warnings),
     }
 }

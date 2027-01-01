@@ -42,6 +42,7 @@ const WINDOWS: &[(&str, &str)] = &[
     ("native-node-graph", "nodes"),
     // Bearbeitungen
     ("ops-assign", "mill"),
+    ("nat-fit", "mill"),
     ("inlay-dlg", "vcarve"),
     ("photo-vcarve", "vcarve"),
     ("native-ridge", "vcarve"),

@@ -258,6 +258,7 @@ impl App {
             None => {
                 let snap = self.work_snap();
                 let shown = self.shown_later("rd.save", snap, |snap| snap.job().make(), |app, _, made, shown| {
+                    app.fit_say(made.as_ref(), made.as_ref().is_ok_and(|m| m.gcode.is_some()), true);
                     let made = match made {
                         Ok(m) => m,
                         Err(r) => {
