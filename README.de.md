@@ -6,7 +6,7 @@ Open-Source-Programm für **Laser, CNC-Fräse und Plasma** (auch für Schneide- 
 die Drehbank) – Design, CAM und Maschinensteuerung in einem, kein Wechseln mehr zwischen drei Programmen.
 Läuft auf macOS, Windows und Linux. In Rust geschrieben, gezeichnet von der Grafikkarte, ohne Web-Ansicht.
 
-**Status: 0.7.3 Beta** – seit 0.6.0 ein eigenes Programm ohne Web-Ansicht. Bitte testen, Fehler melden, und Maschinen zuerst ohne Werkstück / mit wenig Leistung ausprobieren.
+**Status: 0.7.4 Beta** – seit 0.6.0 ein eigenes Programm ohne Web-Ansicht. Bitte testen, Fehler melden, und Maschinen zuerst ohne Werkstück / mit wenig Leistung ausprobieren.
 
 ![CNC Craft – Zeichnen und Fräsbahnen](docs/screenshots/01-design-fraese.png)
 
@@ -64,6 +64,7 @@ Läuft auf macOS, Windows und Linux. In Rust geschrieben, gezeichnet von der Gra
 - Zweiseitig fräsen: Vorderseite, Werkstück auf Passstiften wenden, Rückseite (2,5D und 3D-Modelle)
 - G-Code-Dateien für GRBL, LinuxCNC, Mach3 und Mach4, in Millimeter oder Zoll; eigene G-Code-Zeilen am Anfang, dazwischen und am Ende
 - Platinen aus Gerber- und Bohrdateien: Isolationsbahnen, Löcher, Kontur
+- Sagt vor dem Start, wenn ein Fräser zu dick für ein Loch ist oder nicht in Lücken kommt, und nennt einen passenden
 - 3D-Fräsen aus 3D-Modellen und Reliefs aus Bildern oder Text (Schruppen und Schlichten, ganz oder nur gewählte Flächen), automatisch in Ausschnitte, Löcher und Taschen zerlegen,
   Rohteil beidseitig planen
 - **Drehachse beim Fräsen** (entlang X oder Y): Gravieren, Konturen, Taschen, V-Carve und Bohren auf runden Teilen;

@@ -62,10 +62,10 @@ jobs:
           exit $bad
         working-directory: native
       - name: Tests (ohne Maschine)
-        if: inputs.tests == '' && (matrix.name == 'linux' || matrix.name == 'windows')
+        # Windows: siehe unten „windows-tests“
+        if: inputs.tests == '' && matrix.name == 'linux'
         continue-on-error: true
-        # die Schein-Boards laufen in echter Zeit: auf den kleinen Windows-Rechnern ein Test nach dem anderen
-        run: cargo test --release --locked ${{ matrix.name == 'windows' && '-- --test-threads=1' || '' }}
+        run: cargo test --release --locked
         working-directory: native
       - name: Pakete bauen
         if: inputs.tests == ''
@@ -104,6 +104,40 @@ jobs:
           name: cnc-craft-native-${{ matrix.name }}
           path: out/
           retention-days: 7
+
+  # Die Schein-Boards laufen in echter Zeit, darum auf den kleinen Windows-Rechnern ein Test nach dem anderen. Alle auf einem
+  # Rechner brauchten über zweieinhalb Stunden: jeder von vieren nimmt jeden vierten Test. Rot heißt hier wirklich: ein Test ging schief
+  windows-tests:
+    if: inputs.tests == ''
+    strategy:
+      fail-fast: false
+      matrix:
+        part: [0, 1, 2, 3]
+    runs-on: windows-latest
+    steps:
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262  # v4.4.0
+        with:
+          persist-credentials: false
+      - uses: dtolnay/rust-toolchain@683b588c487a69d01f6c6ddf40f036ff682cc2c8  # master, 16.10.2026
+        with:
+          toolchain: stable
+      - uses: swatinem/rust-cache@d1527c8f67ef9af357290475d4af4b0fab8f12e0  # v2.9.3
+        with:
+          workspaces: ./native -> target
+          save-if: ${{ matrix.part == 0 }}
+      - name: Tests (ohne Maschine), Teil ${{ matrix.part }} von 0 bis 3
+        shell: bash
+        env:
+          PART: ${{ matrix.part }}
+        run: |
+          set -o pipefail
+          cargo test --release --locked -- --list --format terse | tr -d '\r' | sed -n 's/: test$//p' > "$RUNNER_TEMP/all.txt"
+          awk -v p="$PART" 'NR % 4 == p' "$RUNNER_TEMP/all.txt" > "$RUNNER_TEMP/part.txt"
+          echo "alle: $(wc -l < "$RUNNER_TEMP/all.txt"), dieser Teil: $(wc -l < "$RUNNER_TEMP/part.txt")"
+          test -s "$RUNNER_TEMP/part.txt"
+          # höchstens 100 Namen je Aufruf: eine Befehlszeile fasst unter Windows nur 32.000 Zeichen
+          xargs -n 100 cargo test --release --locked -- --test-threads=1 --exact < "$RUNNER_TEMP/part.txt"
+        working-directory: native
 
   # dasselbe .deb als Flatpak, zur Probe eingerichtet und gestartet
   flatpak:

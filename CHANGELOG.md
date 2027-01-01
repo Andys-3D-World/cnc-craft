@@ -2,6 +2,8 @@
 
 ## Next version (unreleased)
 
+## 0.7.4 Beta
+
 **New**
 - **Extras: *Mill a circuit board*.** The window for circuit boards used to open only when a Gerber file was dropped onto the program, so it was hard to find. Now it has its own entry with a picture under *Extras*, and searching for "gerber" or "kicad" finds it. It opens without a file and says what it needs (issue #49).
 - **Linux: choose between Wayland and X11.** Files cannot be dropped onto the window under Wayland, because the window library we use does not support that yet. *Set up → Program* now has *Window system*: with *X11 (XWayland)* dropping files works, *Automatic* stays as it was. It applies from the next start, and the page shows what is in use. If the choice does not exist on the computer or no window opens with it, the program goes back to *Automatic* (issue #48). The Flatpak may now use X11 next to Wayland for this. Not tried on a real Wayland desktop yet.

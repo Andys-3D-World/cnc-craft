@@ -6,7 +6,7 @@ Free, open-source software for **laser engravers, CNC routers and plasma cutters
 as a first stage, lathes) – design, CAM and machine control in one app, so you no longer switch between three programs.
 Runs on macOS, Windows and Linux. Written in Rust, drawn by the graphics card, without a web view.
 
-**Status: 0.7.3 Beta** – a program of its own without a web view since 0.6.0. Please test, report bugs, and try machines without a workpiece / at low power first.
+**Status: 0.7.4 Beta** – a program of its own without a web view since 0.6.0. Please test, report bugs, and try machines without a workpiece / at low power first.
 
 ![CNC Craft – drawing and toolpaths](docs/screenshots/en/01-design-router.png)
 
@@ -61,6 +61,7 @@ Runs on macOS, Windows and Linux. Written in Rust, drawn by the graphics card, w
 - Two-sided milling: front, turn the workpiece over on dowel pins, back (2.5D and 3D models)
 - G-code files for GRBL, LinuxCNC, Mach3 and Mach4, in millimetres or inches; own G-code lines at the start, in between and at the end
 - Circuit boards from Gerber and drill files: isolation paths, holes, outline
+- Says before the start when a cutter is too thick for a hole or does not get into gaps, and names one that fits
 - 3D milling from 3D models and reliefs from images or text (roughing and finishing, whole or selected faces only), automatic split into cut-outs, holes and pockets,
   face stock on both sides
 - **Rotary axis for milling** (along X or Y): engrave, contours, pockets, V-carve and drilling on round parts;
