@@ -73,17 +73,57 @@ pub fn everywhere(key: &str) -> Vec<String> {
     v
 }
 
-/// Sprache aus der Umgebung (LANG, LC_ALL …), sonst Englisch
+/// Sprache des Systems, solange noch keine gewählt ist (erster Start); gibt es sie hier nicht, Englisch
 pub fn system_lang() -> String {
-    for k in ["LC_ALL", "LC_MESSAGES", "LANG"] {
-        if let Ok(v) = std::env::var(k) {
-            let l = v.get(..2).unwrap_or("").to_ascii_lowercase();
-            if LANGS.iter().any(|(c, _)| *c == l) {
-                return l;
-            }
+    first_known(os_langs().iter().map(String::as_str)).unwrap_or("en").into()
+}
+
+/// Die erste Sprache der Liste, die es hier gibt. Nur das Kürzel vorne zählt: „de-AT“, „pt_BR.UTF-8“, „zh-Hans-CN“
+fn first_known<'a>(list: impl IntoIterator<Item = &'a str>) -> Option<&'static str> {
+    list.into_iter().find_map(|v| {
+        let l = v.split(['-', '_', '.', '@']).next().unwrap_or("").to_ascii_lowercase();
+        LANGS.iter().find(|(c, _)| *c == l).map(|(c, _)| *c)
+    })
+}
+
+/// Was das System sagt, das Wichtigste zuerst. Windows und Mac setzen für Programme mit Fenster kein LANG: dort die
+/// Einstellung selbst fragen, die Umgebung nur noch danach
+fn os_langs() -> Vec<String> {
+    #[allow(unused_mut)]
+    let mut v: Vec<String> = Vec::new();
+    #[cfg(target_os = "macos")]
+    v.extend(objc2_foundation::NSLocale::preferredLanguages().iter().map(|l| l.to_string()));
+    #[cfg(windows)]
+    {
+        #[link(name = "kernel32")]
+        extern "system" {
+            fn GetUserDefaultUILanguage() -> u16;
         }
+        // Anzeigesprache von Windows, dieselbe Abfrage wie im Installer. SAFETY: keine Zeiger, gibt nur eine Zahl zurück
+        v.push(from_langid(unsafe { GetUserDefaultUILanguage() }).into());
     }
-    "en".into()
+    v.extend(["LC_ALL", "LC_MESSAGES", "LANG"].iter().filter_map(|k| std::env::var(k).ok()));
+    v
+}
+
+/// Kürzel zur Sprachnummer von Windows: die unteren 10 Bit sind die Sprache, darüber steht das Land (0x0407 Deutschland,
+/// 0x0807 Schweiz). Nummern aus der Windows-Doku „Language Identifier Constants“. Leer = gibt es hier nicht
+#[cfg(any(windows, test))]
+fn from_langid(id: u16) -> &'static str {
+    match id & 0x3ff {
+        0x04 => "zh",
+        0x05 => "cs",
+        0x07 => "de",
+        0x09 => "en",
+        0x0a => "es",
+        0x0c => "fr",
+        0x10 => "it",
+        0x13 => "nl",
+        0x15 => "pl",
+        0x16 => "pt",
+        0x1f => "tr",
+        _ => "",
+    }
 }
 
 /// eine Kopie kostet nichts: die Texte selbst gibt es nur einmal
@@ -233,6 +273,38 @@ mod tests {
         }
         assert!(seen > 3000, "{seen}");
         assert!(missing.is_empty(), "{missing:?}");
+    }
+
+    /// Erster Start: die erste Sprache des Systems, die es hier gibt
+    #[test]
+    fn system_language_is_recognised() {
+        let f = |l: &[&str]| first_known(l.iter().copied()).unwrap_or("en");
+        // Mac und Windows mit Bindestrich, Linux mit Unterstrich und Zeichensatz
+        for (v, l) in [("de-DE", "de"), ("de-AT", "de"), ("nl", "nl"), ("zh-Hans-CN", "zh"), ("pt_BR.UTF-8", "pt"), ("tr_TR@euro", "tr"), ("EN-us", "en")] {
+            assert_eq!(f(&[v]), l, "{v}");
+        }
+        // gibt es nicht: die nächste der Liste, sonst Englisch
+        assert_eq!(f(&["sv-SE", "fr-FR", "de-DE"]), "fr");
+        for v in ["sv-SE", "C.UTF-8", "POSIX", "", "csb-PL", "–"] {
+            assert_eq!(f(&[v]), "en", "{v}");
+        }
+        assert_eq!(f(&[]), "en");
+        assert!(LANGS.iter().any(|(c, _)| *c == system_lang()));
+    }
+
+    /// Jede eingebaute Sprache hat ihre Nummer von Windows; eine neue Sprache muss auch in `from_langid`
+    #[test]
+    fn windows_numbers_cover_every_language() {
+        for (id, l) in [(0x0407, "de"), (0x0807, "de"), (0x0409, "en"), (0x0809, "en"), (0x0804, "zh"), (0x040c, "fr"), (0x0c0a, "es"), (0x0410, "it"), (0x0413, "nl"), (0x0813, "nl"), (0x0415, "pl"), (0x0416, "pt"), (0x0816, "pt"), (0x0405, "cs"), (0x041f, "tr")] {
+            assert_eq!(from_langid(id), l, "{id:#06x}");
+        }
+        for (l, _) in LANGS {
+            assert!((0..0x400).any(|id| from_langid(id) == l), "{l}");
+        }
+        // Schwedisch, Japanisch und die Nummer für „ohne eigene Nummer“
+        for id in [0x041d, 0x0411, 0x1000, 0] {
+            assert_eq!(first_known([from_langid(id)]), None, "{id:#06x}");
+        }
     }
 
     #[test]

@@ -31,6 +31,7 @@
 - **Circuit boards: the bottom side is chosen by itself** also when its file is added later and the board has no top side.
 - **A dropped file is no longer hidden behind the start window.** If the recent projects were still open, they covered what the file had opened.
 - **Windows: the installer is no longer in German on every other system.** It now follows the language of Windows: English, German, French, Spanish, Italian, Dutch, Portuguese, Chinese and Turkish. For every other language it uses English (issue #50, thanks to MisterMakerNL).
+- **The first start is in your language on Windows and macOS too.** Since 0.6.0 the program started in English there, whatever the computer was set to. Now it takes the language of the system if it is one of the eleven it knows, otherwise English. On a Mac with several languages it is the first one in the list it knows. Installations that have already been started keep their language; it is changed at the top right as before.
 
 **Security**
 - **Linux: fix in a library for messages between programs (zbus, RUSTSEC-2026-0752).** In rare cases it could block the program for good.
