@@ -2,6 +2,19 @@
 
 ## Next version (unreleased)
 
+**New**
+- **Extras: *Mill a circuit board*.** The window for circuit boards used to open only when a Gerber file was dropped onto the program, so it was hard to find. Now it has its own entry with a picture under *Extras*, and searching for "gerber" or "kicad" finds it. It opens without a file and says what it needs (issue #49).
+- **Linux: choose between Wayland and X11.** Files cannot be dropped onto the window under Wayland, because the window library we use does not support that yet. *Set up → Program* now has *Window system*: with *X11 (XWayland)* dropping files works, *Automatic* stays as it was. It applies from the next start, and the page shows what is in use. If the choice does not exist on the computer or no window opens with it, the program goes back to *Automatic* (issue #48). The Flatpak may now use X11 next to Wayland for this. Not tried on a real Wayland desktop yet.
+
+**Improved**
+- **Circuit boards: the window says what is wrong.** On a laser bed or with a file that cannot be read, nothing seemed to happen, because the reason was only in the console. Now the window always opens and shows it, and a button switches the bed to the router (issue #49).
+
+**Fixed**
+- **Import: circuit board files were missing from the dialog.** Gerber files, drill files and ZIP files can now be chosen there, not only dropped onto the window (issue #49).
+- **Circuit boards: holes from drill files in Gerber format.** KiCad can write the drill file as Gerber too. Such a file was listed as *Holes*, but not one hole was taken over. Now round holes and slots arrive like those from a normal drill file. Slots also have round ends in the preview.
+- **Circuit boards: the bottom side is chosen by itself** also when its file is added later and the board has no top side.
+- **A dropped file is no longer hidden behind the start window.** If the recent projects were still open, they covered what the file had opened.
+
 ## 0.7.3 Beta
 
 **New**

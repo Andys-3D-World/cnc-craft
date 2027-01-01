@@ -11,12 +11,12 @@ const OLD: &[&str] = &[
     "mandala", "puzzle", "keychain", "frame", "gear", "hinge", "joint", "metalPart", "tubeCut", "wingRibs", "scale", "vent", "holePatterns", "own", "qrCode", "label",
     // extras
     "nest", "panelPlan", "strips", "scrapCut", "traceShape", "surface", "shapeLib", "serial", "dimNames", "nodeGraph", "printCut", "photoScan", "samplePics", "fontTest", "texture", "surfPattern", "ridge",
-    "moulding", "twistRod", "roundBar", "materialTest", "testCard", "plasmaTest", "squareCheck", "partTurn", "spindleWarm", "upkeep", "view3d", "stlExport",
+    "moulding", "twistRod", "roundBar", "materialTest", "testCard", "plasmaTest", "squareCheck", "partTurn", "spindleWarm", "upkeep", "view3d", "stlExport", "pcb",
 ];
 
 #[test]
 fn no_entry_got_lost() {
-    assert_eq!(OLD.len(), 92);
+    assert_eq!(OLD.len(), 93);
     let gens = crate::gens::GenWin::new(|_| None);
     let names: Vec<&str> = entries().map(|e| e.2 .0).collect();
     for n in OLD {
@@ -26,7 +26,7 @@ fn no_entry_got_lost() {
         assert!(!names[..i].contains(n), "{n} is there twice");
         assert!(crate::shell::command_works(&gens, n), "{n} opens nothing");
         assert!(crate::cmdsearch::CMDS.contains(n), "{n} is missing in the command search");
-        assert!(crate::appicons::ICONS.iter().any(|x| x.0 == *n) || ["photoScan", "panelPlan", "layerOrnament", "holePatterns"].contains(n), "{n} has no sign");
+        assert!(crate::appicons::ICONS.iter().any(|x| x.0 == *n) || ["photoScan", "panelPlan", "layerOrnament", "holePatterns", "pcb"].contains(n), "{n} has no sign");
     }
     // every generator of the program is in one of the two lists
     for g in crate::gens::all() {
@@ -87,7 +87,7 @@ fn search_finds_related_words() {
         ("de", "Barcode", "qrCode"), ("de", "barc", "qrCode"), ("de", "strich", "qrCode"), ("de", "zahn", "gear"), ("de", "gt2", "gear"), ("de", "Aufkleber", "printCut"), ("de", "print & cut", "printCut"),
         ("de", "Kiste", "boxgen"), ("de", "Box", "boxgen"), ("de", "vogel", "birdhouse"), ("de", "nema17", "holePatterns"), ("de", "biene", "gardenHouse"), ("de", "schlüsselbrett", "coatRack"),
         ("de", "3d druck", "stlExport"), ("de", "handy", "phoneStand"), ("de", "teelicht", "teaLight"), ("de", "wartung", "upkeep"), ("de", "opfer", "surface"),
-        ("en", "barcode", "qrCode"), ("en", "sticker", "printCut"), ("en", "cake", "tierStand"), ("en", "dowel", "roundBar"), ("en", "cog", "gear"),
+        ("en", "barcode", "qrCode"), ("en", "sticker", "printCut"), ("en", "cake", "tierStand"), ("en", "dowel", "roundBar"), ("en", "cog", "gear"), ("en", "gerber", "pcb"), ("en", "kicad", "pcb"), ("de", "leiterplatte", "pcb"), ("de", "gerber", "pcb"),
         ("fr", "code-barres", "qrCode"), ("fr", "noël", "ornament"), ("fr", "noel", "ornament"), ("es", "código de barras", "qrCode"), ("it", "orologio", "wallClock"), ("nl", "streepjes", "qrCode"), ("pl", "kreskowy", "qrCode"), ("pl", "zegar", "wallClock"),
     ] {
         assert_eq!(first(lang, q), Some(want), "{lang} {q:?}");

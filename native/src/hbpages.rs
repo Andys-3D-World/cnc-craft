@@ -166,7 +166,7 @@ pub const CHAPTERS: &[Chapter] = &[
             p("roundbar", "roundBar"),
             p("lathe", ""),
             p("plotter", ""),
-            p("pcb", ""),
+            p("pcb", "pcb"),
             p("sim", "page:sim"),
             p("costs", "x:cost"),
         ],

@@ -12,7 +12,7 @@ pub struct A9 {
 
 /// Befehle aus den Leisten, die das Paket bedient
 pub fn works(name: &str) -> bool {
-    crate::imgtools::WORKS.contains(&name)
+    name == "pcb" || crate::imgtools::WORKS.contains(&name)
 }
 
 impl App {
@@ -25,6 +25,10 @@ impl App {
 
     /// Befehl aus einer Leiste; false = nicht von hier
     pub(crate) fn a9_command(&mut self, name: &str) -> bool {
+        if name == "pcb" {
+            self.pcb_open();
+            return true;
+        }
         self.img_tool(name)
     }
 }

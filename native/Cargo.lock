@@ -837,6 +837,7 @@ dependencies = [
  "unicode-normalization",
  "ureq",
  "wasmtime",
+ "winit",
  "winresource",
 ]
 

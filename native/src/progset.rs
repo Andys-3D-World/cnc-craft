@@ -104,6 +104,8 @@ impl App {
         let auto_was = auto;
         let mut upd = crate::updater::prefs(&Settings::load());
         let upd_was = upd;
+        let mut sys = crate::winsys::load(&Settings::load());
+        let sys_was = sys;
         {
             let tx = &self.tx;
             use crate::pagelook::{self as look, section, set_row, toggle};
@@ -149,6 +151,18 @@ impl App {
                 set_row(ui, &tx.t("start.atStart"), &tx.t("nat.prog.startHint"), 40.0, |ui| toggle(ui, &mut at_start));
                 set_row(ui, &tx.t("upd.auto"), "", 40.0, |ui| toggle(ui, &mut upd.auto));
                 set_row(ui, &tx.t("upd.betas"), "", 40.0, |ui| toggle(ui, &mut upd.betas));
+                // nur Linux: Wayland oder X11 (winsys.rs)
+                if crate::winsys::here() {
+                    let name = |s: crate::winsys::Sys| if s == crate::winsys::Sys::Auto { tx.t("nat.prog.winAuto") } else { s.name().to_string() };
+                    let hint = tx.tv("nat.prog.winSysHint", &[("name", crate::winsys::now().name().to_string())]);
+                    set_row(ui, &tx.t("nat.prog.winSys"), &hint, 180.0, |ui| {
+                        crate::controls::combo("prog-winsys").selected_text(name(sys)).width(170.0).show_ui(ui, |ui| {
+                            for s in crate::winsys::ALL {
+                                ui.selectable_value(&mut sys, s, name(s));
+                            }
+                        });
+                    });
+                }
             });
             // beim Verbinden (connauto.rs): Bett lesen, Referenzfahrt nur nach Rückfrage
             section(ui, &mut self.icons, "plug", &tx.t("nat.prog.sec.conn"), |ui| {
@@ -196,6 +210,9 @@ impl App {
         }
         if upd.auto != upd_was.auto {
             crate::updater::save_pref("auto", upd.auto.into());
+        }
+        if sys != sys_was {
+            store_keys(self, &[(crate::winsys::KEY, sys.id().into())]);
         }
         if upd.betas != upd_was.betas {
             crate::updater::save_pref("betas", upd.betas.into());

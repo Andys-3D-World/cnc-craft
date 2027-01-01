@@ -26,7 +26,15 @@ pub struct PcbWin {
     view: Option<(f32, egui::Vec2)>,
     /// Eingabetexte der Zahlenfelder
     texts: Vec<String>,
+    /// Dateien, mit denen nichts anzufangen war (schon übersetzt), und wann die letzte kam
+    notes: Vec<String>,
+    noted: Option<Instant>,
+    /// Stand der Einstellungen, als `tools` gelesen wurde (natstore::rev)
+    rev: u64,
 }
+
+/// So viele Meldungen zu unlesbaren Dateien stehen höchstens im Fenster (alle stehen in der Konsole)
+const NOTES: usize = 4;
 
 impl PcbWin {
     fn new(files: Vec<PcbFile>, tx: &Texts) -> Self {
@@ -37,7 +45,45 @@ impl PcbWin {
         core.auto_side();
         core.board_and_holes(&tools);
         let texts = pc::NUMS.iter().map(|(k, _, _)| crate::jsmath::js_num(core.on(k))).collect();
-        PcbWin { core, tools, run: 0, rx: None, due: Some(Instant::now()), view: None, texts }
+        PcbWin { core, tools, run: 0, rx: None, due: Some(Instant::now()), view: None, texts, notes: vec![], noted: None, rev: crate::natstore::rev() }
+    }
+    /// weitere Dateien dazu
+    fn add(&mut self, files: Vec<PcbFile>) {
+        // Meldungen von vorhin sind erledigt; was zusammen hineingezogen wurde, bleibt zusammen stehen
+        if self.noted.is_some_and(|t| t.elapsed() > Duration::from_secs(2)) {
+            self.notes.clear();
+        }
+        self.core.more(files);
+        self.core.auto_side();
+        self.view = None;
+        self.due = Some(Instant::now() + Duration::from_millis(250));
+    }
+    fn note(&mut self, text: String) {
+        self.add(vec![]);
+        if !self.notes.contains(&text) && self.notes.len() < NOTES {
+            self.notes.push(text);
+        }
+        self.noted = Some(Instant::now());
+    }
+    /// Werkzeuge neu lesen, wenn sich die Bibliothek geändert hat (zum Beispiel ein V-Stichel angelegt, während das Fenster
+    /// offen ist)
+    fn fresh_tools(&mut self, tx: &Texts) {
+        let rev = crate::natstore::rev();
+        if rev == self.rev {
+            return;
+        }
+        self.rev = rev;
+        let tools = Libs::load(&Settings::load(), tx).tools.items;
+        if tools != self.tools {
+            // der erste V-Stichel: gleich nehmen statt des Notbehelfs von vorher
+            let has_v = |l: &[Value]| l.iter().any(|t| t["type"] == "vbit");
+            if has_v(&tools) && !has_v(&self.tools) {
+                self.core.o.insert("isoTool".into(), json!(""));
+            }
+            self.core.o = pc::opts(Some(&Value::Object(self.core.o.clone())), &tools);
+            self.tools = tools;
+            self.due = Some(Instant::now());
+        }
     }
     fn busy(&self) -> bool {
         self.rx.is_some()
@@ -83,6 +129,8 @@ enum Act {
     Insert,
     Close,
     More,
+    /// dieses Bett zum Fräs-Bett machen
+    ToMill,
 }
 
 impl App {
@@ -99,30 +147,50 @@ impl App {
         if !pcb_ext && !drill_nc {
             return false;
         }
-        if !mill {
-            self.log(self.tx.t("pcb.onlyMill"));
-            return true;
-        }
+        // Das Fenster geht in jedem Fall auf und sagt, was nicht passt (Issue #49: vorher stand es nur in der Konsole, und es
+        // sah aus, als täte das Programm nichts)
         match pc::files_from(name, bytes) {
             Err(e) => {
                 let m = if e == "zip" { self.tx.t("m3d.errZip") } else { self.tx.t("svg.errTooBig") };
-                self.log(format!("{} {name}: {m}", self.tx.t("imp.error")));
+                self.pcb_note(format!("{} {name}: {m}", self.tx.t("imp.error")));
             }
-            Ok(files) if files.is_empty() => self.log(self.tx.tv("pcb.notPcb", &[("name", name.to_string())])),
+            Ok(files) if files.is_empty() => self.pcb_note(self.tx.tv("pcb.notPcb", &[("name", name.to_string())])),
             Ok(files) => match &mut self.a9.pcb {
-                Some(w) => {
-                    w.core.more(files);
-                    w.view = None;
-                    w.due = Some(Instant::now() + Duration::from_millis(250));
-                }
+                Some(w) => w.add(files),
                 None => self.a9.pcb = Some(PcbWin::new(files, &self.tx)),
             },
         }
         true
     }
 
+    /// Meldung zu einer Datei: in die Konsole und ins Fenster
+    fn pcb_note(&mut self, text: String) {
+        self.log(text.clone());
+        self.pcb_open();
+        if let Some(w) = &mut self.a9.pcb {
+            w.note(text);
+        }
+    }
+
+    /// „Extras → Platine fräsen“: das Fenster, noch ohne Dateien
+    pub(crate) fn pcb_open(&mut self) {
+        if self.a9.pcb.is_none() {
+            self.a9.pcb = Some(PcbWin::new(vec![], &self.tx));
+        }
+    }
+
+    /// wie ein Klick auf „Fräse“ oben rechts; ein Fräs-Bett in Schritt 2 („Lasern“) geht zurück zu Schritt 1
+    fn pcb_to_mill(&mut self) {
+        if self.project.laser_step() {
+            self.step_show(false);
+        } else {
+            self.set_machine_mode("mill");
+        }
+    }
+
     pub(crate) fn pcb_window(&mut self, ctx: &egui::Context) {
         let Some(mut w) = self.a9.pcb.take() else { return };
+        w.fresh_tools(&self.tx);
         w.poll();
         if w.due.is_some_and(|d| Instant::now() >= d) {
             w.compute(&self.tx);
@@ -133,8 +201,9 @@ impl App {
         let mut act = None;
         let mut open = true;
         let bed = self.project.bed;
+        let mill = self.project.bed_mode(self.project.active) == "mill";
         crate::theme::window(self.tx.t("pcb.title")).id(egui::Id::unique("nat-pcb")).open(&mut open).collapsible(false).resizable(false).show(ctx, |ui| {
-            act = form_and_preview(ui, &self.tx, &mut w, bed);
+            act = form_and_preview(ui, &self.tx, &mut w, bed, mill);
         });
         if !open {
             act = Some(Act::Close);
@@ -143,6 +212,7 @@ impl App {
             Some(Act::Close) => return,
             Some(Act::More) => {
                 let files = crate::filedlg::FileDialog::new().add_filter(self.tx.t("pcb.filter"), &crate::import::dialog_exts(&pc::EXTS).iter().map(String::as_str).collect::<Vec<_>>()).pick_files();
+                w.notes.clear();
                 self.a9.pcb = Some(w);
                 for p in files.unwrap_or_default() {
                     let name = p.file_name().map(|n| n.to_string_lossy().to_string()).unwrap_or_default();
@@ -155,8 +225,9 @@ impl App {
                 }
                 return;
             }
+            Some(Act::ToMill) => self.pcb_to_mill(),
             Some(Act::Insert) => {
-                if self.pcb_insert(&w) {
+                if mill && self.pcb_insert(&w) {
                     return;
                 }
             }
@@ -240,7 +311,7 @@ fn tool_combo(ui: &mut egui::Ui, salt: &str, list: &[&Value], now: &Value) -> Op
     pick
 }
 
-fn form_and_preview(ui: &mut egui::Ui, tx: &Texts, w: &mut PcbWin, bed: [f64; 2]) -> Option<Act> {
+fn form_and_preview(ui: &mut egui::Ui, tx: &Texts, w: &mut PcbWin, bed: [f64; 2], mill: bool) -> Option<Act> {
     let mut act = None;
     let mut recompute = false;
     let mut later = false;
@@ -248,7 +319,18 @@ fn form_and_preview(ui: &mut egui::Ui, tx: &Texts, w: &mut PcbWin, bed: [f64; 2]
         // `column` und nicht der Rollbereich allein: der übernähme das Nebeneinander, und alle Felder lägen in einer Zeile
         let ctx = ui.ctx().clone();
         theme::column(ui, 380.0, theme::tall(&ctx, 600.0, 0.0), |ui| {
+            // kein Fräs-Bett: gleich hier umstellen
+            if !mill {
+                ui.label(RichText::new(format!("⚠ {}", tx.t("pcb.onlyMill"))).color(WARNING));
+                if crate::pagelook::button(ui, &tx.t("pcb.toMill"), true, false, true).clicked() {
+                    act = Some(Act::ToMill);
+                }
+                ui.add_space(8.0);
+            }
             theme::section(ui, &tx.t("pcb.files"));
+            for n in &w.notes {
+                ui.label(RichText::new(format!("⚠ {n}")).color(WARNING));
+            }
             for i in 0..w.core.files.len() {
                 let f = &w.core.files[i];
                 let short = f.name.rsplit(['/', '\\']).next().unwrap_or(&f.name).to_string();
@@ -268,7 +350,9 @@ fn form_and_preview(ui: &mut egui::Ui, tx: &Texts, w: &mut PcbWin, bed: [f64; 2]
                     recompute = true;
                 }
             }
-            ui.label(RichText::new(tx.t("pcb.filesHint")).color(MUTED).small());
+            if !w.core.files.is_empty() {
+                ui.label(RichText::new(tx.t("pcb.filesHint")).color(MUTED).small());
+            }
             if ui.button(tx.t("mesh.pick")).clicked() {
                 act = Some(Act::More);
             }
@@ -386,11 +470,11 @@ fn form_and_preview(ui: &mut egui::Ui, tx: &Texts, w: &mut PcbWin, bed: [f64; 2]
         ui.vertical(|ui| {
             let size = theme::fit(&ctx, vec2(560.0, 480.0), vec2(460.0, 270.0));
             ui.set_width(size.x);
-            preview(ui, w, size);
+            preview(ui, tx, w, size);
             info_lines(ui, tx, w, bed);
         });
     });
-    let (c, o) = crate::pagelook::footer(ui, &tx.t("dlg.cancel"), &tx.t("pcb.insert"), w.core.can_insert(w.busy()), |_| {});
+    let (c, o) = crate::pagelook::footer(ui, &tx.t("dlg.cancel"), &tx.t("pcb.insert"), mill && w.core.can_insert(w.busy()), |_| {});
     if o {
         act = Some(Act::Insert);
     }
@@ -408,6 +492,8 @@ fn form_and_preview(ui: &mut egui::Ui, tx: &Texts, w: &mut PcbWin, bed: [f64; 2]
 
 fn info_lines(ui: &mut egui::Ui, tx: &Texts, w: &PcbWin, bed: [f64; 2]) {
     let info = match &w.core.board {
+        // ganz ohne Dateien steht in der Vorschau, was zu tun ist
+        None if w.core.files.is_empty() => return,
         None => tx.t("pcb.nothing"),
         Some(b) => {
             let bx = &b["box"];
@@ -431,10 +517,15 @@ fn info_lines(ui: &mut egui::Ui, tx: &Texts, w: &PcbWin, bed: [f64; 2]) {
 }
 
 /// Vorschau wie draw() in pcbh.rs: Platine grün, Kupfer, Bahnen blau, Löcher, Kontur gelb, enge Stellen rot
-fn preview(ui: &mut egui::Ui, w: &mut PcbWin, size: egui::Vec2) {
+fn preview(ui: &mut egui::Ui, tx: &Texts, w: &mut PcbWin, size: egui::Vec2) {
     let (rect, resp) = ui.allocate_exact_size(size, Sense::click_and_drag());
     let p = ui.painter_at(rect);
     p.rect_filled(rect, 4, Color32::from_rgb(0x14, 0x17, 0x1b));
+    if w.core.files.is_empty() {
+        let g = p.layout(tx.tv("pcb.empty", &[("pick", tx.t("mesh.pick"))]), theme::font(11.5, theme::W::Regular), Color32::from_rgb(0xb4, 0xbb, 0xc6), (rect.width() - 80.0).min(380.0));
+        p.galley(rect.center() - g.size() / 2.0, g, Color32::WHITE);
+        return;
+    }
     let Some(board) = w.core.board.clone() else { return };
     let bx = &board["box"];
     let f = |v: &Value, k: &str| v[k].as_f64().unwrap_or(0.0);
@@ -522,7 +613,12 @@ fn preview(ui: &mut egui::Ui, w: &mut PcbWin, size: egui::Vec2) {
         for s in board["slots"].as_array().into_iter().flatten() {
             let ok = w.core.hole(pc::key(f(s, "d"))).is_some_and(|t| !t.is_empty());
             let col = if ok { Color32::from_rgb(0x0b, 0x0d, 0x10) } else { Color32::from_rgba_unmultiplied(255, 90, 90, 216) };
-            p.add(Shape::line(ring(&s["pts"], true), Stroke::new((f(s, "d") as f32 * k).max(1.0), col)));
+            let (pts, w) = (ring(&s["pts"], true), (f(s, "d") as f32 * k).max(1.0));
+            // runde Enden, wie sie gefräst werden
+            for q in [pts.first(), pts.last()].into_iter().flatten() {
+                p.circle_filled(*q, w / 2.0, col);
+            }
+            p.add(Shape::line(pts, Stroke::new(w, col)));
         }
     }
     if w.core.flag("outOn") {
@@ -571,5 +667,88 @@ fn fill_evenodd(p: &egui::Painter, rings: &[Vec<Pos2>], col: Color32, hole: Colo
             }
         }
         p.add(Shape::mesh(mesh));
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    /// Draws n frames, returns the texts of the last one
+    fn frames(t: &mut crate::slots::tests::T, n: usize) -> String {
+        let mut all = String::new();
+        for _ in 0..n {
+            let (app, ctx) = (&mut t.app, t.ctx.clone());
+            let input = egui::RawInput { screen_rect: Some(Rect::from_min_size(egui::Pos2::ZERO, vec2(1440.0, 900.0))), ..Default::default() };
+            let out = ctx.run_ui(input, |ui| app.pcb_window(&ui.ctx().clone()));
+            all = out.shapes.iter().filter_map(|s| if let Shape::Text(t) = &s.shape { Some(t.galley.text().to_string() + "\n") } else { None }).collect();
+        }
+        all
+    }
+    fn board() -> Vec<(&'static str, &'static [u8])> {
+        vec![
+            ("demo-B_Cu.gbr", include_bytes!("../tests/fixtures/pcb-kicad10/demo-B_Cu.gbr")),
+            ("demo-Edge_Cuts.gbr", include_bytes!("../tests/fixtures/pcb-kicad10/demo-Edge_Cuts.gbr")),
+        ]
+    }
+
+    /// Issue #49: whatever is wrong, the window opens and says it. It used to be a line in the console only
+    #[test]
+    fn window_always_opens_and_says_why() {
+        let mut t = crate::slots::tests::app();
+        crate::theme::apply(&t.ctx.clone());
+        for (name, bytes) in [("text.gbr", &b"hello"[..]), ("broken.zip", &b"PK\x03\x04 nothing behind it"[..])] {
+            t.app.a9.pcb = None;
+            assert!(t.app.pcb_import(name, bytes), "{name} belongs to this window");
+            frames(&mut t, 2);
+            let w = t.app.a9.pcb.as_ref().expect("the window opens");
+            assert!(w.core.files.is_empty() && w.notes.len() == 1 && w.notes[0].contains(name), "{name}: {:?}", w.notes);
+            // the same file again does not pile up
+            t.app.pcb_import(name, bytes);
+            assert_eq!(t.app.a9.pcb.as_ref().unwrap().notes.len(), 1);
+        }
+        // a good file afterwards goes into the same window; a board with only a bottom side is set to "bottom"
+        for (name, bytes) in board() {
+            t.app.pcb_import(name, bytes);
+        }
+        frames(&mut t, 2);
+        let w = t.app.a9.pcb.as_ref().unwrap();
+        assert_eq!((w.core.files.len(), w.core.side()), (2, "bottom"));
+    }
+
+    /// "Extras → Mill a circuit board" opens it without a file, and nothing can be inserted yet
+    #[test]
+    fn opens_from_the_extras() {
+        let mut t = crate::slots::tests::app();
+        crate::theme::apply(&t.ctx.clone());
+        assert!(t.app.works("pcb"));
+        let ctx = t.ctx.clone();
+        t.app.run_action(&ctx, "pcb");
+        let seen = frames(&mut t, 3);
+        assert!(seen.contains("No files yet") && seen.contains(&t.app.tx.t("mesh.pick")) && !seen.contains('{'), "{seen}");
+        let w = t.app.a9.pcb.as_ref().expect("open");
+        assert!(w.core.files.is_empty() && !w.core.can_insert(false));
+    }
+
+    /// On a laser bed the window opens too; its button makes the bed a router bed, and the files are still there
+    #[test]
+    fn other_beds_can_be_switched() {
+        let mut t = crate::slots::tests::app();
+        crate::theme::apply(&t.ctx.clone());
+        t.app.set_machine_mode("laser");
+        for (name, bytes) in board() {
+            t.app.pcb_import(name, bytes);
+        }
+        frames(&mut t, 2);
+        assert_eq!(t.app.project.bed_mode(t.app.project.active), "laser");
+        t.app.pcb_to_mill();
+        frames(&mut t, 2);
+        assert_eq!(t.app.project.bed_mode(t.app.project.active), "mill");
+        assert_eq!(t.app.a9.pcb.as_ref().unwrap().core.files.len(), 2);
+        // step 2 ("laser") of a router bed goes back to step 1
+        t.app.project.set_laser_step(true);
+        assert_ne!(t.app.project.bed_mode(t.app.project.active), t.app.project.machine_mode(t.app.project.active));
+        t.app.pcb_to_mill();
+        assert!(!t.app.project.laser_step());
     }
 }

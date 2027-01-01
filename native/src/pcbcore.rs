@@ -42,9 +42,41 @@ pub fn read_file(name: &str, text: &str) -> Option<PcbFile> {
     if pcbparse::looks_like_gerber(text) {
         let g = serde_json::to_value(pcbparse::parse_gerber(text).ok()?).ok()?;
         let role = pcbjob::guess_role(name, g["func"].as_str().unwrap_or("")).to_string();
+        // Bohrdatei im Gerber-Format (KiCad: „Gerber X2“): Löcher und Langlöcher wie aus einer Excellon-Datei
+        if role == "drill" {
+            return Some(match gerber_drill(&g) {
+                Some(d) => PcbFile { name: name.into(), role, gerber: None, drill: Some(d) },
+                None => PcbFile { name: name.into(), role: "ignore".into(), gerber: Some(g), drill: None },
+            });
+        }
         return Some(PcbFile { name: name.into(), role, gerber: Some(g), drill: None });
     }
     None
+}
+
+/// Löcher aus einem Gerber: jeder runde Blitz ist ein Loch, jeder Strich mit runder Blende ein Langloch; None = keines dabei
+fn gerber_drill(g: &Value) -> Option<Value> {
+    let (mut holes, mut slots) = (vec![], vec![]);
+    for o in g["objs"].as_array()? {
+        match o["k"].as_str() {
+            Some("flash") => {
+                let c = o["parts"].as_array().and_then(|p| p.iter().find_map(|p| p["c"].as_array()));
+                if let Some((c, r)) = c.and_then(|c| Some((c, c.get(2)?.as_f64()?))).filter(|c| c.1 > 0.0) {
+                    holes.push(json!({ "x": c[0], "y": c[1], "d": r * 2.0 }));
+                }
+            }
+            Some("stroke") if num(o, "r") > 0.0 => {
+                let d = num(o, "r") * 2.0;
+                if o["a"] == o["b"] {
+                    holes.push(json!({ "x": o["a"][0], "y": o["a"][1], "d": d }));
+                } else {
+                    slots.push(json!({ "pts": [o["a"], o["b"]], "d": d }));
+                }
+            }
+            _ => {}
+        }
+    }
+    (!holes.is_empty() || !slots.is_empty()).then(|| json!({ "holes": holes, "slots": slots, "guessed": false }))
 }
 
 /// Nicht aus einer ZIP nehmen (files_from in pcbh.rs: __MACOSX und Endungen ohne Platinen-Inhalt)
@@ -484,6 +516,36 @@ mod tests {
     fn twins() -> Vec<Value> {
         let text = std::fs::read_to_string(concat!(env!("CARGO_MANIFEST_DIR"), "/tests/fixtures/pcb-twins.json")).expect("recorded results in native/tests/fixtures");
         serde_json::from_str(&text).unwrap()
+    }
+
+    /// A board of our own, written the way KiCad 10 does it: pads from macros, arcs, a filled zone as a region, the
+    /// attributes as comments (bottom side) and the drill file in Gerber format, whose holes used to get lost
+    #[test]
+    fn kicad_10_files_are_understood() {
+        let dir = concat!(env!("CARGO_MANIFEST_DIR"), "/tests/fixtures/pcb-kicad10");
+        let mut core = Core { o: opts(None, &[]), ..Default::default() };
+        for (name, role) in [("F_Cu", "top"), ("B_Cu", "bottom"), ("Edge_Cuts", "outline"), ("PTH-drl", "drill"), ("PTH-drl_map", "ignore")] {
+            let name = format!("demo-{name}.gbr");
+            let got = files_from(&name, &std::fs::read(format!("{dir}/{name}")).unwrap()).unwrap();
+            assert_eq!(got.iter().map(|f| f.role.as_str()).collect::<Vec<_>>(), [role], "{name}");
+            core.more(got);
+        }
+        core.auto_side();
+        core.board_and_holes(&[]);
+        let b = core.board.clone().expect("a board");
+        let n = |v: &Value| v.as_f64().unwrap();
+        assert_eq!(b["loops"].as_array().unwrap().len(), 1, "one closed outline");
+        let x = &b["box"];
+        let (w, h) = (n(&x["x1"]) - n(&x["x0"]), n(&x["y1"]) - n(&x["y0"]));
+        assert!((w - 30.0).abs() < 0.01 && (h - 20.0).abs() < 0.01, "{w} x {h}");
+        assert_eq!(core.sizes(), [(0.8, 2), (1.0, 1)], "two holes and a slot");
+        assert_eq!(b["slots"][0]["pts"], json!([[125.0, -108.0], [125.0, -109.0]]));
+        // VCC, OUT and the filled zone are three separate pieces of copper
+        let tools = [json!({ "id": "v", "type": "vbit", "diameter": 3.175, "angle": 30, "tipDia": 0.1 })];
+        core.o = opts(Some(&Value::Object(core.o.clone())), &tools);
+        let iso = core.iso_job(&tools).ok().and_then(|j| isolate(&j)).expect("isolation");
+        assert_eq!(iso["nets"], json!(3));
+        assert!(!iso["lines"].as_array().unwrap().is_empty());
     }
 
     /// ZWILLING: dieselbe Platine, dieselben Formen und derselbe G-Code wie das Platinen-Fenster der App

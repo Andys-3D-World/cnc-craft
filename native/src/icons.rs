@@ -87,6 +87,9 @@ const RELIEF_MIX: &str = r#"<path d="M3 20h18"/><path d="M4 20c1.5-6 3-8 5-8s3 3
 /// zwei Blätter übereinander und ein Auge
 const DRAW_LAYERS: &str = r#"<path d="M12 3l9 4.5-9 4.5-9-4.5z"/><path d="M3 12l5 2.5"/><path d="M9.5 18s2.2-3.6 5.8-3.6S21 18 21 18s-2.2 3.6-5.7 3.6S9.5 18 9.5 18z"/><circle cx="15.3" cy="18" r="1.2"/>"#;
 
+/// Platine mit Leiterbahnen und Lötaugen
+const PCB: &str = r#"<rect x="3.5" y="3.5" width="17" height="17" rx="2"/><circle cx="8" cy="8" r="1.4"/><circle cx="16" cy="16" r="1.4"/><circle cx="8" cy="16.5" r="1.4"/><path d="M9.4 8h4l2.6 2.6v4M9.4 16.5h2l2-2"/>"#;
+
 const HOLE_PATTERNS: &str = r#"<rect x="3.5" y="3.5" width="17" height="17" rx="2"/><circle cx="12" cy="12" r="4"/><circle cx="7" cy="7" r="1"/><circle cx="17" cy="7" r="1"/><circle cx="7" cy="17" r="1"/><circle cx="17" cy="17" r="1"/>"#;
 
 impl Icons {
@@ -119,6 +122,9 @@ impl Icons {
         }
         if name == "drawLayers" {
             return self.paint_own(ctx, p, "drawLayers", DRAW_LAYERS, 1.7, rect, tint);
+        }
+        if name == "pcb" {
+            return self.paint_own(ctx, p, "pcb", PCB, 1.7, rect, tint);
         }
         if name == "holePatterns" {
             return self.paint_own(ctx, p, "holePatterns", HOLE_PATTERNS, 1.7, rect, tint);

@@ -91,6 +91,22 @@ pub fn dialog_exts(list: &[&str]) -> Vec<String> {
     list.iter().flat_map(|e| [e.to_string(), e.to_uppercase()]).collect()
 }
 
+/// Dateidialog „Importieren“: Text-Schlüssel und Endungen je Zeile, zuerst alle zusammen. Was hier fehlt, kann man nicht
+/// auswählen (so war es mit den Platinen-Dateien, Issue #49)
+pub fn dialog_filters() -> Vec<(&'static str, Vec<String>)> {
+    let kinds: [(&str, Vec<&str>); 7] = [
+        ("imp.fVector", VECTOR.to_vec()),
+        ("imp.fImage", IMAGE.to_vec()),
+        ("stl.dlgFilter", MODEL.to_vec()),
+        ("pcb.filter", crate::pcbcore::EXTS.to_vec()),
+        ("rp.gcode", GCODE.to_vec()),
+        ("imp.fProject", vec!["cncc"]),
+        ("lb.filter", crate::lbrnopen::EXTS.to_vec()),
+    ];
+    let all: Vec<&str> = kinds.iter().flat_map(|k| k.1.iter().copied()).collect();
+    std::iter::once(("imp.fAll", all)).chain(kinds).map(|(k, e)| (k, dialog_exts(&e))).collect()
+}
+
 /// Text einer Datei: erst UTF-8 (eine Marke am Anfang fällt weg), sonst Windows-1252 (ältere DXF-Dateien)
 pub fn decode_text(bytes: &[u8]) -> String {
     match std::str::from_utf8(bytes) {
@@ -699,6 +715,22 @@ mod tests {
     }
 
     /// EPS: Größe in mm, Loch im Teil wird innen geschnitten, Hinweise und Absagen; auch .ai als PostScript und ein PDF mit falscher Endung
+    /// Everything that can be dropped on the window can also be chosen in the dialog
+    #[test]
+    fn dialog_offers_every_kind() {
+        let f = dialog_filters();
+        let all = &f[0].1;
+        assert_eq!(f[0].0, "imp.fAll");
+        for e in VECTOR.iter().chain(&IMAGE).chain(&MODEL).chain(&GCODE).chain(&PCB).chain(&crate::pcbcore::EXTS).chain(&["cncc", "lbrn", "lbrn2"]) {
+            assert!(all.iter().any(|x| x == e) && all.contains(&e.to_uppercase()), "{e} cannot be chosen");
+            assert!(f[1..].iter().any(|k| k.1.iter().any(|x| x == e)), "{e} has no line of its own");
+        }
+        for (lang, _) in crate::texts::LANGS {
+            let tx = Texts::new(lang);
+            assert!(f.iter().all(|k| tx.has(k.0)), "{lang}");
+        }
+    }
+
     #[test]
     fn eps_becomes_shapes() {
         let ps = b"%!PS-Adobe-3.0 EPSF-3.0\n%%BoundingBox: 0 0 300 300\n/b { 4 2 roll moveto dup 0 exch rlineto exch 0 rlineto neg 0 exch rlineto closepath stroke } def\n72 72 144 72 b 100 90 20 20 b /Courier findfont 9 scalefont setfont 0 0 moveto (x) show showpage";

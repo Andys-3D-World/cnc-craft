@@ -10,7 +10,7 @@ finish-args:
   - --share=ipc
   - --share=network # Maschine im WLAN, IP-Kamera, Suche nach neuen Versionen
   - --socket=wayland
-  - --socket=fallback-x11
+  - --socket=x11 # auch neben Wayland: „Einrichten → Programm“ lässt X11 wählen (winsys.rs)
   - --device=all # Grafikkarte, serielle Ports (USB), Schneideplotter, Gamepad, Kamera
   - --filesystem=/run/udev:ro # Namen der USB-Geräte
   - --filesystem=home # Projekte, überwachter Ordner; Einstellungen gemeinsam mit AppImage und .deb (cnc-craft.sh)

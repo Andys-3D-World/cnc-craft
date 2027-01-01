@@ -107,7 +107,7 @@ macro_rules! art {
     ($($n:literal)*) => { &[$(($n, include_str!(concat!("pickart/", $n, ".svg")))),*] };
 }
 /// Eintrag → Zeichnung: die Extras und was ein Generator nur als Löcher ausgibt
-const ART: &[(&str, &str)] = art!("shapeLib" "fontTest" "photoScan" "traceShape" "samplePics" "serial" "dimNames" "nodeGraph" "nest" "panelPlan" "strips" "scrapCut" "printCut" "texture" "surfPattern" "ridge" "moulding" "twistRod" "roundBar" "materialTest" "testCard" "plasmaTest" "squareCheck" "partTurn" "surface" "spindleWarm" "upkeep" "view3d" "stlExport" "holePatterns");
+const ART: &[(&str, &str)] = art!("shapeLib" "fontTest" "photoScan" "traceShape" "samplePics" "pcb" "serial" "dimNames" "nodeGraph" "nest" "panelPlan" "strips" "scrapCut" "printCut" "texture" "surfPattern" "ridge" "moulding" "twistRod" "roundBar" "materialTest" "testCard" "plasmaTest" "squareCheck" "partTurn" "surface" "spindleWarm" "upkeep" "view3d" "stlExport" "holePatterns");
 
 /// Bild eines Eintrags, `w` × `h` Bildpunkte, durchsichtiger Grund
 pub fn picture(name: &str, w: u32, h: u32) -> Option<ColorImage> {

@@ -72,6 +72,10 @@ dispatch2 = "0.3"
 [target.'cfg(not(target_os = "macos"))'.dependencies]
 nokhwa = { version = "0.10.11", default-features = false, features = ["input-msmf", "input-v4l"] }
 
+# Linux: Wayland oder X11 wählen (winsys.rs). Dieselbe Fassung, die eframe ohnehin mitbringt
+[target.'cfg(target_os = "linux")'.dependencies]
+winit = { version = "0.30", default-features = false, features = ["x11", "wayland"] }
+
 [profile.release]
 opt-level = 3
 

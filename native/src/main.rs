@@ -447,6 +447,8 @@ mod profiles;
 mod machprof;
 mod mwizwin;
 mod progset;
+// Linux: Wayland oder X11 (winsys.rs)
+mod winsys;
 // gespeicherte G-Code-Datei für andere Steuerungen (Post-Prozessor) und die Rückprüfung
 #[path = "../../core/src/postproc.rs"]
 #[allow(dead_code)]
@@ -1491,6 +1493,8 @@ fn main() -> eframe::Result {
     }
     openfile::hook();
     let wanted = gpu::load_choice();
+    // Linux: Wayland oder X11 (winsys.rs)
+    let sys = winsys::begin();
     // alte Rechner: OpenGL, wenn der normale Weg nicht ging (gpu.rs)
     let gl = gpu::begin();
     let mut setup = egui_wgpu::WgpuSetupCreateNew::without_display_handle();
@@ -1513,9 +1517,13 @@ fn main() -> eframe::Result {
             }),
             ..Default::default()
         },
+        event_loop_builder: winsys::hook(sys),
         ..Default::default()
     };
     let r = eframe::run_native(gpu::APP_ID, options, Box::new(move |cc| Ok(Box::new(App::new(cc, wanted, file)))));
+    if r.is_err() && gpu::never_drew() {
+        winsys::failed(sys);
+    }
     match &r {
         // noch einmal mit OpenGL; geht auch das nicht, sagt es ein Fenster des Systems statt still zu enden
         Err(_) if gpu::never_drew() && gpu::retry(gl) => Ok(()),
@@ -1803,24 +1811,12 @@ impl App {
 
     /// Import: Dateien wählen (alle Formate, die das Probestück kann) und einlesen
     fn import_dialog(&mut self) {
-        let vector = import::dialog_exts(&import::VECTOR);
-        let gcode = import::dialog_exts(&import::GCODE);
-        let image = import::dialog_exts(&import::IMAGE);
-        let model = import::dialog_exts(&modelcore::EXTS);
-        let all: Vec<String> = vector.iter().chain(&image).chain(&model).chain(&gcode).cloned().chain(import::dialog_exts(&["cncc", "lbrn2", "lbrn"])).collect();
-        fn list(v: &[String]) -> Vec<&str> {
-            v.iter().map(String::as_str).collect()
+        let filters = import::dialog_filters();
+        let mut dlg = crate::filedlg::FileDialog::new().set_title(self.tx.t("imp.dlgTitle"));
+        for (key, exts) in &filters {
+            dlg = dlg.add_filter(self.tx.t(key), &exts.iter().map(String::as_str).collect::<Vec<_>>());
         }
-        let files = crate::filedlg::FileDialog::new()
-            .set_title(self.tx.t("imp.dlgTitle"))
-            .add_filter(self.tx.t("imp.fAll"), &list(&all))
-            .add_filter(self.tx.t("imp.fVector"), &list(&vector))
-            .add_filter(self.tx.t("imp.fImage"), &list(&image))
-            .add_filter(self.tx.t("stl.dlgFilter"), &list(&model))
-            .add_filter(self.tx.t("rp.gcode"), &list(&gcode))
-            .add_filter(self.tx.t("imp.fProject"), &["cncc", "CNCC"])
-            .add_filter(self.tx.t("lb.filter"), &list(&import::dialog_exts(&lbrnopen::EXTS)))
-            .pick_files();
+        let files = dlg.pick_files();
         for p in files.unwrap_or_default() {
             self.import_path(p);
         }
@@ -2061,6 +2057,10 @@ impl eframe::App for App {
         }
         // Datei ins Fenster gezogen
         let dropped: Vec<PathBuf> = ctx.input(|i| i.raw.dropped_files.iter().map(|f| f.path().to_path_buf()).collect());
+        // das Start-Fenster läge sonst über dem, was die Datei öffnet
+        if !dropped.is_empty() {
+            self.a2.start.open = false;
+        }
         for p in dropped {
             // auf der Simulations-Seite: G-Code dorthin (nur anzeigen), alles andere wie immer in die Zeichnung
             if self.st.page == shell::Page::Sim && App::sim_is_gcode(&p) {

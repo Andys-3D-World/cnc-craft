@@ -82,7 +82,7 @@ pub const EXTRAS: &[Group] = &[
         "design",
         ORANGE,
         "shapeLib",
-        &[Item("shapeLib", ALL), Item("fontTest", ALL), Item("photoScan", ALL), Item("traceShape", ALL), Item("samplePics", ALL), Item("serial", ALL), Item("dimNames", ALL), Item("nodeGraph", ALL)],
+        &[Item("shapeLib", ALL), Item("fontTest", ALL), Item("photoScan", ALL), Item("traceShape", ALL), Item("pcb", "m"), Item("samplePics", ALL), Item("serial", ALL), Item("dimNames", ALL), Item("nodeGraph", ALL)],
     ),
     Group("plate", TEAL, "nest", &[Item("nest", "mlpk"), Item("panelPlan", "mlpk"), Item("strips", "mlp"), Item("scrapCut", "p"), Item("printCut", "lp")]),
     Group("ornate", ACCENT, "texture", &[Item("texture", "ml"), Item("surfPattern", "m"), Item("ridge", "m"), Item("moulding", "m"), Item("twistRod", "m"), Item("roundBar", "m")]),
