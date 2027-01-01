@@ -125,7 +125,7 @@ impl App {
                 } else {
                     let st = Settings::load();
                     let mill = mode == "mill";
-                    let lib = crate::gcode::Job { project: &self.project, settings: &st, tx: &self.tx, grbl: None }.libraries();
+                    let lib = crate::gcode::Job { project: &self.project, settings: &st, tx: &self.tx, grbl: None }.lists();
                     let (tl, first) = crate::texwin::usable_tools(&lib.tools);
                     if mill && tl.is_empty() {
                         self.log(self.tx.t("face.noTool"));

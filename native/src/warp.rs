@@ -13,6 +13,7 @@ use crate::shapes::{self, num, truthy, Pt};
 use crate::textshape::{self, TextParams, Traced};
 use crate::warpgeo::{self, Guide, Opts, Warp, P, TOL};
 use serde_json::{json, Map, Value};
+use std::collections::{HashMap, HashSet};
 
 /// Gestalt einer Form: das merkt sich `src`
 const GEO: [&str; 17] =
@@ -307,7 +308,8 @@ impl Init {
     }
     /// Die Formen haben sich seit dem Öffnen geändert (verschoben, rückgängig …): neu lesen. true = es war so
     pub fn sync(&mut self, shapes: &[Value]) -> bool {
-        let at = |id: &Value| shapes.iter().position(|s| s["id"] == *id);
+        let places = crate::editcmd::places(shapes);
+        let at = |id: &Value| places.get(id).copied();
         let same = |c: &Cand| c.ids.iter().all(|id| at(id).is_some());
         let n = self.extra.len();
         self.extra.retain(same);
@@ -587,21 +589,21 @@ pub fn remove(shapes: &mut Vec<Value>, sel: &mut Sel, seed: &mut u64, init: &Ini
 
 /// Neue Formen an die Stelle der alten; `None` = neuer Buchstabe, kommt an die Stelle des ersten, der wegfällt
 fn put(shapes: &mut Vec<Value>, sel: &mut Sel, init: &Init, made: Vec<(Option<Value>, Value)>, guide: &[Value], del: bool) {
-    let kept: Vec<Value> = made.iter().filter_map(|m| m.0.clone()).collect();
-    let (mut fresh, mut slot): (Vec<Value>, Vec<(Value, Value)>) = (Vec::new(), Vec::new());
+    let kept: HashSet<Value> = made.iter().filter_map(|m| m.0.clone()).collect();
+    let new_ids: HashSet<Value> = made.iter().map(|m| m.1["id"].clone()).collect();
+    let (mut fresh, mut slot): (Vec<Value>, HashMap<Value, Value>) = (Vec::new(), HashMap::new());
     for (id, s) in made {
         match id {
-            Some(id) => slot.push((id, s)),
+            Some(id) => drop(slot.insert(id, s)),
             None => fresh.push(s),
         }
     }
-    let used: Vec<&Value> = init.ids().filter(|id| !guide.contains(id)).collect();
-    let mut new_ids: Vec<Value> = slot.iter().chain(&[]).map(|(_, s)| s["id"].clone()).chain(fresh.iter().map(|s| s["id"].clone())).collect();
+    let used: HashSet<&Value> = init.ids().filter(|id| !guide.contains(id)).collect();
     let mut out = Vec::with_capacity(shapes.len() + fresh.len());
     for s in shapes.drain(..) {
         let id = &s["id"];
-        if let Some(k) = slot.iter().position(|(a, _)| a == id) {
-            out.push(slot.swap_remove(k).1);
+        if let Some(new) = slot.remove(id) {
+            out.push(new);
         } else if used.contains(&id) && !kept.contains(id) {
             out.append(&mut fresh);
         } else if !(del && guide.contains(id)) {
@@ -610,7 +612,6 @@ fn put(shapes: &mut Vec<Value>, sel: &mut Sel, init: &Init, made: Vec<(Option<Va
     }
     out.append(&mut fresh);
     *shapes = out;
-    new_ids.dedup();
     *sel = (0..shapes.len()).filter(|&i| new_ids.contains(&shapes[i]["id"])).collect();
 }
 

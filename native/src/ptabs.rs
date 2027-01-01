@@ -104,6 +104,7 @@ impl App {
         }
     }
     fn tab_put(&mut self, p: Parked) {
+        self.read_stop();
         let before = self.cur_mode();
         self.project = p.project;
         self.path = p.path;

@@ -598,6 +598,10 @@ impl Mould {
     pub fn job(&self) -> Value {
         mould_job(&self.paths, &self.o, &self.tool())
     }
+    /// Der Auftrag ohne die Linien: die bleiben, solange das Fenster offen ist, und können sehr viele Punkte haben
+    fn values(&self) -> Value {
+        mould_job(&[], &self.o, &self.tool())
+    }
     fn step(&mut self, ctx: &egui::Context) {
         if let Some(rx) = &self.rx {
             if let Ok(r) = rx.try_recv() {
@@ -606,9 +610,9 @@ impl Mould {
                 self.rx = None;
             }
         }
-        let job = self.job();
-        let k = job.to_string();
+        let k = self.values().to_string();
         if self.running.is_none() && self.done.as_ref().is_none_or(|d| d.0 != k) {
+            let job = self.job();
             let (txc, rx) = mpsc::channel();
             let (ctx2, k2) = (ctx.clone(), k.clone());
             std::thread::spawn(move || {
@@ -621,13 +625,13 @@ impl Mould {
         }
     }
     fn ready(&self) -> Option<&Value> {
-        let k = self.job().to_string();
+        let k = self.values().to_string();
         self.done.as_ref().filter(|d| d.0 == k).map(|d| &d.1).filter(|r| usable(r))
     }
     /// Text und Warnungen (show_mould in decoh.rs)
     fn notes(&self, r: &Value, tx: &Texts) -> (String, Vec<String>) {
         let x = self.tool();
-        let job = self.job();
+        let job = self.values();
         let feed = num(&job, "feed");
         let mut warn = vec![];
         let lines_n = r["lines"].as_array().map_or(0, Vec::len);
@@ -654,7 +658,7 @@ impl Mould {
         let (rect, _) = ui.allocate_exact_size(vec2(CW as f32, CH as f32), Sense::hover());
         let p = ui.painter_at(rect);
         p.rect_filled(rect, 6, Color32::from_rgb(0x16, 0x16, 0x1c));
-        let job = self.job();
+        let job = self.values();
         let rr = num(&job["opts"], "R");
         let height = num(&self.o, "height");
         let u0 = -rr - 4.0;
@@ -714,7 +718,7 @@ impl Mould {
                 });
                 ui.vertical(|ui| {
                     self.draw(ui);
-                    let k = self.job().to_string();
+                    let k = self.values().to_string();
                     match self.done.as_ref().filter(|d| d.0 == k) {
                         None => {
                             ui.label(egui::RichText::new(tx.t("rlf.building")).color(MUTED));
@@ -730,7 +734,7 @@ impl Mould {
                 });
             });
             let ok = self.ready().is_some();
-            let text = |me: &Self| me.ready().and_then(|r| mould_gcode(r, &me.job(), &me.tool(), &spindle(), tx));
+            let text = |me: &Self| me.ready().and_then(|r| mould_gcode(r, &me.values(), &me.tool(), &spindle(), tx));
             let (mut save, mut sim) = (false, false);
             let (c, load) = crate::pagelook::footer(ui, &tx.t("dlg.cancel"), &tx.t("c3d.load"), ok, |ui| {
                 save = crate::pagelook::button(ui, &tx.t("c3d.save"), false, false, ok).clicked();

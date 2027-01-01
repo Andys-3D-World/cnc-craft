@@ -8,6 +8,7 @@
 //! Folgt dem TypeScript Zeile für Zeile. Nur Vergleich: was in die Zeichnung kommt, bestimmt weiter das Fenster
 //! (bezier.ts, commands.ts, editTools.ts, dims.ts, importManager.ts). Gemeinsame Fälle: `tests/fixtures/editmath-cases.json.gz`.
 
+use crate::edgerows::Outline;
 use crate::gcodesim::{hypot2, mn, mx};
 use crate::jsmath;
 use crate::shapes;
@@ -354,7 +355,8 @@ pub fn dim_side(pts: &[Pt], closed: bool) -> f64 {
 
 struct PartInfo {
     k: usize,
-    pts: Vec<shapes::Pt>,
+    first: shapes::Pt,
+    outline: Outline,
     area: f64,
     bx: shapes::Bounds,
 }
@@ -376,7 +378,7 @@ pub fn part_groups(list: &[Value]) -> (Vec<Value>, usize) {
             continue;
         }
         if shapes::is_closed_shape(s) && path.pts.len() >= 3 {
-            closed.push(PartInfo { k, pts: path.pts.clone(), area: shapes::path_area(&path.pts).abs(), bx: b });
+            closed.push(PartInfo { k, first: path.pts[0], outline: Outline::of(&path.pts), area: shapes::path_area(&path.pts).abs(), bx: b });
         } else {
             open.push(k);
         }
@@ -397,7 +399,7 @@ pub fn part_groups(list: &[Value]) -> (Vec<Value>, usize) {
             if p.x < c.bx.min_x || p.x > c.bx.max_x || p.y < c.bx.min_y || p.y > c.bx.max_y {
                 continue;
             }
-            if shapes::point_in_path(p.x, p.y, &c.pts) {
+            if c.outline.holds(p.x, p.y) {
                 best = Some(ci);
             }
         }
@@ -406,7 +408,7 @@ pub fn part_groups(list: &[Value]) -> (Vec<Value>, usize) {
     let mut parent: Vec<Option<usize>> = vec![None; closed.len()];
     let mut depth: Vec<usize> = vec![0; closed.len()];
     for ci in 0..closed.len() {
-        let par = containing(closed[ci].pts[0], closed[ci].area, Some(ci));
+        let par = containing(closed[ci].first, closed[ci].area, Some(ci));
         parent[ci] = par;
         depth[ci] = par.map(|p| depth[p] + 1).unwrap_or(0);
     }
@@ -448,17 +450,11 @@ pub fn part_groups(list: &[Value]) -> (Vec<Value>, usize) {
 
 /// Gruppen-Nummern nach erstem Auftreten in der Liste (so sind beide Seiten vergleichbar)
 fn renumber(groups: &mut [Value]) {
-    let mut map: Vec<(u64, usize)> = Vec::new();
+    let mut map: std::collections::HashMap<u64, usize> = std::collections::HashMap::new();
     for g in groups.iter_mut() {
         if let Some(n) = g.as_u64() {
-            let idx = match map.iter().find(|(a, _)| *a == n) {
-                Some(&(_, i)) => i,
-                None => {
-                    map.push((n, map.len()));
-                    map.len() - 1
-                }
-            };
-            *g = json!(idx);
+            let next = map.len();
+            *g = json!(*map.entry(n).or_insert(next));
         }
     }
 }

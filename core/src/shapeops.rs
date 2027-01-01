@@ -9,8 +9,10 @@
 use crate::gcodesim::{hypot2, mn, mx};
 use crate::jsmath;
 use crate::polyclip::{self, Multi, Op, Ring};
-use crate::nameconnect::in_region;
+use crate::edgerows::EdgeRows;
+use crate::nameconnect::{bounds, in_region};
 use crate::shapes::{convert_to_polyline, group_bounds, shape_to_paths, translate_shape, truthy, update_polyline_bounds, Pt};
+use std::collections::HashMap;
 use std::f64::consts::PI;
 use serde::Deserialize;
 use serde_json::{json, Value};
@@ -70,17 +72,14 @@ fn key_of(s: &Value) -> String {
 
 /// Auswahl in Teile (Reihenfolge des ersten Auftretens wie eine Map)
 pub(crate) fn units(shapes: &[Value]) -> Vec<Vec<usize>> {
-    let mut keys: Vec<String> = Vec::new();
+    let mut at: HashMap<String, usize> = HashMap::new();
     let mut out: Vec<Vec<usize>> = Vec::new();
     for (i, s) in shapes.iter().enumerate() {
-        let k = key_of(s);
-        match keys.iter().position(|x| *x == k) {
-            Some(j) => out[j].push(i),
-            None => {
-                keys.push(k);
-                out.push(vec![i]);
-            }
+        let j = *at.entry(key_of(s)).or_insert(out.len());
+        if j == out.len() {
+            out.push(vec![]);
         }
+        out[j].push(i);
     }
     out
 }
@@ -358,18 +357,26 @@ pub fn weld_and_score(shapes: &[Value], score_extra: &Value) -> Result<Value, St
     let mut add = to_shapes(&union, &shapes[list[0].0[0]]);
     let mut scores = 0;
     let union_of = |v: &[Multi]| -> Result<Multi, String> { if v.len() == 1 { Ok(v[0].clone()) } else { polyclip::run(Op::Union, v) } };
+    // nur Teile, die an dieses heranreichen, können über oder unter seinem Rand liegen
+    let boxes: Vec<_> = list.iter().map(|x| bounds(&x.1)).collect();
+    let rows = |m: &Multi| EdgeRows::new(m.iter().flatten().map(Vec::as_slice));
     for i in 0..list.len() {
-        let below: Vec<Multi> = list[..i].iter().map(|y| y.1.clone()).collect();
-        let above: Vec<Multi> = list[i + 1..].iter().map(|y| y.1.clone()).collect();
+        let b = &boxes[i];
+        let near = |j: &usize| {
+            let o = &boxes[*j];
+            o.x0 <= b.x1 + 0.1 && b.x0 <= o.x1 + 0.1 && o.y0 <= b.y1 + 0.1 && b.y0 <= o.y1 + 0.1
+        };
+        let below: Vec<Multi> = (0..i).filter(near).map(|j| list[j].1.clone()).collect();
         if below.is_empty() {
             continue;
         }
-        let under = union_of(&below)?;
-        let over = if above.is_empty() { None } else { Some(union_of(&above)?) };
+        let above: Vec<Multi> = (i + 1..list.len()).filter(near).map(|j| list[j].1.clone()).collect();
+        let under = rows(&union_of(&below)?);
+        let over = if above.is_empty() { None } else { Some(rows(&union_of(&above)?)) };
         for poly in &list[i].1 {
             for rg in poly {
                 let pts: Vec<Pt> = rg.iter().map(|&[x, y]| Pt { x, y }).collect();
-                let keep = |x: f64, y: f64| in_region(&under, x, y) && !over.as_ref().is_some_and(|o| in_region(o, x, y));
+                let keep = |x: f64, y: f64| under.inside(x, y) && !over.as_ref().is_some_and(|o| o.inside(x, y));
                 for run in keep_runs(&pts, true, &keep) {
                     add.push(json!({ "pts": pts_json(&run), "mode": "on-line", "closed": false, "grouped": false, "isScore": true, "keep": keep_of(score_extra) }));
                     scores += 1;

@@ -6,6 +6,7 @@
 //! über Sinus/Kosinus (letzte Stelle kann abweichen, jsmath.rs), deshalb mit kleiner Toleranz verglichen.
 //! Fälle: `tests/fixtures/stencil-cases.json.gz`.
 
+use crate::edgerows::Outline;
 use crate::gcodesim::{mn, mx};
 use crate::jsmath::{self, js_round};
 use crate::polyclip::{self, v8_sort, Multi, Op, Ring};
@@ -42,13 +43,14 @@ fn inside(p: XY, r: &[XY]) -> bool {
 /// je Kontur: kleinste umschließende Kontur (-1 = keine) und Tiefe der Verschachtelung
 fn nesting(loops: &[Vec<XY>]) -> Vec<(i64, i64)> {
     let ar: Vec<f64> = loops.iter().map(|l| area(l).abs()).collect();
+    let outlines: Vec<Outline> = loops.iter().map(|l| Outline::new(l)).collect();
     let parent: Vec<i64> = loops
         .iter()
         .enumerate()
         .map(|(i, l)| {
             let mut best: i64 = -1;
-            for (j, o) in loops.iter().enumerate() {
-                if j == i || ar[j] <= ar[i] || l.is_empty() || !inside(l[0], o) {
+            for (j, o) in outlines.iter().enumerate() {
+                if j == i || ar[j] <= ar[i] || l.is_empty() || !o.holds(l[0][0], l[0][1]) {
                     continue;
                 }
                 if best < 0 || ar[j] < ar[best as usize] {

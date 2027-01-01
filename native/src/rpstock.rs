@@ -417,7 +417,7 @@ impl App {
         let front = crate::costwin::front(&self.project);
         let st = Settings::load();
         let job = Job { project: &self.project, settings: &st, tx: &self.tx, grbl: None };
-        let l = job.libraries();
+        let l = job.lists();
         let id_of = |v: &Value, k: &str| v.get(k).and_then(Value::as_str).unwrap_or("").to_string();
         let find = |list: &[Value], active: Option<usize>, id: &str| -> Option<Value> {
             list.iter().find(|x| !id.is_empty() && id_of(x, "id") == id).or_else(|| active.and_then(|i| list.get(i))).cloned()

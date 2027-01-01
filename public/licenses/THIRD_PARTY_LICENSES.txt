@@ -16495,8 +16495,8 @@ ICU 1.8.1 to ICU 57.1 © 1995-2016 International Business Machines Corporation a
 
 ##############################################################################
 Used by:
-  - zbus 5.19.2 (MIT) – LICENSE
-  - zbus_macros 5.19.2 (MIT) – LICENSE
+  - zbus 5.19.3 (MIT) – LICENSE
+  - zbus_macros 5.19.3 (MIT) – LICENSE
   - zbus_names 4.3.5 (MIT) – LICENSE
   - zbus_xml 5.2.1 (MIT) – LICENSE
   - zvariant 5.15.2 (MIT) – LICENSE

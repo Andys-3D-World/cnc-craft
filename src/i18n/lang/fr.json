@@ -10583,6 +10583,7 @@
   "nat.step.wait": "La conversion se fait en arrière-plan – vous pouvez continuer à utiliser le programme.",
   "nat.step.more": "Encore {n} fichier(s) ensuite.",
   "nat.step.cancelled": "annulé",
+  "nat.read.wait": "Le fichier est lu en arrière-plan – vous pouvez continuer à utiliser le programme.",
   "nat.step.time": "Le fichier STEP demande plus de {n} minutes – arrêté. Simplifiez le modèle dans la CAO ou enregistrez-le en STL ou 3MF.",
   "nat.step.broken": "Une erreur s'est produite pendant la conversion du fichier STEP – endommagé ou trop grand ({e}).",
   "nat.pr.limits": "Aucun déplacement – le trajet dépasse les limites de la machine : {list}",

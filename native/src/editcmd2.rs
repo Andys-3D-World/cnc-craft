@@ -4,7 +4,7 @@
 //! wird mit denselben Rust-Teilen wie in der App (pathops, stencilbridge, layoutops, shapeops, singleline).
 //! Wie in editcmd.rs ändert jede Funktion Formen + Auswahl des aktiven Betts und gibt die Meldungen fürs Protokoll zurück;
 //! editwin2.rs macht daraus genau einen Rückgängig-Schritt.
-use crate::editcmd::{create_polyline, first_path, picked, select_ids, tpts, ty, Ctx, Msg, Sel};
+use crate::editcmd::{create_polyline, drop_ids, first_path, id_set, picked, places, select_ids, tpts, ty, Ctx, Msg, Sel};
 use crate::edit::new_id;
 use crate::fontlib::{self, Fail, Src};
 use crate::project::MM_TO_PX;
@@ -13,6 +13,7 @@ use crate::stencilbridge::{self, BridgeOptions, XY};
 use crate::textshape::{self, TextParams, FALLBACK_FONT};
 use crate::{jsmath, layoutops, pathops, shapeops, singleline, trim};
 use serde_json::{json, Map, Value};
+use std::collections::HashMap;
 
 fn mm() -> f64 {
     MM_TO_PX
@@ -77,8 +78,9 @@ pub(crate) fn replace_with_joined(shapes: &mut Vec<Value>, seed: &mut u64, joine
             create_polyline(seed, pts, true, "outside", extra)
         })
         .collect();
-    let at = shapes.iter().position(|s| gone.contains(&s["id"])).map(|p| p as i64).unwrap_or(-1);
-    shapes.retain(|s| !gone.contains(&s["id"]));
+    let old = id_set(&gone);
+    let at = shapes.iter().position(|s| old.contains(&s["id"])).map(|p| p as i64).unwrap_or(-1);
+    shapes.retain(|s| !old.contains(&s["id"]));
     let pos = at.min(shapes.len() as i64).max(0) as usize;
     shapes.splice(pos..pos, made.iter().cloned());
     made
@@ -87,7 +89,8 @@ pub(crate) fn replace_with_joined(shapes: &mut Vec<Value>, seed: &mut u64, joine
 /// Offene Pfade (Kennungen `ids`, beim Öffnen des Fensters gemerkt) mit Lücken bis `tol_mm` verbinden. Ausgewählt ist
 /// danach, was offen blieb (sonst die neuen). Meldungen = auch der Ergebnis-Text im Fenster
 pub fn heal(shapes: &mut Vec<Value>, sel: &mut Sel, seed: &mut u64, ids: &[Value], tol_mm: f64) -> Vec<Msg> {
-    let open: Vec<Value> = ids.iter().filter_map(|id| by_id(shapes, id).cloned()).collect();
+    let at = places(shapes);
+    let open: Vec<Value> = ids.iter().filter_map(|id| at.get(id)).map(|&i| shapes[i].clone()).collect();
     let items: Vec<Vec<trim::Pt>> = open.iter().map(|s| first_path(s).map(|p| tpts(&p.pts)).unwrap_or_default()).collect();
     let sum = pathops::join_chains(&items, tol_mm * mm(), true);
     let pick = |e: &Value| -> Vec<Value> {
@@ -232,7 +235,8 @@ pub fn stencil_apply(shapes: &mut Vec<Value>, sel: &mut Sel, seed: &mut u64, src
     if cutouts.is_empty() {
         return Vec::new();
     }
-    let at = |i: &Value| -> Value { i.as_u64().and_then(|i| src.get(i as usize)).and_then(|id| by_id(shapes, id)).cloned().unwrap_or(Value::Null) };
+    let places = places(shapes);
+    let at = |i: &Value| -> Value { i.as_u64().and_then(|i| src.get(i as usize)).and_then(|id| places.get(id)).map(|&i| shapes[i].clone()).unwrap_or(Value::Null) };
     let mut gone: Vec<Value> = Vec::new();
     let mut made: Vec<Value> = Vec::new();
     for c in &cutouts {
@@ -252,7 +256,7 @@ pub fn stencil_apply(shapes: &mut Vec<Value>, sel: &mut Sel, seed: &mut u64, src
             made.push(create_polyline(seed, &pts, true, &mode, ex.clone()));
         }
     }
-    shapes.retain(|s| !gone.contains(&s["id"]));
+    drop_ids(shapes, &gone);
     let start = shapes.len();
     shapes.extend(made);
     *sel = (start..shapes.len()).collect();
@@ -520,12 +524,13 @@ pub fn tp_apply(shapes: &mut Vec<Value>, sel: &mut Sel, seed: &mut u64, init: &T
     if let Some(o) = made[0].as_object_mut() {
         o.insert("textPath".into(), d);
     }
-    crate::textwin::back_in_group(shapes, &|s| init.old.contains(&s["id"]), &mut made);
+    let old = id_set(&init.old);
+    crate::textwin::back_in_group(shapes, &|s| old.contains(&s["id"]), &mut made);
     let mut gone: Vec<Value> = init.old.clone();
     if let (Some(c), true) = (&init.curve, f.del) {
         gone.push(c.clone());
     }
-    shapes.retain(|s| !gone.contains(&s["id"]));
+    drop_ids(shapes, &gone);
     let start = shapes.len();
     shapes.extend(made);
     *sel = (start..shapes.len()).collect();
@@ -565,10 +570,11 @@ pub fn tile_grid(sw: f64, sh: f64, w: f64, h: f64) -> (f64, f64) {
 /// tilesFromSummary (shapeOpsRust.ts): ganze Teile als Kopie (gleiche Kennung; ein Teil aus mehreren Formen bekommt eine
 /// neue gemeinsame Gruppe), zugeschnittene Flächen und Linien als neue Linienzüge
 fn tiles_from_summary(sum: &Value, sel: &[Value], seed: &mut u64) -> Vec<(Value, Vec<Value>)> {
+    let at = places(sel);
     let mut out = Vec::new();
     for tl in sum["tiles"].as_array().map(|a| a.as_slice()).unwrap_or(&[]) {
         let mut list: Vec<Value> = Vec::new();
-        let mut gids: Vec<(Value, String)> = Vec::new();
+        let mut gids: HashMap<Value, String> = HashMap::new();
         let mut run: Vec<Value> = Vec::new();
         for e in tl["shapes"].as_array().map(|a| a.as_slice()).unwrap_or(&[]) {
             let Some(copy) = e.get("copy") else {
@@ -576,19 +582,11 @@ fn tiles_from_summary(sum: &Value, sel: &[Value], seed: &mut u64) -> Vec<(Value,
                 continue;
             };
             list.extend(crate::editcmd::build_adds(&std::mem::take(&mut run), seed));
-            let Some(o) = sel.iter().find(|s| s["id"] == *copy) else { continue };
+            let Some(o) = at.get(copy).map(|&i| &sel[i]) else { continue };
             let mut c = o.clone();
             if truthy(e.get("grouped")) {
                 let key = if truthy(o.get("groupId")) { o["groupId"].clone() } else { o["id"].clone() };
-                let g = match gids.iter().find(|(k, _)| *k == key) {
-                    Some((_, g)) => g.clone(),
-                    None => {
-                        let g = new_id(seed);
-                        gids.push((key, g.clone()));
-                        g
-                    }
-                };
-                c["groupId"] = g.into();
+                c["groupId"] = gids.entry(key).or_insert_with(|| new_id(seed)).clone().into();
             }
             if let Some(m) = c.as_object_mut() {
                 m.shift_remove("gen");
@@ -646,7 +644,7 @@ pub fn tiles(shapes: &mut Vec<Value>, sel: &mut Sel, seed: &mut u64, o: &TileOpt
     }
     // die Auswahl fällt weg (nicht der Rest ihrer Gruppe: der liegt in keiner Kachel und wäre verloren)
     let ids: Vec<Value> = list.iter().map(|s| s["id"].clone()).collect();
-    shapes.retain(|s| !ids.contains(&s["id"]));
+    drop_ids(shapes, &ids);
     sel.clear();
     let used = tl.len();
     if o.beds && used > 1 {

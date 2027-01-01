@@ -156,7 +156,7 @@ impl App {
     pub(crate) fn split_layers(&mut self, by: &'static str) {
         let first = self.layer_nth(1);
         let st = crate::settings::Settings::load();
-        let lib = crate::gcode::Job { project: &self.project, settings: &st, tx: &self.tx, grbl: None }.libraries();
+        let lib = crate::gcode::Job { project: &self.project, settings: &st, tx: &self.tx, grbl: None }.lists();
         let tx = &self.tx;
         let named = |list: &[Value], id: &Value, active: Option<usize>| {
             let l = list.iter().find(|t| id.is_string() && t["id"] == *id).or_else(|| list.get(active?))?;

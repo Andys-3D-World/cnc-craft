@@ -409,12 +409,12 @@ pub fn repeat(d: &mut Done, n: usize, bed: XY, tx: &Texts) {
 
 /// kleines Bild einer Auswahl (100er-Feld, Y nach oben)
 #[derive(Default)]
-struct Pic {
+pub(super) struct Pic {
     edge: Vec<XY>,
     lines: Vec<ScoreLine>,
     tris: Vec<[XY; 3]>,
 }
-fn pics() -> &'static HashMap<&'static str, Pic> {
+pub(super) fn pics() -> &'static HashMap<&'static str, Pic> {
     static P: OnceLock<HashMap<&'static str, Pic>> = OnceLock::new();
     P.get_or_init(|| {
         let fill = |r: &[Vec<XY>]| look::even_odd(&r.iter().map(Vec::as_slice).collect::<Vec<_>>());

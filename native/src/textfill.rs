@@ -10,6 +10,7 @@
 //! Fertig ist es eine Textgruppe wie „Text auf Pfad“: an der ersten Form steht `textPath` mit `fill` (Form und Einstellungen)
 //! und drei Merkpunkten in `pts`. Die wandern beim Verschieben, Drehen und Strecken mit (shapes.rs), daraus kommt beim
 //! Doppelklick die Lage der Form zurück.
+use crate::edgerows::EdgeRows;
 use crate::edit::{new_id, polyline};
 use crate::editcmd::{picked, ty, Msg, Sel};
 use crate::editcmd2::text_defaults;
@@ -103,7 +104,7 @@ pub struct Done {
 // ------------------------------------------------------------------ freier Platz
 
 struct Area {
-    rings: Vec<Ring>,
+    edges: EdgeRows,
     lo: [f64; 2],
     hi: [f64; 2],
 }
@@ -118,15 +119,11 @@ impl Area {
             }
         }
         let ok = (0..2).all(|k| lo[k].is_finite() && hi[k].is_finite() && hi[k] - lo[k] > 1e-6);
-        ok.then(|| Area { rings: rings.to_vec(), lo, hi })
-    }
-
-    fn edges(&self) -> impl Iterator<Item = ([f64; 2], [f64; 2])> + '_ {
-        self.rings.iter().flat_map(|r| (0..r.len()).map(move |i| (r[i], r[(i + 1) % r.len()])))
+        ok.then(|| Area { edges: EdgeRows::new(rings.iter().map(Vec::as_slice)), lo, hi })
     }
 
     fn inside(&self, x: f64, y: f64) -> bool {
-        self.edges().filter(|(a, b)| (a[1] > y) != (b[1] > y) && x < (b[0] - a[0]) * (y - a[1]) / (b[1] - a[1]) + a[0]).count() % 2 == 1
+        self.edges.at(y).filter(|(b, a)| (a[1] > y) != (b[1] > y) && x < (b[0] - a[0]) * (y - a[1]) / (b[1] - a[1]) + a[0]).count() % 2 == 1
     }
 
     /// Inhalt ohne Löcher (nur zum Schätzen der größten Höhe): Summe der Streifen
@@ -136,7 +133,7 @@ impl Area {
         (0..n)
             .map(|i| {
                 let y = self.lo[1] + (i as f64 + 0.5) * d;
-                let mut x: Vec<f64> = self.edges().filter(|(a, b)| (a[1] > y) != (b[1] > y)).map(|(a, b)| (b[0] - a[0]) * (y - a[1]) / (b[1] - a[1]) + a[0]).collect();
+                let mut x: Vec<f64> = self.edges.at(y).filter(|(b, a)| (a[1] > y) != (b[1] > y)).map(|(b, a)| (b[0] - a[0]) * (y - a[1]) / (b[1] - a[1]) + a[0]).collect();
                 x.sort_by(f64::total_cmp);
                 x.chunks_exact(2).map(|c| c[1] - c[0]).sum::<f64>() * d
             })
@@ -147,7 +144,7 @@ impl Area {
     fn free(&self, y0: f64, y1: f64, m: f64) -> Vec<(f64, f64)> {
         let (a0, a1) = (y0 - m, y1 + m);
         let mut shut: Vec<(f64, f64)> = Vec::new();
-        for (a, b) in self.edges() {
+        for (b, a) in self.edges.strip(a0, a1) {
             let (p, q) = if a[1] <= b[1] { (a, b) } else { (b, a) };
             if q[1] <= a0 || p[1] >= a1 {
                 continue;
@@ -568,7 +565,8 @@ mod tests {
     fn room(rings: &[Ring], q: [f64; 2]) -> f64 {
         let a = Area::new(rings).unwrap();
         let d = a
-            .edges()
+            .edges
+            .strip(f64::NEG_INFINITY, f64::INFINITY)
             .map(|(p, r)| {
                 let (dx, dy) = (r[0] - p[0], r[1] - p[1]);
                 let t = (((q[0] - p[0]) * dx + (q[1] - p[1]) * dy) / (dx * dx + dy * dy)).clamp(0.0, 1.0);

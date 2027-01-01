@@ -2,14 +2,17 @@
 //! fixw.rs), gerechnet in editcmd.rs. Befehle ohne Fenster laufen sofort. Klicks in die Zeichnung (Startpunkt, Seite beim
 //! Versatz, Bezugspunkt, Strecken) fängt `edit_pick` ab, bevor das Werkzeug sie bekommt. Jede Ausführung ist genau ein
 //! Rückgängig-Schritt; danach ist das Ergebnis ausgewählt wie in der App.
+use crate::edit::SelKey;
 use crate::editcmd::{self as ec, Msg, Sel};
 use crate::gens::{check, num, pick};
+use crate::latest::memo;
 use crate::project::MM_TO_PX;
 use crate::shapes::Pt;
 use crate::texts::Texts;
 use crate::{theme, App};
 use eframe::egui::{self, Color32, Rect, RichText, Stroke};
 use serde_json::Value;
+use std::collections::{HashMap, HashSet};
 
 /// Befehle, die das Probestück hiermit kann (shell.rs: works() und command())
 pub const WORKS: &[&str] = &[
@@ -303,21 +306,22 @@ impl App {
         self.v3d_window(ctx);
         let Some(name) = self.edw.open else { return };
         let ec_ctx = ec::Ctx::of(&self.project);
+        let k = &self.ed.key(&self.project);
         let (run, close) = {
             let (w, tx, shapes, sel) = (&mut self.edw, &self.tx, self.project.shapes(), &self.ed.sel);
             match name {
-                "simplify" => win_simplify(ctx, tx, w, shapes, sel),
-                "dedupe" => win_dedupe(ctx, tx, w, shapes, sel),
-                "cutStart" => win_cut(ctx, tx, w, shapes, ec_ctx.machine),
+                "simplify" => win_simplify(ctx, tx, w, shapes, sel, k),
+                "dedupe" => win_dedupe(ctx, tx, w, shapes, sel, k),
+                "cutStart" => win_cut(ctx, tx, w, shapes, ec_ctx.machine, k),
                 "offset" => win_offset(ctx, tx, w, shapes, sel),
-                "fillet" => win_fillet(ctx, tx, w, shapes, sel),
-                "dogbone" => win_dogbone(ctx, tx, w, shapes, sel),
-                "thickness" => win_thickness(ctx, tx, w, shapes, sel),
-                "array" => win_array(ctx, tx, w, shapes, sel),
-                "copiesOnPath" => win_path_copies(ctx, tx, w, shapes, sel),
+                "fillet" => win_fillet(ctx, tx, w, shapes, sel, k),
+                "dogbone" => win_dogbone(ctx, tx, w, shapes, sel, k),
+                "thickness" => win_thickness(ctx, tx, w, shapes, sel, k),
+                "array" => win_array(ctx, tx, w, shapes, sel, k),
+                "copiesOnPath" => win_path_copies(ctx, tx, w, shapes, sel, k),
                 "patternFill" => win_pattern(ctx, tx, w, sel),
-                "perforate" => win_perforate(ctx, tx, w, shapes, sel),
-                "shear" => win_shear(ctx, tx, w, shapes, sel),
+                "perforate" => win_perforate(ctx, tx, w, shapes, sel, k),
+                "shear" => win_shear(ctx, tx, w, shapes, sel, k),
                 "scaleRef" => win_scale(ctx, tx, w, shapes, sel),
                 _ => (false, true),
             }
@@ -453,7 +457,8 @@ impl App {
         match pk {
             Pick::CutStart => {
                 let shapes = self.project.shapes();
-                let list: Vec<usize> = self.edw.cut.iter().filter_map(|(id, _, _)| shapes.iter().position(|s| s["id"] == *id)).collect();
+                let places = ec::places(shapes);
+                let list: Vec<usize> = self.edw.cut.iter().filter_map(|(id, _, _)| places.get(id).copied()).collect();
                 // wie screenDist(14) in der App: 14 Bildschirm-Pixel (tol sind 6)
                 match ec::cut_click(shapes, &list, at, tol * 14.0 / 6.0) {
                     Some((i, hit)) => {
@@ -527,8 +532,12 @@ impl App {
             }
             Pick::CutStart => {
                 let shapes = self.project.shapes();
+                if self.edw.cut.iter().all(|c| c.2.is_none()) {
+                    return;
+                }
+                let at: HashMap<&Value, &Value> = shapes.iter().rev().map(|s| (&s["id"], s)).collect();
                 for (id, _, start) in &self.edw.cut {
-                    let (Some(f), Some(s)) = (start, shapes.iter().find(|s| s["id"] == *id)) else { continue };
+                    let (Some(f), Some(s)) = (start, at.get(id)) else { continue };
                     if let Some(q) = ec::start_point(s, *f) {
                         p.circle_stroke(scr(q), 5.0, Stroke::new(2.0, theme::SUCCESS));
                     }
@@ -541,9 +550,8 @@ impl App {
 
 // ------------------------------------------------------------------ die Fenster
 
-fn win_simplify(ctx: &egui::Context, tx: &Texts, w: &mut EdWin, shapes: &[Value], sel: &Sel) -> (bool, bool) {
-    let n = ec::simplify_list(shapes, sel).len();
-    let (b, a) = ec::simplify_count(shapes, sel, w.simplify_tol);
+fn win_simplify(ctx: &egui::Context, tx: &Texts, w: &mut EdWin, shapes: &[Value], sel: &Sel, k: &SelKey) -> (bool, bool) {
+    let (n, (b, a)) = *memo("simplify", k, &w.simplify_tol, || (ec::simplify_list(shapes, sel).len(), ec::simplify_count(shapes, sel, w.simplify_tol)));
     let pct = if b > 0 { ((b - a) as f64 / b as f64 * 100.0).round() } else { 0.0 };
     let info = tx.tv("simplify.info", &[("before", b.to_string()), ("after", a.to_string()), ("pct", mm_s(pct))]);
     window(ctx, tx, &tx.t("simplify.title"), "simplify.run", n > 0, |ui| {
@@ -556,15 +564,15 @@ fn win_simplify(ctx: &egui::Context, tx: &Texts, w: &mut EdWin, shapes: &[Value]
     })
 }
 
-fn win_dedupe(ctx: &egui::Context, tx: &Texts, w: &mut EdWin, shapes: &[Value], sel: &Sel) -> (bool, bool) {
-    let scope = ec::dedupe_scope(shapes, sel).len();
-    let found = ec::dedupe_count(shapes, sel, w.dedupe_tol);
+fn win_dedupe(ctx: &egui::Context, tx: &Texts, w: &mut EdWin, shapes: &[Value], sel: &Sel, k: &SelKey) -> (bool, bool) {
+    let calc = memo("dedupe", k, &w.dedupe_tol, || (ec::dedupe_scope(shapes, sel).len(), ec::dedupe_count(shapes, sel, w.dedupe_tol)));
+    let (scope, found) = (calc.0, &calc.1);
     window(ctx, tx, &tx.t("dedupe.title"), "dedupe.run", found.as_ref().is_ok_and(|(a, b)| a + b > 0), |ui| {
         muted(ui, tx.tv(if sel.is_empty() { "dedupe.scopeAll" } else { "dedupe.scopeSel" }, &[("n", scope.to_string())]));
         grid(ui, "dedupe", |ui| {
             num(ui, tx.t("dedupe.tol"), &mut w.dedupe_tol, 0.001, 5.0, 0.01, "");
         });
-        match &found {
+        match found {
             Ok((a, b)) if a + b > 0 => ui.label(tx.tv("dedupe.info", &[("n", a.to_string()), ("m", b.to_string())])),
             Ok(_) => ui.label(tx.t("dedupe.none")),
             Err(m) => ui.label(tx.tv(&m.key, &m.vars)),
@@ -573,8 +581,12 @@ fn win_dedupe(ctx: &egui::Context, tx: &Texts, w: &mut EdWin, shapes: &[Value], 
     })
 }
 
-fn win_cut(ctx: &egui::Context, tx: &Texts, w: &mut EdWin, shapes: &[Value], machine: &str) -> (bool, bool) {
-    let closed_of = |id: &Value| shapes.iter().find(|s| s["id"] == *id).is_some_and(ec::first_closed);
+fn win_cut(ctx: &egui::Context, tx: &Texts, w: &mut EdWin, shapes: &[Value], machine: &str, k: &SelKey) -> (bool, bool) {
+    let closed: std::rc::Rc<HashSet<Value>> = memo("cutStart", k, &w.cut.len(), || {
+        let at = ec::places(shapes);
+        w.cut.iter().filter(|e| at.get(&e.0).is_some_and(|&i| ec::first_closed(&shapes[i]))).map(|e| e.0.clone()).collect()
+    });
+    let closed_of = |id: &Value| closed.contains(id);
     let any_closed = w.cut.iter().any(|e| closed_of(&e.0));
     let any_open = w.cut.iter().any(|e| !closed_of(&e.0));
     let n = w.cut.len();
@@ -623,8 +635,8 @@ fn win_offset(ctx: &egui::Context, tx: &Texts, w: &mut EdWin, shapes: &[Value], 
     })
 }
 
-fn win_fillet(ctx: &egui::Context, tx: &Texts, w: &mut EdWin, shapes: &[Value], sel: &Sel) -> (bool, bool) {
-    let n = ec::fillet_list(shapes, sel).len();
+fn win_fillet(ctx: &egui::Context, tx: &Texts, w: &mut EdWin, shapes: &[Value], sel: &Sel, k: &SelKey) -> (bool, bool) {
+    let n = *memo("fillet", k, &(), || ec::fillet_list(shapes, sel).len());
     window(ctx, tx, &tx.t("ops.filletTitle"), "ops.filletApply", w.fil_r > 0.0, |ui| {
         muted(ui, tx.tv("ops.filletDesc", &[("n", n.to_string())]));
         grid(ui, "fillet", |ui| {
@@ -634,10 +646,12 @@ fn win_fillet(ctx: &egui::Context, tx: &Texts, w: &mut EdWin, shapes: &[Value], 
     })
 }
 
-fn win_dogbone(ctx: &egui::Context, tx: &Texts, w: &mut EdWin, shapes: &[Value], sel: &Sel) -> (bool, bool) {
-    let src = ec::fix_source(shapes, sel).unwrap_or_default();
-    let (corners, tight) = ec::dogbone_count(shapes, &src, &w.bone);
-    let desc = tx.tv(if sel.is_empty() { "bone.descAll" } else { "bone.descSel" }, &[("n", src.len().to_string())]);
+fn win_dogbone(ctx: &egui::Context, tx: &Texts, w: &mut EdWin, shapes: &[Value], sel: &Sel, k: &SelKey) -> (bool, bool) {
+    let (n, (corners, tight)) = *memo("dogbone", k, &w.bone, || {
+        let src = ec::fix_source(shapes, sel).unwrap_or_default();
+        (src.len(), ec::dogbone_count(shapes, &src, &w.bone))
+    });
+    let desc = tx.tv(if sel.is_empty() { "bone.descAll" } else { "bone.descSel" }, &[("n", n.to_string())]);
     window(ctx, tx, &tx.t("bone.title"), "bone.apply", corners > 0, |ui| {
         muted(ui, desc);
         grid(ui, "bone", |ui| {
@@ -659,10 +673,12 @@ fn win_dogbone(ctx: &egui::Context, tx: &Texts, w: &mut EdWin, shapes: &[Value],
     })
 }
 
-fn win_thickness(ctx: &egui::Context, tx: &Texts, w: &mut EdWin, shapes: &[Value], sel: &Sel) -> (bool, bool) {
-    let src = ec::fix_source(shapes, sel).unwrap_or_default();
-    let res = ec::thickness_count(shapes, &src, &w.thick);
-    let desc = tx.tv(if sel.is_empty() { "thick.descAll" } else { "thick.descSel" }, &[("n", src.len().to_string())]);
+fn win_thickness(ctx: &egui::Context, tx: &Texts, w: &mut EdWin, shapes: &[Value], sel: &Sel, k: &SelKey) -> (bool, bool) {
+    let (n, res) = *memo("thickness", k, &w.thick, || {
+        let src = ec::fix_source(shapes, sel).unwrap_or_default();
+        (src.len(), ec::thickness_count(shapes, &src, &w.thick))
+    });
+    let desc = tx.tv(if sel.is_empty() { "thick.descAll" } else { "thick.descSel" }, &[("n", n.to_string())]);
     let guess = w.guess;
     window(ctx, tx, &tx.t("thick.title"), "thick.apply", res.is_some_and(|(_, nothing)| !nothing), |ui| {
         muted(ui, desc);
@@ -698,8 +714,8 @@ fn win_thickness(ctx: &egui::Context, tx: &Texts, w: &mut EdWin, shapes: &[Value
     })
 }
 
-fn win_array(ctx: &egui::Context, tx: &Texts, w: &mut EdWin, shapes: &[Value], sel: &Sel) -> (bool, bool) {
-    let places = ec::array_places(shapes, sel, &w.arr).len();
+fn win_array(ctx: &egui::Context, tx: &Texts, w: &mut EdWin, shapes: &[Value], sel: &Sel, k: &SelKey) -> (bool, bool) {
+    let places = *memo("array", k, &w.arr, || ec::array_places(shapes, sel, &w.arr).len());
     let too_many = places as f64 + 1.0 > ec::MAX_SETS;
     let mut pick_center = false;
     let r = window(ctx, tx, &tx.t("array.title"), "array.run", places > 0 && !too_many, |ui| {
@@ -741,12 +757,14 @@ fn win_array(ctx: &egui::Context, tx: &Texts, w: &mut EdWin, shapes: &[Value], s
     r
 }
 
-fn win_path_copies(ctx: &egui::Context, tx: &Texts, w: &mut EdWin, shapes: &[Value], sel: &Sel) -> (bool, bool) {
-    let parts = ec::path_and_parts(shapes, sel);
-    let n = ec::path_and_parts(shapes, sel).map(|(p, _)| ec::path_spots(shapes, p, w.pc.0).len()).unwrap_or(0);
-    let len = parts.as_ref().map(|(p, _)| ec::path_length_mm(&shapes[*p])).unwrap_or(0.0);
+fn win_path_copies(ctx: &egui::Context, tx: &Texts, w: &mut EdWin, shapes: &[Value], sel: &Sel, k: &SelKey) -> (bool, bool) {
+    // Zahl der Teile, der Plätze und Länge der Strecke
+    let (parts, n, len) = *memo("copiesOnPath", k, &w.pc.0, || match ec::path_and_parts(shapes, sel) {
+        Some((p, l)) => (l.len(), ec::path_spots(shapes, p, w.pc.0).len(), ec::path_length_mm(&shapes[p])),
+        None => (0, 0, 0.0),
+    });
     window(ctx, tx, &tx.t("pathcopy.title"), "pathcopy.run", n > 0, |ui| {
-        muted(ui, tx.tv("pathcopy.scope", &[("n", parts.as_ref().map_or(0, |(_, l)| l.len()).to_string())]));
+        muted(ui, tx.tv("pathcopy.scope", &[("n", parts.to_string())]));
         grid(ui, "pathcopy", |ui| {
             num(ui, tx.t("array.count"), &mut w.pc.0, 1.0, ec::MAX_SETS, 1.0, "");
             check(ui, tx.t("pathcopy.rotate"), &mut w.pc.1);
@@ -769,8 +787,8 @@ fn win_pattern(ctx: &egui::Context, tx: &Texts, w: &mut EdWin, sel: &Sel) -> (bo
     })
 }
 
-fn win_perforate(ctx: &egui::Context, tx: &Texts, w: &mut EdWin, shapes: &[Value], sel: &Sel) -> (bool, bool) {
-    let k = ec::perforate_count(shapes, sel, w.perf.0, w.perf.1);
+fn win_perforate(ctx: &egui::Context, tx: &Texts, w: &mut EdWin, shapes: &[Value], sel: &Sel, k: &SelKey) -> (bool, bool) {
+    let k = *memo("perforate", k, &w.perf, || ec::perforate_count(shapes, sel, w.perf.0, w.perf.1));
     let too_many = k > ec::MAX_PIECES;
     window(ctx, tx, &tx.t("perf.title"), "perf.run", k > 0 && !too_many, |ui| {
         grid(ui, "perf", |ui| {
@@ -786,8 +804,8 @@ fn win_perforate(ctx: &egui::Context, tx: &Texts, w: &mut EdWin, shapes: &[Value
     })
 }
 
-fn win_shear(ctx: &egui::Context, tx: &Texts, w: &mut EdWin, shapes: &[Value], sel: &Sel) -> (bool, bool) {
-    let skipped = sel.len() - ec::shear_list(shapes, sel).len();
+fn win_shear(ctx: &egui::Context, tx: &Texts, w: &mut EdWin, shapes: &[Value], sel: &Sel, k: &SelKey) -> (bool, bool) {
+    let skipped = *memo("shear", k, &(), || sel.len() - ec::shear_list(shapes, sel).len());
     window(ctx, tx, &tx.t("shear.title"), "shear.title", w.shear.0 != 0.0 || w.shear.1 != 0.0, |ui| {
         grid(ui, "shear", |ui| {
             num(ui, tx.t("shear.x"), &mut w.shear.0, -ec::SHEAR_MAX_DEG, ec::SHEAR_MAX_DEG, 0.5, "");

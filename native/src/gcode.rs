@@ -758,17 +758,23 @@ impl Job<'_> {
     /// die Formen des aktiven Bettes mit umgehängten Kennungen und die Laser-/Plasma-Einstellungen (laserSettings,
     /// plasmaSettings) – was das Teilen in Stücke braucht (seamwin.rs)
     pub(crate) fn libraries(&self) -> Libraries {
+        // nur das aktive Bett: die Formen der anderen gibt niemand weiter
+        self.libraries_for(self.project.beds[self.project.active].to_vec())
+    }
+    /// Wie `libraries`, aber ohne die Formen (`bed` bleibt leer): für alles, was nur die Listen braucht und oft fragt.
+    /// Eine große Zeichnung dafür zu kopieren würde man als Ruckeln merken
+    pub(crate) fn lists(&self) -> Libraries {
+        self.libraries_for(Vec::new())
+    }
+    fn libraries_for(&self, mut all: Vec<Value>) -> Libraries {
         let p = self.project;
         let st = self.settings;
-        let mut all: Vec<Value> = p.beds.iter().flatten().cloned().collect();
         let mut tools = tool_lib(st, self.tx);
         let mut layers = laser_lib(st, self.tx);
         let mut cuts = plasma_lib(st, self.tx);
         let tool_order = tools.merge_project(p, &mut all);
         let layers_off = layers.merge_layers(p, &mut all);
         cuts.merge(layer_incoming(p.file_list("plasmaCuts"), "plasma"), "plasma", "P", &mut all, &["plasmaCutId"]);
-        let start: usize = p.beds[..p.active].iter().map(Vec::len).sum();
-        let bed = all[start..start + p.beds[p.active].len()].to_vec();
         let mut laser = json!({ "sMax": 1000, "dynamic": true, "avoidCut": false, "optimizeOrder": true, "shareCuts": false, "cornerPower": false,
             "cornerAccel": 1000, "cornerMin": 20, "kerf": 0, "scanOffsets": [] });
         if let Some(s) = stored(st, "cnc_craft_laser_settings").filter(|_| !layers.reset) {
@@ -778,6 +784,7 @@ impl Job<'_> {
         if let Some(s) = stored(st, "cnc_craft_plasma_settings").filter(|_| !cuts.reset) {
             plasma = assign(plasma, layer_cuts(json!({ "op": "plasmaSet", "s": s })));
         }
+        let bed = all;
         let layers_off = if p.bed_mode(p.active) == "laser" { layers_off } else { vec![] };
         Libraries { tools: tools.items, tool: tools.active, layers: layers.items, layer: layers.active, layers_off, cuts: cuts.items, cut: cuts.active, bed, laser, plasma, tool_order }
     }

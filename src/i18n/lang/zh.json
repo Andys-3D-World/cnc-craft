@@ -10583,6 +10583,7 @@
   "nat.step.wait": "转换在后台运行 – 您可以继续使用程序。",
   "nat.step.more": "此后还有 {n} 个文件。",
   "nat.step.cancelled": "已取消",
+  "nat.read.wait": "正在后台读取文件 – 您可以继续使用程序。",
   "nat.step.time": "STEP 文件花费的时间超过 {n} 分钟 – 已停止。简化 CAD 中的模型或将其另存为 STL 或 3MF。",
   "nat.step.broken": "转换 STEP 文件时出现问题 – 已损坏或太大 ({e})。",
   "nat.pr.limits": "未移动 – 路径超出机器限制：{list}",

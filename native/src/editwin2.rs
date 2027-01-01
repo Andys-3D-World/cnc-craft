@@ -7,6 +7,7 @@ use crate::editcmd::{Ctx, Msg};
 use crate::editcmd2::{self as e2, StbOpts, StbSrc, TileOpts, TpFields, TpGlyphs, TpInit};
 use crate::fontlib::Fail;
 use crate::gens::{check, num, pick};
+use crate::latest::Latest;
 use crate::shapes::Pt;
 use crate::textfill as tf;
 use crate::texts::Texts;
@@ -29,8 +30,15 @@ struct HealWin {
 struct StbWin {
     src: StbSrc,
     o: StbOpts,
-    /// zuletzt gerechnet: Einstellungen und Antwort von stencil_check
-    res: Option<(StbOpts, Value)>,
+    /// Antwort von stencil_check zu den Einstellungen, mit Hinweis und Vorschau
+    res: Latest<StbOpts, StbRes>,
+}
+
+struct StbRes {
+    res: Value,
+    info: (Msg, bool),
+    /// neue Konturen, Stege, Punkt auf jedem losen Mittelstück
+    show: (Vec<Vec<Pt>>, Vec<Vec<Pt>>, Vec<Pt>),
 }
 
 /// Text auf Pfad
@@ -50,7 +58,7 @@ struct TfWin {
     init: tf::Init,
     f: tf::Fields,
     /// zuletzt gerechnet, mit den Feldern dazu
-    done: Option<(tf::Fields, Result<tf::Done, Fail>)>,
+    done: Latest<tf::Fields, Result<tf::Done, Fail>>,
 }
 
 /// Sperrzone: gewählte geschlossene Formen (Kennungen), Felder wie eingegeben, war schon eine dabei, Meldung im Fenster
@@ -78,13 +86,15 @@ pub struct EdWin2 {
     pub(crate) wp_o: crate::warpgeo::Opts,
     pub(crate) tile: Option<TileOpts>,
     ko: Option<KoWin>,
+    /// Stand der Zeichnung (Beds::rev), bei dem die Vorlage des offenen Fensters noch da war
+    seen: Option<(&'static str, u64)>,
     /// zuletzt übernommene Höhe und Luft (cnc_craft_keepout_defaults)
     pub(crate) ko_last: Option<(f64, f64)>,
 }
 
 impl EdWin2 {
     pub fn new() -> Self {
-        EdWin2 { open: None, bed: 0, heal: None, heal_tol: e2::HEAL_TOL, stb: None, stb_o: StbOpts::default(), tp: None, tf: None, tf_o: tf::Opts::default(), wp: None, wp_o: Default::default(), tile: None, ko: None, ko_last: None }
+        EdWin2 { open: None, bed: 0, heal: None, heal_tol: e2::HEAL_TOL, stb: None, stb_o: StbOpts::default(), tp: None, tf: None, tf_o: tf::Opts::default(), wp: None, wp_o: Default::default(), tile: None, ko: None, seen: None, ko_last: None }
     }
 }
 
@@ -136,7 +146,7 @@ impl App {
                 Some(src) => {
                     let mut o = w.stb_o.clone();
                     o.outer_is_part = e2::stencil_outer_guess(&src.loops);
-                    w.stb = Some(StbWin { src, o, res: None });
+                    w.stb = Some(StbWin { src, o, res: Latest::default() });
                 }
                 None => {
                     self.log(self.tx.t("stb.needTwo"));
@@ -152,7 +162,7 @@ impl App {
                 }
             },
             "textInShape" => match tf::from_selection(shapes, sel, &w.tf_o) {
-                Ok((init, f)) => w.tf = Some(TfWin { init, f, done: None }),
+                Ok((init, f)) => w.tf = Some(TfWin { init, f, done: Latest::default() }),
                 Err(m) => {
                     let s = msg(&self.tx, &m);
                     self.log(s);
@@ -212,7 +222,7 @@ impl App {
         let Some((init, f)) = tf::from_members(self.project.shapes(), i) else { return false };
         self.edw.open_none();
         let w = &mut self.edw.more;
-        w.tf = Some(TfWin { init, f, done: None });
+        w.tf = Some(TfWin { init, f, done: Latest::default() });
         w.open = Some("textInShape");
         w.bed = self.project.active;
         true
@@ -221,7 +231,10 @@ impl App {
     /// das offene Fenster zeichnen und ausführen
     pub(crate) fn edit2_windows(&mut self, ctx: &egui::Context) {
         let Some(name) = self.edw.more.open else { return };
-        let gone = self.edw.more.bed != self.project.active || !self.edit2_source_there();
+        // nur nachsehen, wenn sich an der Zeichnung etwas geändert hat
+        let now = Some((name, self.project.beds.rev()));
+        let gone = self.edw.more.bed != self.project.active || (self.edw.more.seen != now && !self.edit2_source_there());
+        self.edw.more.seen = now;
         let close = gone
             || match name {
             "heal" => self.win_heal(ctx),
@@ -247,8 +260,8 @@ impl App {
 
     /// Formen, die das offene Fenster ändern will, sind noch da (sonst wurde das Projekt gewechselt oder sie gelöscht)
     fn edit2_source_there(&self) -> bool {
-        let shapes = self.project.shapes();
-        let has = |id: &Value| shapes.iter().any(|s| s["id"] == *id);
+        let there: std::collections::HashSet<&Value> = self.project.shapes().iter().map(|s| &s["id"]).collect();
+        let has = |id: &Value| there.contains(id);
         let w = &self.edw.more;
         match w.open {
             Some("stencilBridge") => w.stb.as_ref().is_some_and(|s| s.src.ids.iter().all(has)),
@@ -291,8 +304,8 @@ impl App {
 
     fn win_stencil(&mut self, ctx: &egui::Context) -> bool {
         let Some(sw) = self.edw.more.stb.as_mut() else { return true };
-        let (run, close, res) = stencil_ui(ctx, &self.tx, sw);
-        if run {
+        let (run, close) = stencil_ui(ctx, &self.tx, sw);
+        if let Some(res) = sw.res.at(&sw.o).filter(|_| run).map(|r| r.res.clone()) {
             if !res["cutouts"].as_array().is_some_and(|a| !a.is_empty()) {
                 return close; // nichts zu ändern: das Fenster bleibt offen
             }
@@ -337,8 +350,8 @@ impl App {
     fn win_text_in_shape(&mut self, ctx: &egui::Context) -> bool {
         let Some(t) = self.edw.more.tf.as_mut() else { return true };
         let (run, close) = tf_ui(ctx, &self.tx, t);
-        let done = match &t.done {
-            Some((f, Ok(d))) if run && *f == t.f => d.clone(),
+        let done = match t.done.at(&t.f) {
+            Some(Ok(d)) if run => d.clone(),
             _ => return close, // nichts geklickt oder die Schrift lädt noch
         };
         let (init, f) = (t.init.clone(), t.f.clone());
@@ -424,15 +437,14 @@ impl App {
         match w.open {
             Some("stencilBridge") => {
                 let Some(sw) = &w.stb else { return };
-                let Some((_, res)) = &sw.res else { return };
-                let (rings, bridges, dots) = e2::stencil_preview(&sw.src.loops, &sw.o, res);
-                for r in &rings {
+                let Some((rings, bridges, dots)) = sw.res.value().map(|r| &r.show) else { return };
+                for r in rings {
                     ring(r, Stroke::new(1.5, yellow));
                 }
-                for b in &bridges {
+                for b in bridges {
                     ring(b, Stroke::new(1.0, theme::MUTED));
                 }
-                for d in &dots {
+                for d in dots {
                     p.circle_filled(scr(d), 3.5, theme::WARNING);
                 }
             }
@@ -452,7 +464,7 @@ impl App {
                 }
             }
             Some("textInShape") => {
-                let Some((_, Ok(d))) = w.tf.as_ref().and_then(|t| t.done.as_ref()) else { return };
+                let Some(Ok(d)) = w.tf.as_ref().and_then(|t| t.done.value()) else { return };
                 let mm = crate::project::MM_TO_PX;
                 let st = Stroke::new(1.4, yellow);
                 for (l, closed) in &d.loops {
@@ -483,14 +495,21 @@ fn heal_ui(ctx: &egui::Context, tx: &Texts, h: &mut HealWin, tol: &mut f64) -> (
 }
 
 /// rechnet neu, wenn sich die Felder geändert haben; dritter Wert: die Antwort von stencil_check
-fn stencil_ui(ctx: &egui::Context, tx: &Texts, sw: &mut StbWin) -> (bool, bool, Value) {
-    if sw.res.as_ref().is_none_or(|(o, _)| *o != sw.o) {
-        sw.res = Some((sw.o.clone(), e2::stencil_calc(&sw.src.loops, &sw.o)));
-    }
-    let res = sw.res.as_ref().map(|r| r.1.clone()).unwrap_or(Value::Null);
-    let (m, warn) = e2::stencil_info(&sw.src.loops, &sw.o, &res);
+fn stencil_ui(ctx: &egui::Context, tx: &Texts, sw: &mut StbWin) -> (bool, bool) {
+    let (src, now) = (&sw.src, &sw.o);
+    let ready = sw.res.ask(ctx, now, || {
+        let (loops, o) = (src.loops.clone(), now.clone());
+        Box::new(move || {
+            let res = e2::stencil_calc(&loops, &o);
+            StbRes { info: e2::stencil_info(&loops, &o, &res), show: e2::stencil_preview(&loops, &o, &res), res }
+        })
+    });
+    let (text, warn) = match sw.res.value() {
+        Some(r) if !sw.res.slow() => (msg(tx, &r.info.0), r.info.1),
+        _ => (tx.t("rlf.building"), false),
+    };
     let o = &mut sw.o;
-    let (run, close) = window(ctx, tx.t("stb.title"), "stencil", tx.t("stb.run"), true, tx.t("dlg.cancel"), |ui| {
+    window(ctx, tx.t("stb.title"), "stencil", tx.t("stb.run"), ready, tx.t("dlg.cancel"), |ui| {
         muted(ui, tx.t("stb.hint"));
         grid(ui, "stencil", |ui| {
             ui.label(tx.t("stb.outer"));
@@ -509,9 +528,8 @@ fn stencil_ui(ctx: &egui::Context, tx: &Texts, sw: &mut StbWin) -> (bool, bool, 
             ui.add_enabled(!o.auto, crate::calcnum::dv(egui::DragValue::new(&mut o.angle)).speed(15.0).max_decimals(2));
             ui.end_row();
         });
-        info(ui, msg(tx, &m), warn);
-    });
-    (run, close, res)
+        info(ui, text, warn);
+    })
 }
 
 /// Buchstaben nur neu, wenn sich Text oder Schrift geändert haben (oder die Systemschriften noch fehlten); gesetzt wird
@@ -581,13 +599,20 @@ fn tp_ui(ctx: &egui::Context, tx: &Texts, tw: &mut TpWin) -> (bool, bool) {
 
 /// gerechnet wird nur, wenn sich ein Feld geändert hat (oder die Systemschriften noch fehlten)
 fn tf_ui(ctx: &egui::Context, tx: &Texts, t: &mut TfWin) -> (bool, bool) {
-    if t.done.as_ref().is_none_or(|(f, r)| *f != t.f || matches!(r, Err(Fail::Pending))) {
-        t.done = Some((t.f.clone(), tf::run(&t.init.rings, &t.f, false)));
+    if matches!(t.done.value(), Some(Err(Fail::Pending))) {
+        t.done.again();
     }
+    let (init, now) = (&t.init, &t.f);
+    let ready = t.done.ask(ctx, now, || {
+        let (rings, f) = (init.rings.clone(), now.clone());
+        Box::new(move || tf::run(&rings, &f, false))
+    });
     let (mut can, mut height) = (false, None);
-    let status: (String, bool) = match t.done.as_ref().map(|d| &d.1) {
+    let status: (String, bool) = match t.done.value() {
+        _ if t.done.slow() => (tx.t("rlf.building"), false),
+        None => (tx.t("rlf.building"), false),
         Some(Ok(d)) => {
-            can = !d.loops.is_empty();
+            can = ready && !d.loops.is_empty();
             height = Some(d.height).filter(|_| can);
             let (m, warn) = tf::info(d, &t.f.text.font);
             (msg(tx, &m), warn)
@@ -657,7 +682,8 @@ fn ko_start(first: &Value, last: Option<(f64, f64)>, stored: Option<&Value>) -> 
 
 /// Zonen setzen (Some(Höhe, Luft)) oder wieder normale Formen (None); Meldung ko.applied / ko.removed
 fn ko_apply(shapes: &mut [Value], ids: &[Value], v: Option<(f64, f64)>) -> Vec<Msg> {
-    for s in shapes.iter_mut().filter(|s| ids.contains(&s["id"])) {
+    let want = crate::editcmd::id_set(ids);
+    for s in shapes.iter_mut().filter(|s| want.contains(&s["id"])) {
         let Some(o) = s.as_object_mut() else { continue };
         match v {
             Some((h, m)) => {
@@ -750,6 +776,7 @@ fn tiles_ui(ctx: &egui::Context, tx: &Texts, o: &mut TileOpts, bed: [f64; 2], si
 pub(crate) fn tiles_to_beds(p: &mut crate::project::Project, to_beds: &[Vec<Value>]) -> bool {
     for ids in to_beds {
         let target = p.add_bed();
+        let ids = crate::editcmd::id_set(ids);
         let idx: Vec<usize> = p.shapes().iter().enumerate().filter(|(_, s)| ids.contains(&s["id"])).map(|(i, _)| i).collect();
         p.move_to_bed(&idx, target);
     }
@@ -825,11 +852,11 @@ mod tests {
         frame(&mut |c| assert_eq!(heal_ui(c, &tx, &mut h, &mut tol), (false, false)));
         let sq = |x: f64, a: f64| vec![[x, x], [x + a, x], [x + a, x + a], [x, x + a]];
         let loops = vec![sq(0.0, 100.0), sq(20.0, 60.0), sq(40.0, 20.0)];
-        let mut sw = StbWin { src: StbSrc { ids: vec![], loops }, o: StbOpts::default(), res: None };
+        let mut sw = StbWin { src: StbSrc { ids: vec![], loops }, o: StbOpts::default(), res: Latest::default() };
         frame(&mut |c| {
             stencil_ui(c, &tx, &mut sw);
         });
-        assert_eq!(sw.res.as_ref().map(|r| r.1["cutouts"].as_array().map(|a| a.len())), Some(Some(1)));
+        assert_eq!(sw.res.value().map(|r| r.res["cutouts"].as_array().map(|a| a.len())), Some(Some(1)));
         let mut line = json!({ "id": "c", "type": "polyline", "points": [{ "x": 0, "y": 0 }, { "x": 200, "y": 0 }], "closed": false });
         crate::shapes::update_polyline_bounds(&mut line);
         let init = e2::tp_from_selection(&[line], &[0].into_iter().collect()).unwrap();

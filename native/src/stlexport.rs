@@ -2,16 +2,17 @@
 //! Die Auswahl (ohne Auswahl: alles) wird zu einem Körper. Die Formen sind in Gruppen eingeteilt – Laser: je Ebene,
 //! Fräse: je Bearbeitungsart, Plasma: eine Gruppe. Jede Gruppe ist Grundkörper (Höhe), Vertiefung (Tiefe), Erhebung
 //! (Höhe) oder bleibt weg. Körper und STL-Daten rechnen die Rust-Module der App (solid.rs, shellout.rs) unverändert.
-//! Die 3D-Vorschau der App (WebGL) ist hier ein einfaches Bild von schräg oben (Maus ziehen = drehen).
+//! Die 3D-Vorschau ist die gemeinsame Ansicht (meshview.rs), wie bei den 3D-Körpern.
 //! Gemerkt wird je Gruppe Art und Wert (`cnc_craft_stl`, nur in trial-settings.json über natstore.rs).
 //! Zwillings-Test: `tests/fixtures/stl-export-twins.json` (native/tests/stl-export-fixtures.ts).
 use crate::jobtext::{js_number, js_string};
 use crate::jsmath::{js_num, to_fixed};
+use crate::meshview::{Item, MeshView, T};
 use crate::rpanel::parse_float;
 use crate::texts::Texts;
 use crate::theme::{MUTED, TEXT};
 use crate::{shellout, shapes, solid, App};
-use eframe::egui::{self, pos2, vec2, Color32, Sense};
+use eframe::egui::{self, vec2, Color32, Sense};
 use serde_json::{json, Map, Value};
 
 pub const KEY: &str = "cnc_craft_stl";
@@ -224,9 +225,8 @@ pub struct StlWin {
     groups: Vec<Group>,
     shells: Vec<(String, Vec<f64>)>,
     info: String,
-    /// Blick: Drehung um Z und Neigung (Grad)
-    yaw: f32,
-    pitch: f32,
+    view: MeshView,
+    mesh: Vec<([f32; 3], Vec<T>)>,
 }
 
 impl StlWin {
@@ -242,6 +242,7 @@ impl StlWin {
                 self.info = format!("{} {e}", tx.t("log.error"));
             }
         }
+        self.mesh = mesh_of(&self.shells);
     }
 }
 
@@ -264,7 +265,7 @@ impl App {
         }
         let total: usize = gs.iter().map(|g| g.shapes.len()).sum();
         let desc = self.tx.tv(if has_sel { "stl.descSel" } else { "stl.descAll" }, &[("n", total.to_string())]);
-        let mut w = StlWin { desc, groups: gs, shells: vec![], info: String::new(), yaw: -35.0, pitch: 55.0 };
+        let mut w = StlWin { desc, groups: gs, shells: vec![], info: String::new(), view: MeshView::default(), mesh: vec![] };
         w.rebuild(&self.tx);
         self.st.models.stlx = Some(w);
     }
@@ -310,7 +311,8 @@ impl App {
                     ui.label(egui::RichText::new(tx.t("stl.kindHint")).color(MUTED).small());
                 });
                 ui.vertical(|ui| {
-                    preview(ui, &mut w);
+                    let items: Vec<Item> = w.mesh.iter().map(|(color, tris)| Item { tris, color: *color, look: None }).collect();
+                    w.view.ui(ui, crate::theme::fit(ctx, vec2(480.0, 400.0), vec2(460.0, 260.0)), &items, &[]);
                     ui.label(egui::RichText::new(&w.info).color(MUTED).small());
                 });
             });
@@ -379,57 +381,18 @@ fn parse_hex(c: &str) -> Color32 {
     }
 }
 
-/// Bild der Körper von schräg oben: Dreiecke von hinten nach vorn, Licht von links oben. Ziehen = drehen
-fn preview(ui: &mut egui::Ui, w: &mut StlWin) {
-    let (rect, resp) = ui.allocate_exact_size(vec2(380.0, 320.0), Sense::drag());
-    if resp.dragged() {
-        let d = resp.drag_delta();
-        w.yaw += d.x * 0.5;
-        w.pitch = (w.pitch - d.y * 0.5).clamp(5.0, 90.0);
-    }
-    let p = ui.painter_at(rect);
-    p.rect_filled(rect, 8.0, crate::theme::BG_INPUT);
-    let all = all_tris(&w.shells);
-    let Some(b) = shellout::bounds(&all) else { return };
-    let c = [(b[0] + b[3]) / 2.0, (b[1] + b[4]) / 2.0, (b[2] + b[5]) / 2.0];
-    let size = (b[3] - b[0]).max(b[4] - b[1]).max(b[5] - b[2]).max(1e-6);
-    let (sy, cy) = (w.yaw.to_radians() as f64).sin_cos();
-    let (sp, cp) = (w.pitch.to_radians() as f64).sin_cos();
-    // Blick: um Z drehen, dann kippen; Bild x = rechts, y = nach oben auf dem Schirm, z = zum Betrachter
-    let view = |q: &[f64]| -> [f64; 3] {
-        let (x, y, z) = (q[0] - c[0], q[1] - c[1], q[2] - c[2]);
-        let (x1, y1) = (x * cy - y * sy, x * sy + y * cy);
-        [x1, y1 * cp + z * sp, -y1 * sp + z * cp]
+/// Farbe eines Körpers in der Vorschau
+fn body_color(kind: &str) -> [f32; 3] {
+    let c: [f32; 3] = match kind {
+        "body" | "recess" => [220.0, 140.0, 56.0],
+        "raise" => [89.0, 166.0, 242.0],
+        _ => [200.0; 3],
     };
-    let k = (rect.width().min(rect.height()) as f64 * 0.8) / (size * 1.5);
-    let mid = rect.center();
-    let colors = [("body", [220.0, 140.0, 56.0]), ("recess", [220.0, 140.0, 56.0]), ("raise", [89.0, 166.0, 242.0])];
-    let mut list: Vec<(f64, [egui::Pos2; 3], Color32)> = vec![];
-    for (kind, tris) in &w.shells {
-        let base = colors.iter().find(|x| x.0 == kind).map_or([200.0, 200.0, 200.0], |x| x.1);
-        for t in tris.chunks_exact(9) {
-            let v = [view(&t[0..3]), view(&t[3..6]), view(&t[6..9])];
-            let n = shellout::normals(&[v[0][0], v[0][1], v[0][2], v[1][0], v[1][1], v[1][2], v[2][0], v[2][1], v[2][2]]);
-            let nz = n[2] as f64;
-            if nz <= 0.0 {
-                continue; // Rückseite
-            }
-            let light = (0.35 + 0.65 * (nz * 0.8 + n[1] as f64 * 0.3 - n[0] as f64 * 0.2).clamp(0.0, 1.0)) as f32;
-            let col = Color32::from_rgb((base[0] * light) as u8, (base[1] * light) as u8, (base[2] * light) as u8);
-            let pt = |q: [f64; 3]| pos2(mid.x + (q[0] * k) as f32, mid.y - (q[1] * k) as f32);
-            list.push(((v[0][2] + v[1][2] + v[2][2]) / 3.0, [pt(v[0]), pt(v[1]), pt(v[2])], col));
-        }
-    }
-    list.sort_by(|a, b| a.0.total_cmp(&b.0));
-    let mut mesh = egui::Mesh::default();
-    for (_, q, col) in list {
-        let i = mesh.vertices.len() as u32;
-        for v in q {
-            mesh.colored_vertex(v, col);
-        }
-        mesh.add_triangle(i, i + 1, i + 2);
-    }
-    p.add(egui::Shape::mesh(mesh));
+    c.map(|v| v / 255.0)
+}
+/// Dreiecke der Körper für die 3D-Ansicht; nur nach einer Änderung neu
+fn mesh_of(shells: &[(String, Vec<f64>)]) -> Vec<([f32; 3], Vec<T>)> {
+    shells.iter().map(|(kind, t)| (body_color(kind), t.chunks_exact(9).map(|t| [[t[0], t[1], t[2]], [t[3], t[4], t[5]], [t[6], t[7], t[8]]]).collect())).collect()
 }
 
 #[cfg(test)]

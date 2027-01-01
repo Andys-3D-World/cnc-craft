@@ -21,6 +21,8 @@ pub struct WarpWin {
     text: Option<TextParams>,
     /// noch gerade: die zweite Form fehlt
     plain: Option<Done>,
+    /// Stand der Zeichnung, zu dem `init` passt (Beds::rev)
+    seen: u64,
 }
 
 pub enum Act {
@@ -183,7 +185,7 @@ fn preview(ui: &mut egui::Ui, d: Option<&Done>, plain: bool) {
 
 impl WarpWin {
     pub fn new(init: Init, f: Fields) -> Self {
-        WarpWin { init, f, done: None, text: None, plain: None }
+        WarpWin { init, f, done: None, text: None, plain: None, seen: 0 }
     }
 
     /// neu rechnen, wenn sich etwas geändert hat
@@ -299,11 +301,16 @@ impl App {
         let Some(w) = self.edw.more.wp.as_mut() else { return true };
         let shapes = self.project.shapes();
         // die Formen wurden inzwischen verschoben, oder eine zweite wurde angeklickt
-        if w.init.sync(shapes) | (w.f.o.guided() && w.init.offer(shapes, &self.ed.sel)) {
+        let moved = w.seen != self.project.beds.rev() && w.init.sync(shapes);
+        w.seen = self.project.beds.rev();
+        if moved | (w.f.o.guided() && w.init.offer(shapes, &self.ed.sel)) {
             w.f.pick = 0;
             w.done = None;
         }
         let (act, close) = w.ui(ctx, &self.tx);
+        if act.is_none() {
+            return close;
+        }
         let (init, f) = (w.init.clone(), w.f.clone());
         match act {
             Some(Act::Run) => {

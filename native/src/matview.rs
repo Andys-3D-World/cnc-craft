@@ -302,7 +302,7 @@ impl crate::App {
         let mode = self.project.machine_mode(self.project.active);
         let (layers, active) = if mode == "laser" || self.project.shapes().iter().any(crate::laserstep::flag) {
             let st = crate::settings::Settings::load();
-            let lib = crate::gcode::Job { project: &self.project, settings: &st, tx: &self.tx, grbl: None }.libraries();
+            let lib = crate::gcode::Job { project: &self.project, settings: &st, tx: &self.tx, grbl: None }.lists();
             (lib.layers, lib.layer)
         } else {
             (Vec::new(), None)

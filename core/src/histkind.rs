@@ -1,6 +1,6 @@
 //! WAS HAT EIN RÜCKGÄNGIG-SCHRITT GEÄNDERT? – für die Verlauf-Leiste unter der Zeichenfläche (histbar.rs).
 //!
-//! Verglichen werden die Stände vor und nach dem Schritt (JSON der Formen, wie histst.rs sie speichert): Anzahl und
+//! Verglichen werden die Formen vor und nach dem Schritt: Anzahl und
 //! Kennungen der Formen, ihre Lage (Punkte, Ecken, Mittelpunkt) und die übrigen Felder (Ebene, Farbe, Einstellungen).
 //!  - nur neue Formen = hinzugefügt, nur weggefallene = gelöscht; neue und weggefallene zusammen oder eine Form mit
 //!    neuer Gestalt daneben = bearbeitet (Verbinden, Vereinen, Auflösen …)
@@ -75,12 +75,11 @@ struct Sig {
     pts: Vec<(f64, f64)>,
 }
 
-/// Ein Stand, kurz gefasst (einmal je Stand gerechnet, dann beliebig oft verglichen)
-pub struct Snap {
-    ok: bool,
+/// Ein Stand: die Formen nach ihren Kennungen
+struct Snap<'a> {
     /// Kennungen in Zeichen-Reihenfolge
     order: Vec<String>,
-    by_id: HashMap<String, Sig>,
+    by_id: HashMap<String, &'a Map<String, Value>>,
 }
 
 // ------------------------------------------------------------------ Prüfsumme (schnell, nur zum Vergleichen)
@@ -140,7 +139,7 @@ fn hash(v: &Value) -> u64 {
 // ------------------------------------------------------------------ Stand zusammenfassen
 
 /// Zahl eines Felds wie im Fenster: fehlt = NaN, null = 0
-fn num(o: &Value, k: &str) -> f64 {
+fn num(o: &Map<String, Value>, k: &str) -> f64 {
     match o.get(k) {
         Some(Value::Number(n)) => n.as_f64().unwrap_or(f64::NAN),
         Some(Value::Null) => 0.0,
@@ -154,11 +153,11 @@ fn corners(x: f64, y: f64, w: f64, h: f64) -> Vec<(f64, f64)> {
     let (y0, y1) = (y.min(y + h), y.max(y + h));
     vec![(x0, y0), (x1, y0), (x1, y1), (x0, y1)]
 }
-fn key_points(s: &Value) -> Vec<(f64, f64)> {
+fn key_points(s: &Map<String, Value>) -> Vec<(f64, f64)> {
     let (x, y, w, h) = (num(s, "x"), num(s, "y"), num(s, "w"), num(s, "h"));
     match s.get("type").and_then(Value::as_str).unwrap_or("") {
         "polyline" | "image" => match s.get("points") {
-            Some(Value::Array(p)) => p.iter().map(|q| (num(q, "x"), num(q, "y"))).collect(),
+            Some(Value::Array(p)) => p.iter().map(|q| q.as_object().map_or((f64::NAN, f64::NAN), |q| (num(q, "x"), num(q, "y")))).collect(),
             _ => corners(x, y, w, h),
         },
         "circle" => vec![(x, y)],
@@ -167,20 +166,29 @@ fn key_points(s: &Value) -> Vec<(f64, f64)> {
         _ => corners(x, y, w, h),
     }
 }
-fn sig(s: &Map<String, Value>, v: &Value) -> Sig {
+fn sig(s: &Map<String, Value>) -> Sig {
     let mut fields: Vec<(String, u64)> = s.iter().map(|(k, x)| (k.clone(), hash(x))).collect();
     fields.sort_by(|a, b| a.0.cmp(&b.0));
-    Sig { fields, pts: key_points(v) }
+    Sig { fields, pts: key_points(s) }
 }
 
-/// Stand (JSON-Text der Formen) zusammenfassen. Kein Feld aus Formen = ungültig (wird beim Vergleich „anderes“)
-pub fn snap(json: &str) -> Snap {
-    let mut out = Snap { ok: false, order: vec![], by_id: HashMap::new() };
-    let Ok(Value::Array(list)) = serde_json::from_str::<Value>(json) else {
-        return out;
-    };
-    out.ok = true;
-    for (i, s) in list.iter().enumerate() {
+/// Dieselbe Form? Genau so streng wie die Prüfsummen (5 und 5.0 sind gleich, die Reihenfolge der Felder zählt erst innen),
+/// aber ohne sie zu rechnen: fast alle Formen sind bei einem Schritt unverändert
+fn unchanged(a: &Map<String, Value>, b: &Map<String, Value>) -> bool {
+    a.len() == b.len() && a.iter().all(|(k, x)| b.get(k).is_some_and(|y| same_value(x, y)))
+}
+fn same_value(a: &Value, b: &Value) -> bool {
+    match (a, b) {
+        (Value::Number(x), Value::Number(y)) => x.as_f64().map(f64::to_bits) == y.as_f64().map(f64::to_bits),
+        (Value::Array(x), Value::Array(y)) => x.len() == y.len() && x.iter().zip(y).all(|(x, y)| same_value(x, y)),
+        (Value::Object(x), Value::Object(y)) => x.len() == y.len() && x.iter().zip(y).all(|((k, x), (l, y))| k == l && same_value(x, y)),
+        _ => a == b,
+    }
+}
+
+fn snap<'a>(list: impl IntoIterator<Item = &'a Value>) -> Snap<'a> {
+    let mut out = Snap { order: vec![], by_id: HashMap::new() };
+    for (i, s) in list.into_iter().enumerate() {
         let Value::Object(o) = s else {
             continue;
         };
@@ -196,7 +204,7 @@ pub fn snap(json: &str) -> Snap {
             k += 1;
             key = format!("{base}#{k}");
         }
-        out.by_id.insert(key.clone(), sig(o, s));
+        out.by_id.insert(key.clone(), o);
         out.order.push(key);
     }
     out
@@ -383,18 +391,16 @@ fn moved_in_order(a: &Snap, b: &Snap) -> usize {
     seq.len() - tails.len()
 }
 
-/// Was hat der Schritt von Stand `a` nach Stand `b` gemacht?
-pub fn classify(a: &Snap, b: &Snap) -> Change {
-    if !a.ok || !b.ok {
-        return Change { kind: Kind::Other, n: 0 };
-    }
+/// Was hat der Schritt von den Formen `a` zu den Formen `b` gemacht?
+pub fn classify<'a>(a: impl IntoIterator<Item = &'a Value>, b: impl IntoIterator<Item = &'a Value>) -> Change {
+    let (a, b) = (&snap(a), &snap(b));
     let added = b.order.iter().filter(|k| !a.by_id.contains_key(*k)).count();
     let removed = a.order.iter().filter(|k| !b.by_id.contains_key(*k)).count();
     let kinds: Vec<Kind> = b
         .order
         .iter()
         .filter_map(|k| match (a.by_id.get(k), b.by_id.get(k)) {
-            (Some(x), Some(y)) if x.fields != y.fields => Some(shape_kind(x, y)),
+            (Some(x), Some(y)) if !unchanged(x, y) => Some(shape_kind(&sig(x), &sig(y))),
             _ => None,
         })
         .collect();
@@ -445,7 +451,11 @@ mod tests {
     use serde_json::json;
 
     fn classify_json(before: &str, after: &str) -> Change {
-        classify(&snap(before), &snap(after))
+        let list = |t: &str| serde_json::from_str::<Vec<Value>>(t);
+        match (list(before), list(after)) {
+            (Ok(a), Ok(b)) => classify(&a, &b),
+            _ => Change { kind: Kind::Other, n: 0 },
+        }
     }
     fn k(a: &Value, b: &Value) -> Change {
         classify_json(&a.to_string(), &b.to_string())

@@ -10583,6 +10583,7 @@
   "nat.step.wait": "Het omrekenen gebeurt op de achtergrond – je kunt het programma gewoon blijven gebruiken.",
   "nat.step.more": "Daarna nog {n} bestand(en).",
   "nat.step.cancelled": "geannuleerd",
+  "nat.read.wait": "Het bestand wordt op de achtergrond gelezen – je kunt het programma gewoon blijven gebruiken.",
   "nat.step.time": "Het STEP-bestand duurt langer dan {n} minuten – gestopt. Vereenvoudig het model in het CAD of sla het op als STL of 3MF.",
   "nat.step.broken": "Er ging iets mis bij het omrekenen van het STEP-bestand – beschadigd of te groot ({e}).",
   "nat.pr.limits": "Niet verplaatst – de weg gaat buiten de grenzen van de machine: {list}",

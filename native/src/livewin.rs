@@ -123,7 +123,7 @@ impl App {
                 let key = (j.id, r.runs);
                 if runs.get(&n).is_none_or(|x| x.key != key) {
                     let st = Settings::load();
-                    let libs = crate::gcode::Job { project: &self.project, settings: &st, tx: &self.tx, grbl: None }.libraries();
+                    let libs = crate::gcode::Job { project: &self.project, settings: &st, tx: &self.tx, grbl: None }.lists();
                     runs.insert(n, Run { key, finished: link.finished, watch: Watch::new(parts(j, &libs, &self.tx)), name: j.name.clone() });
                 }
                 let moving = !l.paused && link.state.starts_with("Run");
@@ -253,7 +253,7 @@ mod tests {
     }
     fn parts_now(app: &App) -> Vec<Part> {
         let st = Settings::load();
-        let libs = crate::gcode::Job { project: &app.project, settings: &st, tx: &app.tx, grbl: None }.libraries();
+        let libs = crate::gcode::Job { project: &app.project, settings: &st, tx: &app.tx, grbl: None }.lists();
         parts(app.runner.job.as_ref().unwrap(), &libs, &app.tx)
     }
 

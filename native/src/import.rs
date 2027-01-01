@@ -9,6 +9,7 @@
 //!   Konturen umgewandelt (fontlib.rs/textshape.rs statt Browser-Bild), je Text eine Gruppe „text-…“, Herkunft mit Handle#n
 //! Fremde Dateien: kein unwrap auf Leser-Ergebnissen, Punkte ohne Zahl fallen weg; Dateinamen stehen nur im Feld `source`
 //! und in Meldungen, nie in etwas Ausführbarem.
+use crate::edgerows::Outline;
 use crate::edit::{circle, new_id, polyline};
 use crate::importjoin::{self, ImpPath, Origin};
 use crate::modelcore::EXTS as MODEL;
@@ -358,14 +359,14 @@ struct Closed {
     area: f64,
     probe: [f64; 2],
     bx: [f64; 4],
-    /// Punkte (Kontur) oder Kreis (cx, cy, r)
-    pts: Option<Vec<shapes::Pt>>,
+    /// Kontur oder Kreis (cx, cy, r)
+    outline: Option<Outline>,
     circ: [f64; 3],
 }
 impl Closed {
     fn inside(&self, q: [f64; 2]) -> bool {
-        match &self.pts {
-            Some(p) => shapes::point_in_path(q[0], q[1], p),
+        match &self.outline {
+            Some(o) => o.holds(q[0], q[1]),
             None => (q[0] - self.circ[0]).hypot(q[1] - self.circ[1]) < self.circ[2],
         }
     }
@@ -386,12 +387,12 @@ pub(crate) fn depths(paths: &[(Vec<[f64; 2]>, bool)], circles: &[[f64; 3]]) -> s
             x1 = x1.max(p[0]);
             y1 = y1.max(p[1]);
         }
-        closed.push((false, Closed { idx, area: shapes::path_area(&sp).abs(), probe: pts[0], bx: [x0, y0, x1, y1], pts: Some(sp), circ: [0.0; 3] }));
+        closed.push((false, Closed { idx, area: shapes::path_area(&sp).abs(), probe: pts[0], bx: [x0, y0, x1, y1], outline: Some(Outline::new(pts)), circ: [0.0; 3] }));
     }
     for (idx, c) in circles.iter().enumerate() {
         closed.push((
             true,
-            Closed { idx, area: std::f64::consts::PI * c[2] * c[2], probe: [c[0] + c[2], c[1]], bx: [c[0] - c[2], c[1] - c[2], c[0] + c[2], c[1] + c[2]], pts: None, circ: *c },
+            Closed { idx, area: std::f64::consts::PI * c[2] * c[2], probe: [c[0] + c[2], c[1]], bx: [c[0] - c[2], c[1] - c[2], c[0] + c[2], c[1] + c[2]], outline: None, circ: *c },
         ));
     }
     // größte zuerst (stabil wie Array.sort in der App)
@@ -416,12 +417,7 @@ pub(crate) fn depths(paths: &[(Vec<[f64; 2]>, bool)], circles: &[[f64; 3]]) -> s
 
 /// Jedes Teil (Außenkontur + Löcher) eine eigene Gruppe „part-…“ – wie `assignPartGroups` in der App (editmath::part_groups)
 pub(crate) fn assign_parts(list: &mut [Value], seed: &mut u64) -> usize {
-    let Ok(job) = serde_json::from_value::<editmath::Job>(json!({ "op": "partGroups", "shapes": list.to_vec() })) else { return 0 };
-    let r = editmath::run(&job);
-    let groups = r["groups"].as_array().cloned().unwrap_or_default();
-    if groups.len() != list.len() {
-        return 0;
-    }
+    let (groups, parts) = editmath::part_groups(list);
     let mut ids: std::collections::HashMap<u64, String> = std::collections::HashMap::new();
     for (s, g) in list.iter_mut().zip(&groups) {
         if g.as_str() == Some("same") {
@@ -439,7 +435,7 @@ pub(crate) fn assign_parts(list: &mut [Value], seed: &mut u64) -> usize {
             }
         }
     }
-    r["parts"].as_u64().unwrap_or(0) as usize
+    parts
 }
 
 fn build(tx: &Texts, res: Res, name: &str, auto_modes: bool, bed: [f64; 2], seed: &mut u64) -> Out {

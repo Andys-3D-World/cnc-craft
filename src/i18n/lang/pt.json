@@ -10583,6 +10583,7 @@
   "nat.step.wait": "A conversão roda em segundo plano – você pode continuar usando o programa.",
   "nat.step.more": "Mais {n} arquivo(s) depois deste.",
   "nat.step.cancelled": "cancelado",
+  "nat.read.wait": "O arquivo está sendo lido em segundo plano – você pode continuar usando o programa.",
   "nat.step.time": "O arquivo STEP leva mais de {n} minutos – interrompido. Simplifique o modelo no seu CAD ou salve como STL ou 3MF.",
   "nat.step.broken": "Algo deu errado ao converter o arquivo STEP – danificado ou grande demais ({e}).",
   "nat.pr.limits": "Não moveu – o caminho passa dos limites da máquina: {list}",

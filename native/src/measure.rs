@@ -16,6 +16,7 @@ use crate::trim;
 use crate::App;
 use eframe::egui::{self, pos2, vec2, Color32, FontId, Pos2, Rect, Response, Stroke};
 use serde_json::{json, Value};
+use std::collections::HashMap;
 use std::cell::RefCell;
 
 const BLUE: Color32 = Color32::from_rgb(0x4d, 0xab, 0xf7);
@@ -98,19 +99,40 @@ fn tp(v: &Value) -> trim::Pt {
     trim::Pt { x: num(v, "x"), y: num(v, "y") }
 }
 
-/// Form samt Gruppe verschieben
-fn move_unit(list: &mut [Value], i: usize, dx: f64, dy: f64) {
-    let g = s_str(&list[i], "groupId").to_string();
-    for (k, q) in list.iter_mut().enumerate() {
-        if k == i || (!g.is_empty() && s_str(q, "groupId") == g) {
-            shapes::translate_shape(q, dx, dy);
+/// wo jede Kennung zuerst steht und was zu jeder Gruppe gehört – beim Lösen ändern sich nur Lagen und Maße
+struct Places {
+    id: HashMap<String, usize>,
+    group: HashMap<String, Vec<usize>>,
+}
+impl Places {
+    fn of(list: &[Value]) -> Places {
+        let mut p = Places { id: HashMap::new(), group: HashMap::new() };
+        for (i, s) in list.iter().enumerate() {
+            p.id.entry(s_str(s, "id").to_string()).or_insert(i);
+            let g = s_str(s, "groupId");
+            if !g.is_empty() {
+                p.group.entry(g.to_string()).or_default().push(i);
+            }
         }
+        p
+    }
+}
+
+/// Form samt Gruppe verschieben
+fn move_unit(list: &mut [Value], at: &Places, i: usize, dx: f64, dy: f64) {
+    match at.group.get(s_str(&list[i], "groupId")) {
+        Some(all) => all.iter().for_each(|&k| shapes::translate_shape(&mut list[k], dx, dy)),
+        None => shapes::translate_shape(&mut list[i], dx, dy),
     }
 }
 
 /// Bedingungen lösen (solve_constraints in dimtool.rs): true = etwas wurde verschoben
 pub fn solve(list: &mut [Value]) -> bool {
     let mut changed = false;
+    if list.iter().all(|s| arr(s, "cons").is_empty()) {
+        return false;
+    }
+    let at = Places::of(list);
     for _pass in 0..5 {
         let mut moved = false;
         for i in 0..list.len() {
@@ -124,13 +146,13 @@ pub fn solve(list: &mut [Value]) -> bool {
                 .iter()
                 .filter(|cn| {
                     let r = s_str(cn, "ref");
-                    by_id(list, r).is_some_and(|k| k != i && s_str(&list[k], "id") != own_id && !(!sg.is_empty() && s_str(&list[k], "groupId") == sg))
+                    at.id.get(r).is_some_and(|&k| k != i && s_str(&list[k], "id") != own_id && !(!sg.is_empty() && s_str(&list[k], "groupId") == sg))
                 })
                 .cloned()
                 .collect();
             let mut out = Vec::new();
             for mut cn in kept {
-                let r = by_id(list, s_str(&cn, "ref")).unwrap();
+                let r = at.id[s_str(&cn, "ref")];
                 let (Some(rb), Some(ob)) = (shapes::shape_bounds(&list[r]), shapes::shape_bounds(&list[i])) else {
                     out.push(cn);
                     continue;
@@ -143,7 +165,7 @@ pub fn solve(list: &mut [Value]) -> bool {
                 if force || last.is_some_and(|l| (cur - l).abs() > 1e-6) {
                     let d = cur + num(&cn, "value") - own;
                     if d.abs() > 1e-6 {
-                        move_unit(list, i, if axis == "x" { d } else { 0.0 }, if axis == "y" { d } else { 0.0 });
+                        move_unit(list, &at, i, if axis == "x" { d } else { 0.0 }, if axis == "y" { d } else { 0.0 });
                         moved = true;
                     }
                     cn["force"] = json!(false);

@@ -6,12 +6,13 @@
 //! wie in der App (shapeops, pathops, polyoffset, offsetopen, layoutops, editops, editmath, trim, shapes).
 //! Jede Funktion ändert Formen + Auswahl des aktiven Betts und gibt die Meldungen fürs Protokoll zurück; der Aufrufer
 //! (editwin.rs) macht daraus genau einen Rückgängig-Schritt (Editor::change).
+use crate::edgerows::Outline;
 use crate::edit::{self, new_id};
 use crate::project::{Project, MM_TO_PX};
 use crate::shapes::{self, Pt};
 use crate::{editmath, editops, jsmath, layoutops, offsetopen, pathops, polyoffset, shapeops, trim};
 use serde_json::{json, Map, Value};
-use std::collections::BTreeSet;
+use std::collections::{BTreeSet, HashMap, HashSet};
 
 pub type Sel = BTreeSet<usize>;
 
@@ -79,7 +80,21 @@ pub(crate) fn picked(shapes: &[Value], sel: &Sel) -> Vec<Value> {
     sel.iter().filter_map(|&i| shapes.get(i).cloned()).collect()
 }
 pub(crate) fn select_ids(shapes: &[Value], sel: &mut Sel, ids: &[Value]) {
+    let ids = id_set(ids);
     *sel = shapes.iter().enumerate().filter(|(_, s)| ids.contains(&s["id"])).map(|(i, _)| i).collect();
+}
+/// Kennungen zum schnellen Nachschlagen (eine Liste würde bei vielen Formen für jede einzelne ganz durchsucht)
+pub(crate) fn id_set(ids: &[Value]) -> HashSet<&Value> {
+    ids.iter().collect()
+}
+/// Kennung -> Stelle in der Zeichnung (die erste, falls es sie doppelt gibt)
+pub(crate) fn places(shapes: &[Value]) -> HashMap<Value, usize> {
+    shapes.iter().enumerate().rev().map(|(i, s)| (s["id"].clone(), i)).collect()
+}
+/// Formen mit diesen Kennungen wegnehmen
+pub(crate) fn drop_ids(shapes: &mut Vec<Value>, gone: &[Value]) {
+    let gone = id_set(gone);
+    shapes.retain(|s| !gone.contains(&s["id"]));
 }
 fn ids_of(list: &[Value]) -> Vec<Value> {
     list.iter().map(|s| s["id"].clone()).collect()
@@ -109,17 +124,14 @@ fn unit_key(s: &Value) -> Value {
 }
 /// Teile (Gruppen als ein Teil) in der Reihenfolge ihres ersten Auftretens
 fn units_of(shapes: &[Value], idx: impl IntoIterator<Item = usize>) -> Vec<Vec<usize>> {
-    let mut keys: Vec<Value> = Vec::new();
+    let mut at: HashMap<Value, usize> = HashMap::new();
     let mut out: Vec<Vec<usize>> = Vec::new();
     for i in idx {
-        let k = unit_key(&shapes[i]);
-        match keys.iter().position(|q| *q == k) {
-            Some(u) => out[u].push(i),
-            None => {
-                keys.push(k);
-                out.push(vec![i]);
-            }
+        let u = *at.entry(unit_key(&shapes[i])).or_insert(out.len());
+        if u == out.len() {
+            out.push(Vec::new());
         }
+        out[u].push(i);
     }
     out
 }
@@ -176,7 +188,7 @@ fn apply_summary(shapes: &mut Vec<Value>, sel: &mut Sel, seed: &mut u64, sum: &V
     }
     let remove: Vec<Value> = sum["remove"].as_array().cloned().unwrap_or_default();
     let add = build_adds(sum["add"].as_array().map(|v| v.as_slice()).unwrap_or(&[]), seed);
-    shapes.retain(|s| !remove.contains(&s["id"]));
+    drop_ids(shapes, &remove);
     let start = shapes.len();
     let m = add.len();
     shapes.extend(add);
@@ -329,7 +341,8 @@ pub fn explode(shapes: &mut Vec<Value>, sel: &mut Sel, seed: &mut u64) -> Vec<Ms
         return one("explode.select");
     }
     let (mut ungrouped, mut skipped) = (0usize, 0usize);
-    let mut todo: Vec<(Value, trim::Path)> = Vec::new();
+    // Stelle in der Zeichnung -> ihre Strecken
+    let mut cut: HashMap<usize, Vec<[trim::Pt; 2]>> = HashMap::new();
     for &i in sel.iter() {
         let s = &mut shapes[i];
         if truthy(s.get("groupId")) {
@@ -347,19 +360,29 @@ pub fn explode(shapes: &mut Vec<Value>, sel: &mut Sel, seed: &mut u64) -> Vec<Ms
             continue;
         }
         let Some(p) = first_path(s).filter(|p| p.pts.len() >= 3) else { continue };
-        todo.push((s["id"].clone(), trim::Path { pts: tpts(&p.pts), closed: p.closed }));
-    }
-    let mut made: Vec<Value> = Vec::new();
-    for (id, path) in todo {
-        let segs = pathops::explode_path(&path.pts, path.closed);
-        if segs.len() < 2 {
-            continue;
+        let segs = pathops::explode_path(&tpts(&p.pts), p.closed);
+        if segs.len() >= 2 {
+            cut.insert(i, segs);
         }
-        let Some(pos) = shapes.iter().position(|s| s["id"] == id) else { continue };
-        let like = shapes[pos].clone();
-        let parts: Vec<Value> = segs.iter().map(|[a, b]| as_polyline(&like, &[Pt { x: a.x, y: a.y }, Pt { x: b.x, y: b.y }], false, seed)).collect();
-        made.extend(ids_of(&parts));
-        shapes.splice(pos..pos + 1, parts);
+    }
+    // in einem Durchgang: jede zerlegte Form wird an ihrer Stelle durch die Strecken ersetzt
+    let mut made: Vec<Value> = Vec::new();
+    if !cut.is_empty() {
+        for (i, mut s) in std::mem::take(shapes).into_iter().enumerate() {
+            let Some(segs) = cut.get(&i) else {
+                shapes.push(s);
+                continue;
+            };
+            // die alten Punkte braucht keine der Strecken (sonst würden sie für jede kopiert)
+            if s.get("points").is_some() {
+                s["points"] = Value::Null;
+            }
+            for [a, b] in segs {
+                let part = as_polyline(&s, &[Pt { x: a.x, y: a.y }, Pt { x: b.x, y: b.y }], false, seed);
+                made.push(part["id"].clone());
+                shapes.push(part);
+            }
+        }
     }
     if made.is_empty() && ungrouped == 0 {
         return one(if skipped > 0 { "explode.tooMany" } else { "explode.none" });
@@ -519,12 +542,14 @@ pub fn dedupe(shapes: &mut Vec<Value>, sel: &mut Sel, seed: &mut u64, tol_mm: f6
     }
     let was: Vec<Value> = picked(shapes, sel).iter().map(|s| s["id"].clone()).collect();
     let old = std::mem::take(shapes);
+    let gone = id_set(&gone);
+    let swap: HashMap<Value, Vec<Value>> = swap.into_iter().rev().collect();
     for s in old {
         if gone.contains(&s["id"]) {
             continue;
         }
-        match swap.iter().position(|(id, _)| *id == s["id"]) {
-            Some(k) => shapes.extend(swap[k].1.clone()),
+        match swap.get(&s["id"]) {
+            Some(l) => shapes.extend(l.iter().cloned()),
             None => shapes.push(s),
         }
     }
@@ -690,8 +715,9 @@ pub fn cut_click(shapes: &[Value], list: &[usize], at: Pt, max_dist: f64) -> Opt
 }
 /// OK im Startpunkt-Fenster: je Form (Kennung, Richtung, Startpunkt) – leer = Feld weg
 pub fn apply_cut(shapes: &mut [Value], set: &[(Value, Option<String>, Option<f64>)]) -> Vec<Msg> {
+    let at = places(shapes);
     for (id, dir, start) in set {
-        let Some(o) = shapes.iter_mut().find(|s| s["id"] == *id).and_then(|s| s.as_object_mut()) else { continue };
+        let Some(o) = at.get(id).and_then(|&i| shapes[i].as_object_mut()) else { continue };
         match dir.as_deref().filter(|d| !d.is_empty()) {
             Some(d) => {
                 o.insert("cutDir".into(), d.into());
@@ -773,7 +799,7 @@ pub fn select_same_layer(shapes: &[Value], sel: &mut Sel, ctx: &Ctx) -> Vec<Msg>
     if sel.is_empty() {
         return one("selsim.needOne");
     }
-    let keys: Vec<String> = sel.iter().map(|&i| layer_key(&shapes[i], ctx)).collect();
+    let keys: HashSet<String> = sel.iter().map(|&i| layer_key(&shapes[i], ctx)).collect();
     *sel = crate::drawlayers::open(shapes).into_iter().filter(|&i| keys.contains(&layer_key(&shapes[i], ctx))).collect();
     vec![Msg::nums("selsim.layer", &[("n", sel.len() as f64)])]
 }
@@ -787,16 +813,11 @@ pub fn select_same_size(shapes: &[Value], sel: &mut Sel) -> Vec<Msg> {
         .into_iter()
         .filter_map(|u| bounds_of(shapes, &u).map(|b| (unit_key(&shapes[u[0]]), (b.max_x - b.min_x) / mm(), (b.max_y - b.min_y) / mm())))
         .collect();
-    let refs: Vec<Value> = sel.iter().map(|&i| unit_key(&shapes[i])).collect();
+    let refs: HashSet<Value> = sel.iter().map(|&i| unit_key(&shapes[i])).collect();
     let eq = |x: f64, y: f64| (x - y).abs() <= SIZE_TOL_MM;
     let same = |a: &(Value, f64, f64), b: &(Value, f64, f64)| (eq(a.1, b.1) && eq(a.2, b.2)) || (eq(a.1, b.2) && eq(a.2, b.1));
     let ref_sizes: Vec<&(Value, f64, f64)> = sizes.iter().filter(|u| refs.contains(&u.0)).collect();
-    let mut keys: Vec<Value> = Vec::new();
-    for u in &sizes {
-        if ref_sizes.iter().any(|r| same(u, r)) && !keys.contains(&u.0) {
-            keys.push(u.0.clone());
-        }
-    }
+    let keys: HashSet<Value> = sizes.iter().filter(|u| ref_sizes.iter().any(|r| same(u, r))).map(|u| u.0.clone()).collect();
     *sel = crate::drawlayers::open(shapes).into_iter().filter(|&i| keys.contains(&unit_key(&shapes[i]))).collect();
     vec![Msg::nums("selsim.size", &[("n", keys.len() as f64)])]
 }
@@ -809,10 +830,11 @@ pub fn offset_closed(shapes: &mut Vec<Value>, sel: &mut Sel, seed: &mut u64, d_m
     let d = d_mm * mm();
     let paths: Vec<Vec<Pt>> = list.iter().filter_map(first_path).filter(|p| p.closed && p.pts.len() >= 3).map(|p| p.pts).collect();
     let areas: Vec<f64> = paths.iter().map(|p| shapes::path_area(p).abs()).collect();
+    let outlines: Vec<Outline> = paths.iter().map(|p| Outline::of(p)).collect();
     let mut created: Vec<Value> = Vec::new();
     let gid = format!("offs-{}", new_id(seed));
     for (i, p) in paths.iter().enumerate() {
-        let depth = (0..paths.len()).filter(|&j| j != i && areas[j] > areas[i] && shapes::point_in_path(p[0].x, p[0].y, &paths[j])).count();
+        let depth = (0..paths.len()).filter(|&j| j != i && areas[j] > areas[i] && outlines[j].holds(p[0].x, p[0].y)).count();
         let sign = if depth % 2 == 1 { -1.0 } else { 1.0 };
         let dists = match dir {
             "both" => vec![d, -d],
@@ -831,8 +853,7 @@ pub fn offset_closed(shapes: &mut Vec<Value>, sel: &mut Sel, seed: &mut u64, d_m
         }
     }
     if delete_original {
-        let ids = ids_of(&list);
-        shapes.retain(|s| !ids.contains(&s["id"]));
+        drop_ids(shapes, &ids_of(&list));
     }
     let start = shapes.len();
     let n = created.len();
@@ -843,7 +864,8 @@ pub fn offset_closed(shapes: &mut Vec<Value>, sel: &mut Sel, seed: &mut u64, d_m
 
 /// Versatz offener Linien. at = Punkt für die Seite (geklickt), None = beide Seiten. keep_sel: Auswahl bleibt dazu
 pub fn offset_open(shapes: &mut Vec<Value>, sel: &mut Sel, seed: &mut u64, ids: &[Value], d_mm: f64, at: Option<Pt>, delete_original: bool, keep_sel: bool) -> Vec<Msg> {
-    let open: Vec<Value> = shapes.iter().filter(|s| ids.contains(&s["id"])).cloned().collect();
+    let want = id_set(ids);
+    let open: Vec<Value> = shapes.iter().filter(|s| want.contains(&s["id"])).cloned().collect();
     let d = d_mm * mm();
     let gid = format!("offs-{}", new_id(seed));
     let mut created: Vec<Value> = Vec::new();
@@ -865,7 +887,7 @@ pub fn offset_open(shapes: &mut Vec<Value>, sel: &mut Sel, seed: &mut u64, ids: 
     }
     let mut keep: Vec<Value> = if keep_sel { ids_of(&picked(shapes, sel)) } else { vec![] };
     if delete_original {
-        shapes.retain(|s| !ids.contains(&s["id"]));
+        drop_ids(shapes, ids);
     }
     keep.extend(ids_of(&created));
     let n = created.len();
@@ -877,6 +899,7 @@ pub fn offset_open(shapes: &mut Vec<Value>, sel: &mut Sel, seed: &mut u64, ids: 
 /// Vorschau für die Seite beim Versatz offener Linien (gelb gestrichelt in der App)
 pub fn offset_open_preview(shapes: &[Value], ids: &[Value], d_mm: f64, at: Pt) -> Vec<Vec<Pt>> {
     let mut out = Vec::new();
+    let ids = id_set(ids);
     for s in shapes.iter().filter(|s| ids.contains(&s["id"])) {
         let Some(p) = first_path(s).filter(|p| p.pts.len() >= 2) else { continue };
         let pts: Vec<offsetopen::P> = p.pts.iter().map(|q| offsetopen::P { x: q.x, y: q.y }).collect();
@@ -915,9 +938,10 @@ pub fn fix_source(shapes: &[Value], sel: &Sel) -> Option<Vec<usize>> {
 }
 /// geänderte Formen (gleiche Kennungen) übernehmen und auswählen (apply_shapes in fixw.rs)
 fn apply_shapes(shapes: &mut [Value], sel: &mut Sel, list: &[Value]) {
+    let at = places(shapes);
     for n in list {
-        if let Some(s) = shapes.iter_mut().find(|s| s["id"] == n["id"]) {
-            *s = n.clone();
+        if let Some(&i) = at.get(&n["id"]) {
+            shapes[i] = n.clone();
         }
     }
     select_ids(shapes, sel, &ids_of(list));
@@ -1138,21 +1162,26 @@ pub fn array(shapes: &mut Vec<Value>, sel: &mut Sel, seed: &mut u64, o: &ArrayOp
 /// Die Strecke ist die längste offene Linie der Auswahl, sonst die längste geschlossene; alles andere wird verteilt
 pub fn path_and_parts(shapes: &[Value], sel: &Sel) -> Option<(usize, Vec<usize>)> {
     let list: Vec<usize> = sel.iter().copied().collect();
-    let in_group = |i: usize| {
-        let g = &shapes[i]["groupId"];
-        list.iter().filter(|&&o| truthy(shapes[o].get("groupId")) && shapes[o]["groupId"] == *g).count() > 1
-    };
+    // wie viele gewählte Formen jede Gruppe hat
+    let mut groups: HashMap<&Value, usize> = HashMap::new();
+    for &i in &list {
+        if let Some(g) = shapes[i].get("groupId").filter(|g| truthy(Some(g))) {
+            *groups.entry(g).or_insert(0) += 1;
+        }
+    }
+    let in_group = |i: usize| groups.get(&shapes[i]["groupId"]).is_some_and(|n| *n > 1);
     let score = |i: usize| match first_path(&shapes[i]) {
         Some(q) => (if q.closed { 0.0 } else { 1e12 }) + q.pts.windows(2).map(|w| (w[1].x - w[0].x).hypot(w[1].y - w[0].y)).sum::<f64>(),
         None => -1.0,
     };
-    let mut path: Option<usize> = None;
+    let mut best: Option<(usize, f64)> = None;
     for &i in list.iter().filter(|&&i| ty(&shapes[i]) != "image" && !in_group(i)) {
-        path = match path {
-            Some(a) if !(score(i) > score(a)) => Some(a),
-            _ => Some(i),
-        };
+        let v = score(i);
+        if best.is_none_or(|(_, b)| v > b) {
+            best = Some((i, v));
+        }
     }
+    let path = best.map(|b| b.0);
     let path = path?;
     let parts: Vec<usize> = list.into_iter().filter(|&i| i != path).collect();
     (!parts.is_empty()).then_some((path, parts))
@@ -1188,8 +1217,7 @@ pub fn copies_on_path(shapes: &mut Vec<Value>, sel: &mut Sel, seed: &mut u64, co
         copies.extend(set);
     }
     if remove {
-        let gone = ids_of(&src);
-        shapes.retain(|s| !gone.contains(&s["id"]));
+        drop_ids(shapes, &ids_of(&src));
     }
     let start = shapes.len();
     shapes.extend(copies);
@@ -1305,8 +1333,7 @@ pub fn perforate(shapes: &mut Vec<Value>, sel: &mut Sel, seed: &mut u64, cut_mm:
             made.push(create_polyline(seed, &p, false, "on-line", keep.clone()));
         }
     }
-    let gone = ids_of(&all.iter().map(|(s, _)| s.clone()).collect::<Vec<_>>());
-    shapes.retain(|s| !gone.contains(&s["id"]));
+    drop_ids(shapes, &all.iter().map(|(s, _)| s["id"].clone()).collect::<Vec<_>>());
     let start = shapes.len();
     let n = made.len();
     shapes.extend(made);
@@ -1491,8 +1518,13 @@ pub fn center_fix(shapes: &mut [Value], sel: &mut Sel) -> Vec<Msg> {
     // je Teil (Gruppe) einmal auf die Mitte des Bezugs schieben
     if let Some(rb) = shapes::shape_bounds(&shapes[r]) {
         let (rx, ry) = bounds_center(&rb);
+        // jede Gruppe mit allen ihren Formen, auch den nicht gewählten
+        let mut groups: HashMap<Value, Vec<usize>> = HashMap::new();
+        for (i, s) in shapes.iter().enumerate().filter(|(_, s)| truthy(s.get("groupId"))) {
+            groups.entry(s["groupId"].clone()).or_default().push(i);
+        }
         for u in units_of(shapes, others.iter().copied()) {
-            let members: Vec<usize> = (0..shapes.len()).filter(|&i| u.contains(&i) || (truthy(shapes[u[0]].get("groupId")) && shapes[i]["groupId"] == shapes[u[0]]["groupId"])).collect();
+            let members = groups.get(&shapes[u[0]]["groupId"]).cloned().unwrap_or(u);
             let Some(b) = bounds_of(shapes, &members) else { continue };
             let (cx, cy) = bounds_center(&b);
             for i in members {

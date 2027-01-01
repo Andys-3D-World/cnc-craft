@@ -127,6 +127,14 @@ use crate::theme;
 use eframe::egui::{self, Color32, Rect, Vec2};
 use serde_json::{json, Value};
 
+
+/// Die kleinen Bilder für die Auswahl (Symbole, Themen) einmal rechnen. Der erste Generator, den man öffnet, soll nicht
+/// darauf warten müssen: main.rs ruft das gleich nach dem Start im Hintergrund auf
+pub fn prepare() {
+    tiles::library();
+    more::pics();
+}
+
 pub type XY = [f64; 2];
 
 /// Trennzeichen in Listen (Namen, Wörter, Schilder); „，“ und „、“ schreibt die chinesische Tastatur

@@ -1775,7 +1775,7 @@ impl App {
     pub(crate) fn carve_in(&self, st: &crate::settings::Settings) -> CarveIn {
         let mode = self.project.bed_mode(self.project.active).to_string();
         let job = crate::gcode::Job { project: &self.project, settings: st, tx: &self.tx, grbl: None };
-        let lib = job.libraries();
+        let lib = job.lists();
         let bed = self.project.active;
         let raw_plate = st.get(&crate::stockplate::key(self.project.machine_mode(bed), bed));
         let plate = match raw_plate.map(|r| crate::stockgrid::plate_read(&r, 20)) {

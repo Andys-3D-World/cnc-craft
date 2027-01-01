@@ -10583,6 +10583,7 @@
   "nat.step.wait": "Dönüştürme arka planda çalışıyor – programı kullanmaya devam edebilirsiniz.",
   "nat.step.more": "Bundan sonra {n} dosya daha.",
   "nat.step.cancelled": "iptal edildi",
+  "nat.read.wait": "Dosya arka planda okunuyor – programı kullanmaya devam edebilirsiniz.",
   "nat.step.time": "STEP dosyası {n} dakikadan uzun sürüyor – durduruldu. Modeli CAD programınızda sadeleştirin veya STL ya da 3MF olarak kaydedin.",
   "nat.step.broken": "STEP dosyası dönüştürülürken bir şeyler ters gitti – bozuk veya fazla büyük ({e}).",
   "nat.pr.limits": "Hareket ettirilmedi – yol makinenin sınırlarını aşıyor: {list}",

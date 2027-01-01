@@ -83,9 +83,17 @@ fn active(shapes: &[Value], all: &[Entry]) -> Vec<Entry> {
 /// Schritt → Auftrag für Rust {op, z0, z1, region, edge?} und die Zahl fehlender Profil-Formen (eval_feat in bodyh.rs)
 pub fn eval_feat(shapes: &[Value], f: &Value) -> (Value, f64) {
     let ids: Vec<Value> = f.get("profile").and_then(Value::as_array).cloned().unwrap_or_default();
+    // einmal durch die Zeichnung statt einmal je Form des Profils; zählt wie vorher die erste mit der Kennung
+    let want = crate::editcmd::id_set(&ids);
+    let mut at: std::collections::HashMap<&Value, &Value> = std::collections::HashMap::new();
+    for s in shapes {
+        if let Some(id) = s.get("id").filter(|id| want.contains(id)) {
+            at.entry(id).or_insert(s);
+        }
+    }
     let found: Vec<Value> = ids
         .iter()
-        .filter_map(|id| shapes.iter().find(|s| s.get("id") == Some(id)))
+        .filter_map(|id| at.get(id).copied())
         .filter(|s| shapes::is_closed_shape(s))
         .cloned()
         .collect();
@@ -480,7 +488,8 @@ impl App {
         let Some(mut w) = self.st.models.body.take() else { return };
         let tx = &self.tx;
         let mill = self.project.bed_mode(self.project.active) == "mill";
-        let list = rows(self.project.shapes(), tx);
+        // die Flächen der Körper nur neu rechnen, wenn sich die Zeichnung geändert hat
+        let list = crate::latest::memo("body", &self.ed.key(&self.project), &tx.lang, || rows(self.project.shapes(), tx));
         let add_ok = self.ed.sel.iter().any(|&i| self.project.shapes().get(i).is_some_and(shapes::is_closed_shape));
         let mut open = true;
         let (mut changed, mut close, mut add, mut do_mill, mut save) = (false, false, false, false, false);

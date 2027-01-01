@@ -10583,6 +10583,7 @@
   "nat.step.wait": "Przeliczanie odbywa się w tle – możesz dalej korzystać z programu.",
   "nat.step.more": "Potem jeszcze plików: {n}.",
   "nat.step.cancelled": "anulowano",
+  "nat.read.wait": "Plik jest wczytywany w tle – możesz dalej korzystać z programu.",
   "nat.step.time": "Plik STEP wymaga więcej niż {n} min – zatrzymano. Uprość model w CAD albo zapisz go jako STL lub 3MF.",
   "nat.step.broken": "Podczas przeliczania pliku STEP wystąpił błąd – uszkodzony lub za duży ({e}).",
   "nat.pr.limits": "Bez ruchu – droga wychodzi poza granice maszyny: {list}",

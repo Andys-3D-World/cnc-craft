@@ -30,6 +30,8 @@ mod gcodeshapes;
 #[path = "../../core/src/jsmath.rs"]
 #[allow(dead_code)]
 mod jsmath;
+#[path = "../../core/src/edgerows.rs"]
+mod edgerows;
 #[path = "../../core/src/shapes.rs"]
 #[allow(dead_code)]
 mod shapes;
@@ -569,6 +571,7 @@ mod modelcore;
 mod stlwin;
 /// STEP-Dateien: OpenCascade (public/occt, WebAssembly) ohne Web-Ansicht, Auftrag im Hintergrund
 mod stepjob;
+mod readjob;
 mod stepocct;
 mod wasmeh;
 #[path = "../../core/src/undercut.rs"]
@@ -1042,6 +1045,8 @@ mod reimportapply;
 mod reimpwin;
 
 mod edit;
+mod latest;
+mod stepmem;
 mod automode;
 mod editcmd;
 mod editcmd2;
@@ -1679,6 +1684,11 @@ impl App {
             instance = Some(rs.instance.clone());
         }
         theme::apply(&cc.egui_ctx);
+        let _ = std::thread::Builder::new().name("gen-pictures".into()).spawn(|| {
+            // erst das Fenster, dann die Vorbereitung
+            std::thread::sleep(std::time::Duration::from_secs(2));
+            gens::prepare();
+        });
         // früher gemerkte Fensterplätze: nicht mehr verwenden (persist_egui_memory)
         cc.egui_ctx.memory_mut(|m| {
             m.reset_areas();
@@ -1855,10 +1865,6 @@ impl App {
 
     /// Inhalt einer Datei einfügen (nach der Frage „schon im Projekt“)
     pub(crate) fn import_bytes(&mut self, name: String, bytes: Vec<u8>) {
-        let err = |me: &mut App, e: String| {
-            let m = format!("{} {name}: {e}", me.tx.t("imp.error"));
-            me.log(m);
-        };
         // Platinen-Dateien (Gerber, Bohrdatei, ZIP) ins Platinen-Fenster (pcbwin.rs)
         if self.pcb_import(&name, &bytes) {
             return;
@@ -1871,18 +1877,7 @@ impl App {
         if modelcore::is_model(&name) {
             return self.import_model(name, bytes);
         }
-        match import::import(&self.tx, &name, &bytes, self.project.bed, &mut self.seed) {
-            Ok(out) => {
-                if !out.shapes.is_empty() {
-                    self.ed.add(&mut self.project, out.shapes);
-                    self.refresh(false);
-                }
-                for l in out.lines {
-                    self.log(l);
-                }
-            }
-            Err(e) => err(self, e),
-        }
+        self.read_open(name, bytes);
     }
 
     /// Messmodus: n Linienstücke als Zickzack-Linien über das Bett

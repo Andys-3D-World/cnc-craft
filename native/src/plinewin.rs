@@ -365,7 +365,7 @@ impl App {
         if laser {
             // sonst lägen sie auf der eingestellten Ebene, und das ist ab Werk „Schneiden“
             let st = Settings::load();
-            let lib = crate::gcode::Job { project: &self.project, settings: &st, tx: &self.tx, grbl: None }.libraries();
+            let lib = crate::gcode::Job { project: &self.project, settings: &st, tx: &self.tx, grbl: None }.lists();
             if let Some(l) = soft_layer(&lib.layers, lib.layer) {
                 new.iter_mut().for_each(|s| s["laserLayerId"] = l["id"].clone());
             }

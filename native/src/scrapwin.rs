@@ -226,7 +226,7 @@ fn picture(p: &egui::Painter, area: Rect, b: &Base, lines: &[Line]) {
 impl App {
     fn scrap_base(&self) -> (Base, bool) {
         let st = Settings::load();
-        let lib = crate::gcode::Job { project: &self.project, settings: &st, tx: &self.tx, grbl: None }.libraries();
+        let lib = crate::gcode::Job { project: &self.project, settings: &st, tx: &self.tx, grbl: None }.lists();
         let sheet = crate::stripswin::plate(&st, "plasma", self.project.active);
         let bed = self.project.bed;
         (base(self.project.shapes(), &lib, sheet.unwrap_or([0.0, 0.0, bed[0], bed[1]]), bed), sheet.is_some())

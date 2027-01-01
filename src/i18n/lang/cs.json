@@ -10583,6 +10583,7 @@
   "nat.step.wait": "Převod běží na pozadí – program můžeš dál používat.",
   "nat.step.more": "Po tomto ještě další soubory: {n}.",
   "nat.step.cancelled": "zrušeno",
+  "nat.read.wait": "Soubor se načítá na pozadí – program můžeš dál používat.",
   "nat.step.time": "Soubor STEP trvá déle než {n} minut – zastaveno. Zjednoduš model ve svém CADu nebo ho ulož jako STL či 3MF.",
   "nat.step.broken": "Při převodu souboru STEP se něco pokazilo – je poškozený nebo moc velký ({e}).",
   "nat.pr.limits": "Nepohnuto – dráha přesahuje meze stroje: {list}",

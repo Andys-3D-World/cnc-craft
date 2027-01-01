@@ -406,7 +406,7 @@ impl App {
         let mode = self.project.bed_mode(self.project.active).to_string();
         let (laser, plasma, mill, lathe) = (mode == "laser", mode == "plasma", mode == "mill", mode == "lathe");
         let job = crate::gcode::Job { project: &self.project, settings: &st, tx: &self.tx, grbl: None };
-        let lib = job.libraries();
+        let lib = job.lists();
         // nur, was auch gemacht wird: keine Sperrzonen, ausgeblendeten Ebenen, andere Seite oder Laser-Ebenen ohne Haken
         let made = |s: &&Value| crate::drawlayers::made(s) && crate::laserstep::here(&self.project, s) && !crate::project::is_keep_out(s) && (!laser || lib.lasered(s));
         let shapes: Vec<Value> = self.project.shapes().iter().filter(made).cloned().collect();

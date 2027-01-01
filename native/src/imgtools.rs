@@ -362,16 +362,18 @@ impl App {
     pub(crate) fn to_image_window(&mut self, ctx: &egui::Context) {
         let Some(mut w) = self.a9.img.to_img.take() else { return };
         // die Auswahl hat sich geändert (z. B. Rückgängig): Fenster zu
-        let list = self.project.shapes().to_vec();
+        let list = self.project.shapes();
+        let w_pick = w.pick.clone();
         if w.pick.iter().any(|&i| i >= list.len()) {
             return;
         }
-        let picked: Vec<Value> = w.pick.iter().map(|&i| list[i].clone()).collect();
+        let picked = || -> Vec<Value> { w_pick.iter().map(|&i| list[i].clone()).collect() };
         let (mut open, mut run) = (true, false);
         crate::theme::window(self.tx.t("toimg.title")).id(egui::Id::unique("nat-to-image")).open(&mut open).collapsible(false).resizable(false).show(ctx, |ui| {
             run = to_image_ui(ui, &self.tx, &mut w, &picked);
         });
         if run {
+            let picked = picked();
             self.to_image_run(&w, picked);
             return;
         }
@@ -428,7 +430,7 @@ pub fn bw_img(mut img: Map<String, Value>, interval: f64) -> Map<String, Value> 
     img
 }
 
-fn to_image_ui(ui: &mut egui::Ui, tx: &Texts, w: &mut ToImgWin, picked: &[Value]) -> bool {
+fn to_image_ui(ui: &mut egui::Ui, tx: &Texts, w: &mut ToImgWin, picked: &dyn Fn() -> Vec<Value>) -> bool {
     let mut run = false;
     egui::Grid::new("toimg-form").num_columns(2).spacing([12.0, 6.0]).show(ui, |ui| {
         ui.label(tx.t("toimg.dpi"));
@@ -462,7 +464,7 @@ fn to_image_ui(ui: &mut egui::Ui, tx: &Texts, w: &mut ToImgWin, picked: &[Value]
     if w.dirty {
         w.dirty = false;
         let small = plan(&w.b, 60.0, MAX_IMAGE_PX);
-        w.tex = paint(picked, &small, o.fill, (o.stroke * small.dpi / 25.4).max(1.0)).map(|pm| {
+        w.tex = paint(&picked(), &small, o.fill, (o.stroke * small.dpi / 25.4).max(1.0)).map(|pm| {
             let img = egui::ColorImage::from_rgba_unmultiplied([pm.width() as usize, pm.height() as usize], pm.data());
             (ui.ctx().load_texture("nat-toimg-preview", img, egui::TextureOptions::LINEAR), [pm.width() as f32, pm.height() as f32])
         });

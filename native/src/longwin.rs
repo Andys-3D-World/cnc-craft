@@ -591,10 +591,26 @@ impl Long {
             let st = Stroke::new(1.2, Color32::from_rgb(c[0], c[1], c[2]));
             let sh = self.secs.get(i).map_or(0.0, |s| s.shift);
             let at = |m: &lb::P| if xa { pos(m.x + sh, m.y) } else { pos(m.y + sh, m.x) };
-            for w in pt.trace.chunks_exact(2) {
-                if w[0].z.min(w[1].z) < 0.0 {
-                    p.line_segment([at(&w[0]), at(&w[1])], st);
+            // sehr feine Umrisse: Stückchen unter einem halben Bildpunkt zu einem zusammenfassen
+            let mut from: Option<(egui::Pos2, egui::Pos2)> = None;
+            for w in pt.trace.chunks_exact(2).filter(|w| w[0].z.min(w[1].z) < 0.0) {
+                let (a, b) = (at(&w[0]), at(&w[1]));
+                let (a, b) = match from.take() {
+                    Some((s, e)) if e == a => (s, b),
+                    Some((s, e)) => {
+                        p.line_segment([s, e], st);
+                        (a, b)
+                    }
+                    None => (a, b),
+                };
+                if a.distance(b) < 0.5 {
+                    from = Some((a, b));
+                } else {
+                    p.line_segment([a, b], st);
                 }
+            }
+            if let Some((s, e)) = from {
+                p.line_segment([s, e], st);
             }
         }
         // Stifte (gefüllt) und die Löcher, die zu den nächsten Abschnitten gehören (Ringe)

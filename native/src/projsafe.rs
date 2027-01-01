@@ -519,6 +519,7 @@ impl App {
     }
     fn set_project(&mut self, pr: Project) {
         self.con_reset();
+        self.read_stop();
         self.edw.seam.open = false; // seine Teile stammen aus dem alten Projekt
         let before = self.cur_mode();
         self.project = pr;

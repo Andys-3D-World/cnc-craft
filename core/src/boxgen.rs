@@ -813,13 +813,15 @@ pub fn finish_panels(mut panels: Vec<Panel>, kerf: f64, tool: f64) -> Vec<Panel>
     if kerf > 0.0 {
         let to = |v: &[Pt2]| -> Vec<[f64; 2]> { v.iter().map(|q| [q.x, q.y]).collect() };
         let back = |v: &[[f64; 2]]| -> Vec<Pt2> { v.iter().map(|q| p(q[0], q[1])).collect() };
+        // jede Kontur für sich (Biegeschlitze sind Hunderte): auf alle Kerne verteilt, das Ergebnis bleibt dasselbe
+        let rings: Vec<(&[Pt2], f64)> = panels.iter().flat_map(|pn| std::iter::once((pn.pts.as_slice(), kerf / 2.0)).chain(pn.holes.iter().flatten().map(|h| (h.as_slice(), -kerf / 2.0)))).collect();
+        let mut done = crate::par::each(rings.len(), |i| offset_polygon(&to(rings[i].0), rings[i].1, 0.005).first().map(|l| back(l))).into_iter();
         for pn in panels.iter_mut() {
-            let loops = offset_polygon(&to(&pn.pts), kerf / 2.0, 0.005);
-            if let Some(l) = loops.first() {
-                pn.pts = back(l);
+            if let Some(l) = done.next().flatten() {
+                pn.pts = l;
             }
             if let Some(holes) = &pn.holes {
-                pn.holes = Some(holes.iter().filter_map(|hl| offset_polygon(&to(hl), -kerf / 2.0, 0.005).first().map(|l| back(l))).collect());
+                pn.holes = Some(done.by_ref().take(holes.len()).flatten().collect());
             }
         }
     }

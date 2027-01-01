@@ -1,7 +1,8 @@
 //! BAHN-KORREKTUR (früher in src/offsetModes.ts): welche Bahn bekommt jede Form der Auswahl – außen, innen, Mitte, Tasche …
 //! „Teil“ wie in Estlcam: äußere Kontur außen, Loch innen, Insel im Loch wieder außen.
 
-use crate::shapes::{is_closed_shape, path_area, point_in_path, shape_to_paths, Pt};
+use crate::edgerows::Outline;
+use crate::shapes::{is_closed_shape, path_area, shape_to_paths, Pt};
 use serde_json::{json, Value};
 
 /// Wie tief liegt jede Kontur in anderen? 0 = außen, 1 = Loch, 2 = Insel im Loch …
@@ -17,13 +18,14 @@ fn depths(shapes: &[&Value]) -> Vec<usize> {
         })
         .collect();
     let areas: Vec<f64> = paths.iter().map(|p| path_area(p).abs()).collect();
+    let outlines: Vec<Outline> = paths.iter().map(|p| Outline::of(p)).collect();
     let depth = |i: usize| {
         let Some(probe) = paths[i].first() else {
             return 0;
         };
         (0..paths.len())
             .filter(|&j| {
-                j != i && areas[j] > areas[i] && point_in_path(probe.x, probe.y, &paths[j])
+                j != i && areas[j] > areas[i] && outlines[j].holds(probe.x, probe.y)
             })
             .count()
     };

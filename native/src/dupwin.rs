@@ -4,6 +4,7 @@
 //! selbst in core/src/stockgrid.rs). Kopien macht make_copies aus editcmd.rs (wie makeCopies der App).
 //! Verknüpfte Kopien wie die App (linked.rs, Haken gemerkt unter cnc_craft_dup_linked); „Danach automatisch
 //! verschachteln“ wie die App mit nestwin::nest_sets (Sätze: Original + Kopien übereinander, nestShapesAsync mit sets).
+use crate::edgerows::Outline;
 use crate::editcmd::{self as ec, Msg, Sel};
 use crate::jsmath;
 use crate::nestwin;
@@ -21,11 +22,12 @@ use serde_json::{json, Value};
 pub fn occupied_area(sel: &[Value], gap_px: f64) -> f64 {
     let paths: Vec<shapes::Path> = sel.iter().flat_map(shapes::shape_to_paths).collect();
     let closed: Vec<&shapes::Path> = paths.iter().filter(|p| p.closed && p.pts.len() >= 3).collect();
+    let outlines: Vec<Outline> = closed.iter().map(|p| Outline::of(&p.pts)).collect();
     let mut area = 0.0;
     let mut perim = 0.0;
     for (i, p) in closed.iter().enumerate() {
         let p0 = p.pts[0];
-        let depth = closed.iter().enumerate().filter(|(j, q)| *j != i && shapes::point_in_path(p0.x, p0.y, &q.pts)).count();
+        let depth = outlines.iter().enumerate().filter(|(j, q)| *j != i && q.holds(p0.x, p0.y)).count();
         area += (if depth % 2 == 1 { -1.0 } else { 1.0 }) * shapes::path_area(&p.pts).abs();
     }
     for p in &paths {
@@ -111,16 +113,14 @@ pub fn duplicate_many(
     if let Some((o, env)) = nest.filter(|_| !copy_ids.is_empty()) {
         let r = nestwin::nest_sets(shapes_, &sets, o, o.gap, None, false, env);
         // Kopien, die nicht mehr aufs Bett passen, wieder weg (die Originale bleiben immer)
-        let gone = copy_ids.iter().filter(|id| r.failed_ids.contains(id)).count();
+        let failed: std::collections::HashSet<&Value> = r.failed_ids.iter().collect();
+        let gone = copy_ids.iter().filter(|id| failed.contains(id)).count();
         if gone > 0 {
-            let mut i = start;
-            while i < shapes_.len() {
-                if r.failed_ids.contains(&shapes_[i]["id"]) {
-                    shapes_.remove(i);
-                } else {
-                    i += 1;
-                }
-            }
+            let mut i = 0;
+            shapes_.retain(|s| {
+                i += 1;
+                i <= start || !failed.contains(&s["id"])
+            });
             made = 0f64.max(jsmath::js_round(want - gone as f64 / src.len() as f64));
         }
     }

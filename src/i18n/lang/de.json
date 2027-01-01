@@ -10583,6 +10583,7 @@
   "nat.step.wait": "Die Umrechnung läuft im Hintergrund – das Programm kann weiter benutzt werden.",
   "nat.step.more": "Danach noch {n} Datei(en).",
   "nat.step.cancelled": "abgebrochen",
+  "nat.read.wait": "Die Datei wird im Hintergrund gelesen – das Programm kann weiter benutzt werden.",
   "nat.step.time": "Die STEP-Datei braucht länger als {n} Minuten – abgebrochen. Das Modell im CAD vereinfachen oder als STL oder 3MF speichern.",
   "nat.step.broken": "Beim Umrechnen der STEP-Datei ist ein Fehler aufgetreten – beschädigt oder zu groß ({e}).",
   "nat.pr.limits": "Nicht gefahren – der Weg geht über die Grenzen der Maschine hinaus: {list}",

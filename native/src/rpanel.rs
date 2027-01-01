@@ -536,24 +536,21 @@ pub fn update(f: &mut Fields, sel: &[&Value], focused: &dyn Fn(&str) -> bool) {
     }
     f.tab_mode = if manual { "manual".into() } else { "auto".into() };
     // Zwiebelhaut: die erste Form der Auswahl, die eine hat
-    let list: Vec<Value> = sel.iter().map(|s| (*s).clone()).collect();
-    let facts = onionskin::call(&[json!("facts"), Value::Array(list)]);
-    let sk = facts.as_array().and_then(|a| a.iter().find(|x| x["fits"] == json!(true) && x["settings"].is_object())).map(|x| x["settings"].clone());
+    let sk = sel.iter().filter(|s| onionskin::fits(Some(s))).find_map(|s| onionskin::settings(Some(s)));
     f.skin_on = sk.is_some();
     if let Some(s) = &sk {
-        set("skin_h", &mut f.skin_h, js(s["h"].as_f64().unwrap_or(SKIN_DEFAULT)));
+        set("skin_h", &mut f.skin_h, js(s.h));
     } else if !(parse_float(&f.skin_h) > 0.0) {
         set("skin_h", &mut f.skin_h, js(SKIN_DEFAULT));
     }
-    f.skin_cut = sk.as_ref().is_some_and(|s| s["cut"] == json!(true));
-    let feed = sk.as_ref().and_then(|s| s["feed"].as_f64()).unwrap_or(0.0);
+    f.skin_cut = sk.as_ref().is_some_and(|s| s.cut);
+    let feed = sk.as_ref().map_or(0.0, |s| s.feed);
     set("skin_feed", &mut f.skin_feed, if f.skin_cut && feed > 0.0 { js(feed) } else { String::new() });
 }
 
 /// Passt die Zwiebelhaut an irgendeine Form der Auswahl? (sonst ist das Häkchen gesperrt)
 fn skin_fits_any(sel: &[&Value]) -> bool {
-    let list: Vec<Value> = sel.iter().map(|s| (*s).clone()).collect();
-    onionskin::call(&[json!("facts"), Value::Array(list)]).as_array().is_some_and(|a| a.iter().any(|x| x["fits"] == json!(true)))
+    sel.iter().any(|s| onionskin::fits(Some(s)))
 }
 
 /// Werkzeug (toolId), Restmaterial (restToolId), Ebene, Schnitt: `None` = Feld weg
@@ -879,7 +876,7 @@ impl App {
             return;
         }
         let settings = Settings::load();
-        let l = Job { project: &self.project, settings: &settings, tx: &self.tx, grbl: None }.libraries();
+        let l = Job { project: &self.project, settings: &settings, tx: &self.tx, grbl: None }.lists();
         p.project_sig = sig;
         p.cache = Some(Cache { at: Instant::now(), tools: l.tools, tool: l.tool, layers: l.layers, layer: l.layer, cuts: l.cuts, cut: l.cut, settings });
     }

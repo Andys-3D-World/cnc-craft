@@ -11,6 +11,7 @@ use crate::livevars::{self, Vars};
 use crate::project::{not_shown, Project};
 use crate::drawlayers;
 use crate::shapes::{self, Bounds, Pt};
+use crate::stepmem::Kept;
 use serde_json::{json, Value};
 use std::collections::BTreeSet;
 
@@ -136,13 +137,13 @@ pub struct Step {
     pub bed: usize,
     /// Zweiseitig: die Formen gehören zur Ansicht der Rückseite (die verdeckte Seite trägt dann `side: "back"`)
     back: bool,
-    before: Vec<Value>,
-    after: Vec<Value>,
+    before: Kept,
+    after: Kept,
     pub kind: Kind,
     pub n: usize,
     /// andere Betten, die derselbe Schritt geändert hat: (Bett, vorher, nachher) – wie die markierten Schritte von
     /// replaceSheets/move_tagged in src-ui/bedst.rs
-    others: Vec<(usize, Vec<Value>, Vec<Value>)>,
+    others: Vec<(usize, Kept, Kept)>,
     /// Felder der Datei vorher und nachher, wenn der Schritt sie geändert hat: Variablen (livevars.rs), Hilfslinien (guides.rs)
     data: Vec<(&'static str, Option<Value>, Option<Value>)>,
     /// Betten, die der Schritt hinten angelegt hat: Stelle und, solange sie zurückgenommen sind, ihr Eintrag der Bett-Liste
@@ -173,6 +174,14 @@ fn put_field(p: &mut Project, bed: usize, key: &str, from: &Option<Value>, to: &
 
 /// höchstens so viele Schritte (die ältesten fallen weg)
 const MAX_STEPS: usize = 300;
+/// so viel Speicher darf der Verlauf ungefähr brauchen; darüber fallen die ältesten Schritte weg, bis auf KEEP_STEPS
+const MAX_BYTES: usize = 600 << 20;
+const KEEP_STEPS: usize = 10;
+impl Step {
+    fn size(&self) -> usize {
+        self.before.size() + self.after.size() + self.others.iter().map(|o| o.1.size() + o.2.size()).sum::<usize>()
+    }
+}
 /// Einfügen: so weit neben dem Original (Welt-Pixel = 5 mm)
 const PASTE_OFF: f64 = 10.0;
 
@@ -255,15 +264,36 @@ impl Editor {
         self.sync_patterns(p, p.active, &before);
         drawlayers::settle(p, p.active, &before);
         let opened = self.open_laser_view(p, &before);
-        let after = p.shapes().to_vec();
-        let text = |v: &[Value]| serde_json::to_string(v).unwrap_or_default();
-        let ch = histkind::classify(&histkind::snap(&text(&before)), &histkind::snap(&text(&after)));
+        let ch = histkind::classify(&before, p.shapes());
+        let (before, after) = self.keep(p.active, &before, p.shapes());
+        self.push(Step { bed: p.active, back: p.back_shown(p.active), before, after, kind: ch.kind, n: ch.n, data: opened, ..Step::default() });
+    }
+
+    /// Formen vorher und nachher merken; was sich nicht geändert hat, teilen sich die Schritte (stepmem.rs)
+    fn keep(&self, bed: usize, before: &[Value], after: &[Value]) -> (Kept, Kept) {
+        let last = self.steps[..self.pos].iter().rev().find_map(|s| if s.bed == bed { Some(&s.after) } else { s.others.iter().find(|o| o.0 == bed).map(|o| &o.2) });
+        let before = Kept::of(before, last);
+        let after = Kept::of(after, Some(&before));
+        (before, after)
+    }
+
+    /// Ein Schritt hinten dran: was zurückgenommen war, ist damit weg
+    fn push(&mut self, s: Step) {
         self.steps.truncate(self.pos);
-        self.steps.push(Step { bed: p.active, back: p.back_shown(p.active), before, after, kind: ch.kind, n: ch.n, data: opened, ..Step::default() });
-        if self.steps.len() > MAX_STEPS {
-            self.steps.remove(0);
-        }
+        self.steps.push(s);
         self.pos = self.steps.len();
+        self.thin(MAX_BYTES);
+    }
+    /// zu viele oder zu große Schritte: die ältesten weg
+    fn thin(&mut self, bytes: usize) {
+        let mut off = self.steps.len().saturating_sub(MAX_STEPS);
+        let mut sum: usize = self.steps[off..].iter().map(Step::size).sum();
+        while sum > bytes && self.steps.len() - off > KEEP_STEPS {
+            sum -= self.steps[off].size();
+            off += 1;
+        }
+        self.steps.drain(..off);
+        self.pos = self.pos.saturating_sub(off);
     }
 
     /// Neues auf einer ausgeblendeten oder gesperrten Laser-Ebene öffnet sie (laserview::settle), im selben Schritt
@@ -343,18 +373,17 @@ impl Editor {
     fn push_beds(&mut self, p: &Project, mut before: Vec<Vec<Value>>, data: Vec<(&'static str, Option<Value>, Option<Value>)>, gone: Vec<Gone>) {
         let (active, old) = (p.active, before.len());
         before.resize(p.beds.len().max(old), Vec::new());
-        let snap = |l: Vec<&Value>| histkind::snap(&serde_json::to_string(&l).unwrap_or_default());
-        let all = before.iter().chain(gone.iter().map(|g| &g.shapes)).flatten().collect();
-        let ch = histkind::classify(&snap(all), &snap(p.beds.iter().flatten().collect()));
+        let ch = histkind::classify(before.iter().chain(gone.iter().map(|g| &g.shapes)).flatten(), p.beds.iter().flatten());
         let here = std::mem::take(&mut before[active]);
-        let others = before.into_iter().enumerate().filter(|(k, was)| *k != active && p.beds.get(*k).is_some_and(|b| b != was)).map(|(k, was)| (k, was, p.beds[k].clone())).collect();
+        let others = before.into_iter().enumerate().filter(|(k, was)| *k != active && p.beds.get(*k).is_some_and(|b| b != was))
+            .map(|(k, was)| {
+                let (was, now) = self.keep(k, &was, &p.beds[k]);
+                (k, was, now)
+            })
+            .collect();
         let added = (old..p.beds.len()).map(|k| (k, None)).collect();
-        self.steps.truncate(self.pos);
-        self.steps.push(Step { bed: active, back: p.back_shown(active), before: here, after: p.shapes().to_vec(), kind: ch.kind, n: ch.n, others, data, added, home: None, gone, fields: Vec::new() });
-        if self.steps.len() > MAX_STEPS {
-            self.steps.remove(0);
-        }
-        self.pos = self.steps.len();
+        let (before, after) = self.keep(active, &here, p.shapes());
+        self.push(Step { bed: active, back: p.back_shown(active), before, after, kind: ch.kind, n: ch.n, others, data, added, home: None, gone, fields: Vec::new() });
     }
 
     /// Der letzte Schritt zeigt ein neues Bett: Rückgängig führt zu diesem zurück
@@ -383,14 +412,13 @@ impl Editor {
         if new.len() > 1 && new.iter().any(|s| !s.gone.is_empty() || !s.fields.is_empty()) {
             self.steps.truncate(self.pos);
             self.steps.append(&mut new);
-            let over = self.steps.len().saturating_sub(MAX_STEPS);
-            self.steps.drain(..over);
             self.pos = self.steps.len();
+            self.thin(MAX_BYTES);
             return;
         }
         let (bed, back) = (last.bed, last.back);
         let one = if new.len() == 1 { new.pop() } else { None }.unwrap_or_else(|| {
-            let mut beds: Vec<(usize, Vec<Value>, Vec<Value>)> = Vec::new();
+            let mut beds: Vec<(usize, Kept, Kept)> = Vec::new();
             let mut data: Vec<(&'static str, Option<Value>, Option<Value>)> = Vec::new();
             let (mut added, mut home) = (Vec::new(), None);
             for s in new {
@@ -409,21 +437,13 @@ impl Editor {
                     }
                 }
             }
-            let text = |i: usize| {
-                let all: Vec<&Value> = beds.iter().flat_map(|b| if i == 0 { &b.1 } else { &b.2 }).collect();
-                histkind::snap(&serde_json::to_string(&all).unwrap_or_default())
-            };
-            let ch = histkind::classify(&text(0), &text(1));
+            let all = |after: bool| beds.iter().flat_map(|b| if after { b.2.open() } else { b.1.open() }).collect::<Vec<Value>>();
+            let ch = histkind::classify(&all(false), &all(true));
             let (before, after) = beds.iter().position(|b| b.0 == bed).map(|i| beds.remove(i)).map(|b| (b.1, b.2)).unwrap_or_default();
             beds.retain(|b| b.1 != b.2);
             Step { bed, back, before, after, kind: ch.kind, n: ch.n, others: beds, data, added, home, ..Step::default() }
         });
-        self.steps.truncate(self.pos);
-        self.steps.push(one);
-        if self.steps.len() > MAX_STEPS {
-            self.steps.remove(0);
-        }
-        self.pos = self.steps.len();
+        self.push(one);
     }
 
     /// Maße haben Formen ohne eigenen Schritt bewegt (measure.rs): Kopien der Muster mitnehmen
@@ -502,13 +522,8 @@ impl Editor {
 
     /// Schritt, der nur Felder der Datei ändert und keine Form
     fn push_empty(&mut self, p: &Project) {
-        let l = p.shapes().to_vec();
-        self.steps.truncate(self.pos);
-        self.steps.push(Step { bed: p.active, back: p.back_shown(p.active), before: l.clone(), after: l, ..Step::default() });
-        if self.steps.len() > MAX_STEPS {
-            self.steps.remove(0);
-        }
-        self.pos = self.steps.len();
+        let (before, after) = self.keep(p.active, p.shapes(), p.shapes());
+        self.push(Step { bed: p.active, back: p.back_shown(p.active), before, after, ..Step::default() });
     }
 
     /// Hilfslinien des Projekts ersetzen (guides.rs). Ein Schritt, wenn sich etwas ändert
@@ -568,7 +583,7 @@ impl Editor {
         for (k, before, after) in &s.others {
             let (from, to) = if back { (after, before) } else { (before, after) };
             match p.beds.get_mut(*k) {
-                Some(b) if b == from => *b = to.clone(),
+                Some(b) if from.is(b) => to.put_back(b),
                 _ => {
                     if !self.stuck.contains(k) {
                         self.stuck.push(*k);
@@ -684,7 +699,7 @@ impl Editor {
         let s = &self.steps[self.pos];
         p.set_active(s.bed);
         p.set_back_flag(s.bed, s.back);
-        *p.shapes_mut() = s.before.clone();
+        s.before.put_back(p.shapes_mut());
         for (k, was, _) in &s.data {
             put_data(p, k, was);
         }
@@ -760,7 +775,7 @@ impl Editor {
         let s = &self.steps[self.pos];
         p.set_active(s.bed);
         p.set_back_flag(s.bed, s.back);
-        *p.shapes_mut() = s.after.clone();
+        s.after.put_back(p.shapes_mut());
         for (k, _, now) in &s.data {
             put_data(p, k, now);
         }
@@ -1438,6 +1453,30 @@ pub(crate) mod tests {
         assert_eq!(p.shapes()[0]["x"], 20.0);
         e.set_field(&mut p, "millingMode", "pocket".into());
         assert_eq!(e.steps()[1].kind, Kind::Props);
+    }
+
+    /// too much memory: the oldest steps fall away, ten always stay, and undo still leads to the right drawing
+    #[test]
+    fn oldest_steps_fall_away() {
+        let mut p = proj();
+        let mut e = Editor::new(7);
+        e.sel = [0].into();
+        for i in 0..30 {
+            e.set_pos(&mut p, [0.5, 0.5], Some(100.0 + i as f64), None);
+        }
+        assert_eq!((e.steps().len(), e.pos), (30, 30));
+        e.thin(usize::MAX);
+        assert_eq!(e.steps().len(), 30, "enough room: nothing is lost");
+        e.thin(0);
+        assert_eq!((e.steps().len(), e.pos), (10, 10));
+        for i in (0..10).rev() {
+            assert!(e.undo(&mut p));
+            // step k moved to 100 + k mm = 200 + 2k world pixels; before the first kept one comes step 19
+            assert_eq!(p.shapes()[0]["x"], 200.0 + 2.0 * (19 + i) as f64);
+        }
+        assert!(!e.undo(&mut p), "further back is gone");
+        assert!(e.redo(&mut p));
+        assert_eq!(p.shapes()[0]["x"], 240.0);
     }
 
     #[test]

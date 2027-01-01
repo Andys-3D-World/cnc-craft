@@ -8,6 +8,7 @@ use crate::editcmd::{as_polyline, select_ids, Msg, Sel};
 use crate::project::MM_TO_PX;
 use crate::shapes::{self, Pt};
 use serde_json::Value;
+use std::collections::{HashMap, HashSet};
 
 /// Gruppe einer Form ("" = keine)
 fn group_of(s: &Value) -> String {
@@ -20,25 +21,31 @@ pub fn apply(list: &mut Vec<Value>, sel: &mut Sel, seed: &mut u64) -> Vec<Msg> {
         return vec![Msg::new("ctr.select")];
     }
     // je Gruppe die Formen
-    let mut units: Vec<(String, Vec<usize>)> = Vec::new();
+    let mut units: Vec<Vec<usize>> = Vec::new();
+    let mut at: HashMap<String, usize> = HashMap::new();
     for &i in &picked {
-        let g = group_of(&list[i]);
-        match units.iter_mut().find(|u| u.0 == g) {
-            Some(u) => u.1.push(i),
-            None => units.push((g, vec![i])),
+        let u = *at.entry(group_of(&list[i])).or_insert(units.len());
+        if u == units.len() {
+            units.push(Vec::new());
         }
+        units[u].push(i);
     }
     let (mut lines, mut dots, mut failed) = (0usize, 0usize, 0usize);
-    let mut gone: Vec<usize> = Vec::new();
-    let mut made: Vec<(usize, Vec<Value>)> = Vec::new();
-    for (_, idx) in &units {
-        let loops: Vec<Vec<[f64; 2]>> = idx
+    let mut gone: HashSet<usize> = HashSet::new();
+    let mut made: HashMap<usize, Vec<Value>> = HashMap::new();
+    // jede Gruppe für sich: auf mehrere Kerne verteilt
+    let src: &[Value] = list;
+    let found = crate::par::each(units.len(), |u| {
+        let loops: Vec<Vec<[f64; 2]>> = units[u]
             .iter()
-            .flat_map(|&i| shapes::shape_to_paths(&list[i]))
+            .flat_map(|&i| shapes::shape_to_paths(&src[i]))
             .filter(|p| p.closed && p.pts.len() >= 3)
             .map(|p| p.pts.iter().map(|q| [q.x / MM_TO_PX, q.y / MM_TO_PX]).collect())
             .collect();
-        let Some(c) = centre_lines(&loops, KEEP) else {
+        centre_lines(&loops, KEEP)
+    });
+    for (idx, c) in units.iter().zip(found) {
+        let Some(c) = c else {
             failed += 1;
             continue;
         };
@@ -72,7 +79,7 @@ pub fn apply(list: &mut Vec<Value>, sel: &mut Sel, seed: &mut u64) -> Vec<Msg> {
         lines += c.lines.len();
         dots += c.dots.len();
         gone.extend(idx);
-        made.push((idx[0], out));
+        made.insert(idx[0], out);
     }
     if made.is_empty() {
         return vec![Msg::new("ctr.failed")];
@@ -81,9 +88,9 @@ pub fn apply(list: &mut Vec<Value>, sel: &mut Sel, seed: &mut u64) -> Vec<Msg> {
     let mut ids = Vec::new();
     let mut next: Vec<Value> = Vec::with_capacity(list.len());
     for (i, s) in list.drain(..).enumerate() {
-        if let Some((_, out)) = made.iter().find(|m| m.0 == i) {
+        if let Some(out) = made.remove(&i) {
             ids.extend(out.iter().map(|s| s["id"].clone()));
-            next.extend(out.iter().cloned());
+            next.extend(out);
         }
         if !gone.contains(&i) {
             next.push(s);

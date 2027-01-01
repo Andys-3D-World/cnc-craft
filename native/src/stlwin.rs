@@ -269,6 +269,7 @@ impl App {
     /// Fenster rund um 3D-Modelle
     pub(crate) fn model_windows(&mut self, ctx: &egui::Context) {
         self.step_frame(ctx);
+        self.read_frame(ctx);
         self.stl_window(ctx);
         self.model_more_windows(ctx);
     }
@@ -501,6 +502,8 @@ impl App {
 pub struct ModelWins {
     /// STEP-Dateien, die gerade im Hintergrund gerechnet werden
     pub step: crate::stepjob::Steps,
+    /// Zeichnungen, die gerade im Hintergrund gelesen werden
+    pub reads: crate::readjob::Reads,
     pub stl: Option<StlWin>,
     pub cam: Option<crate::modelwin::ModelCamWin>,
     pub stlx: Option<crate::stlexport::StlWin>,

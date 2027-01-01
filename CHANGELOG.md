@@ -8,12 +8,21 @@
 
 **Improved**
 - **Circuit boards: the window says what is wrong.** On a laser bed or with a file that cannot be read, nothing seemed to happen, because the reason was only in the console. Now the window always opens and shows it, and a button switches the bed to the router (issue #49).
+- **Reading a drawing no longer stops the window.** SVG, DXF, PDF, EPS and PLT files are read in the background. Small files are there at once as before; with a large one a small window shows how long it has been reading and lets you cancel, and the rest of the program keeps working meanwhile, including Stop for a running machine. An SVG with 3000 curved outlines used to hold up everything for 4 to 7 seconds; now it is less than a tenth of a second.
+- **Large drawings: many commands are much faster.** With 3000 shapes, or with outlines of many thousand points such as traced pictures, *Weld and score* and *Pour text into a shape* did not finish within 45 seconds; now they take half a second at most. *Explode* went from 5.8 to 0.3 seconds, *Centre line* from 24 to 6, splitting a large part from 17 to 4, mirroring and rotating from 2 to 0.5, and opening a generator from up to 4 seconds to about half a second. The results are the same as before.
+- **Large drawings: windows that stuttered.** *Bend*, *Start point and direction*, *Copies on path*, *Stencil bridges*, *Adjust material thickness*, *Dogbones*, *3D body*, *Moulding*, *Long board*, *Convert to image* and a few more worked everything out anew for every picture, even when nothing had changed. Now they only calculate after a change, and the slow ones do it in the background.
+- **Export as STL: the same 3D preview as everywhere else**, drawn by the graphics card, with the cube to turn it. Large bodies no longer stutter.
+- **Undo needs much less memory.** Every step used to keep the whole drawing twice. Now steps share what did not change, and points are stored more compactly: 40 small changes to a drawing with 3000 shapes needed 2 GB before and hardly anything now, with very detailed outlines it was almost 9 GB. Only if the history still grows beyond about 600 MB, the oldest steps are dropped; the last ten always stay.
+- **The first generator opens faster.** The small pictures of the symbols are prepared right after the program has started.
 
 **Fixed**
 - **Import: circuit board files were missing from the dialog.** Gerber files, drill files and ZIP files can now be chosen there, not only dropped onto the window (issue #49).
 - **Circuit boards: holes from drill files in Gerber format.** KiCad can write the drill file as Gerber too. Such a file was listed as *Holes*, but not one hole was taken over. Now round holes and slots arrive like those from a normal drill file. Slots also have round ends in the preview.
 - **Circuit boards: the bottom side is chosen by itself** also when its file is added later and the board has no top side.
 - **A dropped file is no longer hidden behind the start window.** If the recent projects were still open, they covered what the file had opened.
+
+**Security**
+- **Linux: fix in a library for messages between programs (zbus, RUSTSEC-2026-0752).** In rare cases it could block the program for good.
 
 ## 0.7.3 Beta
 

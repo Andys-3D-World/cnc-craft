@@ -6,10 +6,11 @@
 //! Nur Vergleich: übernommen wird weiter, was das Fenster gerechnet hat. Verglichen werden die Pfade der Formen danach,
 //! die Markierungen und die Zählungen. Gemeinsame Fälle: `tests/fixtures/editops-cases.json.gz`.
 
+use crate::edgerows::Outline;
 use crate::gcodesim::{hypot2, mn, mx};
 use crate::jsmath::{self, js_round};
 use crate::polyoffset::offset_polygon;
-use crate::shapes::{convert_to_polyline, group_bounds, path_area, point_in_path, scale_shape, shape_to_paths, truthy, update_polyline_bounds, Pt};
+use crate::shapes::{convert_to_polyline, group_bounds, path_area, scale_shape, shape_to_paths, truthy, update_polyline_bounds, Pt};
 use serde::{Deserialize, Deserializer};
 use serde_json::{json, Value};
 use std::f64::consts::PI;
@@ -291,13 +292,14 @@ fn dogbone_shapes(src: &[Value], o: &BoneOptions) -> (Vec<Value>, BoneCount) {
     if big_r > 0.0 {
         let loops: Vec<Option<Vec<Pt>>> = shapes.iter().map(loop_of).collect();
         let areas: Vec<f64> = loops.iter().map(|q| q.as_ref().filter(|q| q.len() >= 3).map(|q| path_area(q).abs()).unwrap_or(0.0)).collect();
+        let outlines: Vec<Option<Outline>> = loops.iter().map(|q| q.as_deref().map(Outline::of)).collect();
         for i in 0..shapes.len() {
             let Some(raw) = loops[i].clone().filter(|r| r.len() >= 3) else { continue };
             // Loch = liegt in ungerade vielen größeren Konturen; Insel = die nächste größere Kontur ist eine Tasche
             let (mut depth, mut parent): (usize, Option<usize>) = (0, None);
-            for (j, q) in loops.iter().enumerate() {
+            for (j, q) in outlines.iter().enumerate() {
                 let Some(q) = q else { continue };
-                if j == i || areas[j] <= areas[i] || !point_in_path(raw[0].x, raw[0].y, q) {
+                if j == i || areas[j] <= areas[i] || !q.holds(raw[0].x, raw[0].y) {
                     continue;
                 }
                 depth += 1;
@@ -462,10 +464,11 @@ pub fn adjust_thickness(src: &[Value], o: &ThickOptions, full: bool) -> Value {
     let (w0, w1, tol) = (o.from * sc * MM_TO_PIXEL, o.to * MM_TO_PIXEL, mx(0.01, o.tol) * MM_TO_PIXEL);
     let loops: Vec<Option<Vec<Pt>>> = shapes.iter().map(loop_of).collect();
     let areas: Vec<f64> = loops.iter().map(|q| q.as_ref().filter(|q| q.len() >= 3).map(|q| path_area(q).abs()).unwrap_or(0.0)).collect();
+    let outlines: Vec<Option<Outline>> = loops.iter().map(|q| q.as_deref().map(Outline::of)).collect();
     let mark_pts = |v: &[Pt]| json!(v.iter().map(|q| json!({ "x": q.x, "y": q.y })).collect::<Vec<_>>());
     for i in 0..shapes.len() {
         let Some(raw) = loops[i].clone().filter(|r| r.len() >= 3) else { continue };
-        let depth = loops.iter().enumerate().filter(|(j, q)| q.as_ref().is_some_and(|q| *j != i && areas[*j] > areas[i] && point_in_path(raw[0].x, raw[0].y, q))).count();
+        let depth = outlines.iter().enumerate().filter(|(j, q)| q.as_ref().is_some_and(|q| *j != i && areas[*j] > areas[i] && q.holds(raw[0].x, raw[0].y))).count();
         let is_hole = depth % 2 == 1;
         let mut pts = simplify(&raw);
         let mat_side = sign(path_area(&pts)) * if is_hole { -1.0 } else { 1.0 };
