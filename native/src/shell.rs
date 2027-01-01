@@ -1067,6 +1067,7 @@ impl App {
         self.head_overlay(&p, vr);
         self.grid_labels(ui.ctx(), &p, vr);
         self.canvas_overlay(ui, vr);
+        self.misfit_overlay(&p, vr);
         self.cl_overlay(&p, vr);
         self.cl_bar(ui, vr);
         self.typed_box(ui.ctx());

@@ -5,7 +5,8 @@
 //! Fräse: Fräser der Form (toolId → aktives → erstes); Plasma: Schnitt der Form (Fuge, mindestens 0,3 mm). Laser und
 //! Plotter: nichts. Taschen sind ganz gefüllt (die Fläche wird abgetragen); wo der Fräser nicht hineinpasst, liegt der
 //! Umriss rot gestrichelt darüber (Style::Normal mit too_big in src-ui/lib.rs) und ein rotes Ausrufezeichen, auch an
-//! Löchern, die beim Bohren deutlich größer werden (toolfit.rs).
+//! Löchern, die beim Bohren deutlich größer werden (toolfit.rs). Passt er nur in Lücken, Schlitze oder spitze Ecken nicht,
+//! sind diese Stücke der Kontur rot (leftover.rs).
 use crate::many;
 use crate::natstore::Store;
 use crate::polyoffset;
@@ -65,6 +66,19 @@ impl Tools {
         Self::pick(&self.list, s.get("toolId").and_then(Value::as_str), self.active.as_deref())
     }
 
+    /// Ø des Fräsers, der an der Kontur zuletzt fährt: der für das Restmaterial, sonst der Fräser der Form (Ø `d`)
+    fn last(&self, s: &Value, d: f64) -> f64 {
+        let text = |v: &Value, k: &str| v.get(k).and_then(Value::as_str).unwrap_or("").to_string();
+        let own = self.tool_for(s).map_or(String::new(), |t| text(t.1, "type"));
+        if crate::toolfit::odd(&own) {
+            return 0.0;
+        }
+        let id = text(s, "restToolId");
+        let rest = self.list.iter().find(|t| !id.is_empty() && text(t, "id") == id && text(t, "type") != "dragknife").and_then(|t| t.get("diameter")?.as_f64());
+        let has_rest = matches!(text(s, "millingMode").as_str(), "inside" | "pocket") && crate::toolfit::rest_mills(s);
+        rest.filter(|r| has_rest && *r > 0.0 && *r < d).unwrap_or(d)
+    }
+
     /// Plasma-Schnitt einer Form (cutForShape)
     pub fn cut_for(&self, s: &Value) -> Option<&Value> {
         Self::pick(&self.cuts, s.get("plasmaCutId").and_then(Value::as_str), self.active_cut.as_deref()).map(|x| x.1)
@@ -83,6 +97,9 @@ const MOST_BADGES: usize = 300;
 
 /// so viele Ausrufezeichen im Bild
 const MOST_MARKS: usize = 300;
+/// so viele rote Stücke je Form, und so viele im Bild
+const MOST_STAYS: usize = 2000;
+const MOST_RED: usize = 4000;
 
 /// Gibt es bei dieser Maschinen-Art Bänder?
 fn has_bands(mode: &str) -> bool {
@@ -235,6 +252,13 @@ pub fn badges(tools: &Tools, shapes_: &[Value]) -> Vec<(String, Color32, f64, f6
     groups.into_iter().map(|(_, i, x, y)| (format!("T{}", i + 1), hex(TOOL_COLORS[i % TOOL_COLORS.len()]), x, y)).collect()
 }
 
+/// Ein Stück Kontur, an dem Material stehen bleibt, und wie groß es ist (Welt-Pixel)
+pub struct Stay {
+    lo: [f64; 2],
+    hi: [f64; 2],
+    line: Vec<[f64; 2]>,
+}
+
 /// Band einer Form als Fläche (Welt-Pixel): wie die App jedes Pixel nur einmal (Schablone in src-ui/lib.rs), sonst
 /// werden Ecken und kleine Löcher dunkler – geschlossene Bahnen werden um den Fräser-Radius nach außen und innen
 /// versetzt und gerade/ungerade gefüllt (kleines Loch = volle Scheibe), offene Bahnen bleiben Linien
@@ -251,6 +275,8 @@ pub struct BandArea {
     pub pocket: Vec<[f32; 2]>,
     /// Fräser passt nicht: Umriss, rot gestrichelt
     pub no_fit: Vec<Vec<[f64; 2]>>,
+    /// hier kommt der Fräser nicht hin, Material bleibt stehen: Stücke der Kontur
+    pub stays: Vec<Stay>,
     /// Fräser passt nicht oder bohrt viel zu groß: hier steht ein Ausrufezeichen
     pub mark: Option<[f64; 2]>,
 }
@@ -266,8 +292,34 @@ fn circle_misfit(s: &Value, d: f64) -> bool {
     }
 }
 
+/// Stücke der Kontur, an die der Fräser auf diesen Bahnen nicht herankommt (Welt-Pixel), und eine Stelle für das Zeichen
+fn stays(s: &Value, d: f64, paths: &[(Vec<[f64; 2]>, bool)]) -> (Vec<Stay>, Option<[f64; 2]>) {
+    let text = |k: &str| s.get(k).and_then(Value::as_str).unwrap_or("");
+    if !(d > 0.0) || paths.is_empty() || text("type") != "polyline" || !matches!(text("millingMode"), "" | "outside" | "inside" | "pocket") {
+        return Default::default();
+    }
+    let [line] = &shapes::shape_to_paths(s)[..] else { return Default::default() };
+    if !line.closed || line.pts.len() < 3 {
+        return Default::default();
+    }
+    let line: Vec<[f64; 2]> = line.pts.iter().map(|q| [q.x / MM_TO_PX, q.y / MM_TO_PX]).collect();
+    let paths: Vec<(Vec<[f64; 2]>, bool)> = paths.iter().map(|(l, c)| (l.iter().map(|q| q.map(|v| v / MM_TO_PX)).collect(), *c)).collect();
+    let paths: Vec<(&[[f64; 2]], bool)> = paths.iter().map(|(l, c)| (l.as_slice(), *c)).collect();
+    let found = crate::leftover::spots(&[&line], &paths, d / 2.0, 0.0, MOST_STAYS);
+    // spitze Ecken sind nur rot: ein Zeichen an jedem Buchstaben wäre zu viel
+    let mark = found.iter().find(|f| f.kind == crate::leftover::Kind::Narrow).map(|f| f.at().map(|v| v * MM_TO_PX));
+    let stay = |f: crate::leftover::Spot| {
+        let line: Vec<[f64; 2]> = f.line.into_iter().map(|q| q.map(|v| v * MM_TO_PX)).collect();
+        let of = |i: usize| line.iter().fold((f64::MAX, f64::MIN), |m, q| (m.0.min(q[i]), m.1.max(q[i])));
+        let (x, y) = (of(0), of(1));
+        Stay { lo: [x.0, y.0], hi: [x.1, y.1], line }
+    };
+    (found.into_iter().map(stay).collect(), mark)
+}
+
+/// `left`: Ø des Fräsers, der zuletzt entscheidet, was stehen bleibt (`Tools::last`; 0 = nicht nachsehen)
 /// `tabs`: Art der Haltestege wie look.tabs in src/view2dRust.ts ("mill" mit Höhe, "plasma" ohne)
-pub fn band_area(s: &Value, d: f64, col: Color32, tabs: &str) -> BandArea {
+pub fn band_area(s: &Value, d: f64, left: f64, col: Color32, tabs: &str) -> BandArea {
     let rt = d / 2.0 * MM_TO_PX;
     let mut a = BandArea { col, w_px: (d * MM_TO_PX) as f32, ..Default::default() };
     let mut rings: Vec<Vec<[f64; 2]>> = Vec::new();
@@ -289,7 +341,10 @@ pub fn band_area(s: &Value, d: f64, col: Color32, tabs: &str) -> BandArea {
         let area: Vec<Vec<[f64; 2]>> = shapes::shape_to_paths(s).iter().filter(|p| p.closed && p.pts.len() > 2).map(|p| p.pts.iter().map(|q| [q.x, q.y]).collect()).collect();
         a.pocket = crate::matview::even_odd_tris(&area);
     }
-    if too_big_with(s, d, &paths) {
+    // ein dünnerer Fräser für den Rest: dann zählt, ob der hineinpasst
+    let (own, rest) = if left > 0.0 && left != d { (left, band_paths(s, left)) } else { (d, vec![]) };
+    let last = if own == d { &paths } else { &rest };
+    if too_big_with(s, own, last) {
         for p in shapes::shape_to_paths(s) {
             let mut l: Vec<[f64; 2]> = p.pts.iter().map(|q| [q.x, q.y]).collect();
             if l.len() > 1 {
@@ -301,8 +356,12 @@ pub fn band_area(s: &Value, d: f64, col: Color32, tabs: &str) -> BandArea {
         }
     }
     // ohne Höhe der Stege ist es Plasma: dort gibt es kein „passt nicht hinein“ beim Bohren
-    if !a.no_fit.is_empty() || (tabs == "mill" && circle_misfit(s, d)) {
+    if !a.no_fit.is_empty() || (tabs == "mill" && circle_misfit(s, own)) {
         a.mark = shapes::shape_bounds(s).map(|b| [(b.min_x + b.max_x) / 2.0, (b.min_y + b.max_y) / 2.0]);
+    }
+    if tabs == "mill" {
+        let (l, at) = stays(s, left, last);
+        (a.stays, a.mark) = (l, a.mark.or(at));
     }
     if m == "outside" || m == "inside" {
         if let Some((ring, _)) = paths.iter().find(|(p, c)| *c && p.len() > 2) {
@@ -402,11 +461,11 @@ fn cache_key(version: u64, mode: &str, shapes_: &[Value], tools: &Tools) -> u64 
 }
 
 /// Schlüssel eines Bands: die ganze Form (Punkte, Art, Stege …), Fräserbreite, Farbe und Steg-Art
-fn shape_key(s: &Value, d: f64, col: Color32, tabs: &str) -> u64 {
+fn shape_key(s: &Value, (d, left): (f64, f64), col: Color32, tabs: &str) -> u64 {
     use std::hash::{Hash, Hasher};
     let mut h = std::collections::hash_map::DefaultHasher::new();
     s.to_string().hash(&mut h);
-    d.to_bits().hash(&mut h);
+    (d.to_bits(), left.to_bits()).hash(&mut h);
     col.to_array().hash(&mut h);
     tabs.hash(&mut h);
     h.finish()
@@ -438,13 +497,14 @@ impl BandCache {
         }
         let tabs = if mode == "plasma" { "plasma" } else { "mill" };
         let mut areas = Vec::new();
-        let mut todo: Vec<(u64, Value, f64, Color32)> = Vec::new();
+        let mut todo: Vec<(u64, Value, (f64, f64), Color32)> = Vec::new();
         let mut segs = 0usize;
         let mut used = std::collections::HashSet::new();
         let keyed = |at: usize, l: &[Value]| {
             let one = |(i, s): (usize, &Value)| {
                 let (d, col) = band(tools, mode, s)?;
                 let col = col.gamma_multiply(BAND_ALPHA);
+                let d = (d, if tabs == "mill" { tools.last(s, d) } else { 0.0 });
                 Some((at + i, shape_key(s, d, col, tabs), d, col))
             };
             l.iter().enumerate().filter_map(one).collect::<Vec<_>>()
@@ -475,7 +535,7 @@ impl BandCache {
             let (tx, rx) = std::sync::mpsc::channel();
             let tabs = tabs.to_string();
             let spawned = std::thread::Builder::new().name("bands".into()).spawn(move || {
-                let done: Vec<(u64, BandArea)> = todo.into_iter().map(|(k, s, d, col)| (k, band_area(&s, d, col, &tabs))).collect();
+                let done: Vec<(u64, BandArea)> = todo.into_iter().map(|(k, s, d, col)| (k, band_area(&s, d.0, d.1, col, &tabs))).collect();
                 let _ = tx.send(done);
             });
             if spawned.is_ok() {
@@ -522,20 +582,6 @@ pub fn paint(p: &egui::Painter, view: &View, vr: Rect, mode: &str, shapes_: &[Va
             p.add(egui::Shape::line(t.iter().map(|q| scr(*q)).collect(), Stroke::new(w, tab_col)));
         }
     }
-    // Fräser passt nicht hinein: Umriss rot gestrichelt (nur, was im Bild liegt)
-    for l in cache.areas.iter().flat_map(|a| &a.no_fit) {
-        let l: Vec<egui::Pos2> = l.iter().map(|q| scr(*q)).collect();
-        if Rect::from_points(&l).intersects(vr) {
-            p.extend(egui::Shape::dashed_line(&l, Stroke::new(2.5, hex("#ff4d4d")), 6.0, 4.0));
-        }
-    }
-    // immer gleich groß: an einem kleinen Loch wäre der Umriss allein nicht zu sehen
-    let marks = cache.areas.iter().filter_map(|a| a.mark).map(scr).filter(|q| vr.contains(*q));
-    for q in marks.take(MOST_MARKS) {
-        p.circle_filled(q, 8.0, hex("#e03131"));
-        p.circle_stroke(q, 8.0, Stroke::new(1.2, Color32::WHITE));
-        p.text(q, egui::Align2::CENTER_CENTER, "!", crate::theme::font(12.0, crate::theme::W::Bold), Color32::WHITE);
-    }
     if mode == "laser" || mode == "plasma" || mode == "lathe" || mode == "plotter" {
         return;
     }
@@ -566,6 +612,34 @@ pub fn paint(p: &egui::Painter, view: &View, vr: Rect, mode: &str, shapes_: &[Va
     }
 }
 
+/// Wo der Fräser nicht hineinpasst, rot und mit „!“. Kommt nach den Linien und der Auswahl, sonst läge deren Weiß darüber
+/// (und ausgewählt ist die Form genau dann, wenn man ihr einen Fräser gibt)
+pub fn paint_misfits(p: &egui::Painter, view: &View, vr: Rect, cache: &BandCache) {
+    let scr = |q: [f64; 2]| view.to_screen(vr, q[0] as f32, q[1] as f32);
+    // Fräser passt nicht hinein: Umriss rot gestrichelt (nur, was im Bild liegt)
+    for l in cache.areas.iter().flat_map(|a| &a.no_fit) {
+        let l: Vec<egui::Pos2> = l.iter().map(|q| scr(*q)).collect();
+        if Rect::from_points(&l).intersects(vr) {
+            p.extend(egui::Shape::dashed_line(&l, Stroke::new(2.5, hex("#ff4d4d")), 6.0, 4.0));
+        }
+    }
+    // Lücken und Ecken, in die er nicht kommt. Aus der Ferne sind sie kleiner als ein Punkt: dort reicht das Zeichen
+    let seen = |s: &&Stay| {
+        let r = Rect::from_two_pos(scr(s.lo), scr(s.hi));
+        r.width().max(r.height()) > 2.0 && r.intersects(vr)
+    };
+    for s in cache.areas.iter().flat_map(|a| &a.stays).filter(seen).take(MOST_RED) {
+        p.add(egui::Shape::line(s.line.iter().map(|q| scr(*q)).collect(), Stroke::new(2.5, hex("#ff4d4d"))));
+    }
+    // immer gleich groß: an einem kleinen Loch wäre der Umriss allein nicht zu sehen
+    let marks = cache.areas.iter().filter_map(|a| a.mark).map(scr).filter(|q| vr.contains(*q));
+    for q in marks.take(MOST_MARKS) {
+        p.circle_filled(q, 8.0, hex("#e03131"));
+        p.circle_stroke(q, 8.0, Stroke::new(1.2, Color32::WHITE));
+        p.text(q, egui::Align2::CENTER_CENTER, "!", crate::theme::font(12.0, crate::theme::W::Bold), Color32::WHITE);
+    }
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -582,7 +656,7 @@ mod tests {
     #[test]
     fn a_cutter_that_does_not_fit_gets_a_mark() {
         let c = |dia: f64, m: &str| json!({"type": "circle", "x": 40, "y": 30, "w": dia, "h": dia, "millingMode": m});
-        let mark = |s: &Value, tabs: &str| band_area(s, 8.0, Color32::WHITE, tabs).mark;
+        let mark = |s: &Value, tabs: &str| band_area(s, 8.0, 8.0, Color32::WHITE, tabs).mark;
         for m in ["inside", "pocket", "drill"] {
             assert_eq!(mark(&c(4.0, m), "mill"), Some([40.0, 30.0]), "{m}");
             assert_eq!(mark(&c(12.0, m), "mill"), None, "{m}");
@@ -596,16 +670,51 @@ mod tests {
     }
 
     #[test]
+    fn gaps_the_cutter_cannot_enter_are_red() {
+        // 80 × 40 mm with a slot 5 mm wide and 30 mm deep on the right
+        let pts = [[0, 0], [80, 0], [80, 17], [50, 17], [50, 22], [80, 22], [80, 40], [0, 40]];
+        let mut s = json!({"type": "polyline", "closed": true, "millingMode": "outside", "points": pts.iter().map(|p| json!({"x": p[0] * 2, "y": p[1] * 2})).collect::<Vec<_>>()});
+        let a = |s: &Value, d: f64, tabs: &str| band_area(s, d, d, Color32::WHITE, tabs);
+        let b = a(&s, 8.0, "mill");
+        assert_eq!(b.stays.len(), 1);
+        assert!(b.stays[0].line.iter().all(|q| q[0] > 99.0 && q[1] > 33.9 && q[1] < 44.1), "only the slot: {:?}", b.stays[0].line);
+        assert!(b.stays[0].lo[0] < 101.0 && b.stays[0].hi[1] > 43.9);
+        let m = b.mark.unwrap();
+        assert!((m[0] - 100.0).abs() < 1.0 && (m[1] - 39.0).abs() < 5.1, "{m:?}");
+        // a thinner cutter, plasma, and with a second tool for the rest: nothing is red
+        assert!(a(&s, 3.0, "mill").stays.is_empty() && a(&s, 3.0, "mill").mark.is_none());
+        assert!(a(&s, 8.0, "plasma").stays.is_empty());
+        // sharp points are red as well, but without the mark
+        let wedge = json!({"type": "polyline", "closed": true, "millingMode": "inside", "points": [{"x": 0, "y": 0}, {"x": 240, "y": 0}, {"x": 0, "y": 60}]});
+        let b = a(&wedge, 6.0, "mill");
+        assert!(b.stays.len() == 1 && b.mark.is_none());
+        // a second, thinner cutter for the rest: it goes by that one, but only where there is a rest pass
+        let t = |id: &str, kind: &str, d: f64| json!({"id": id, "type": kind, "diameter": d});
+        let tools = Tools { list: vec![t("a", "endmill", 8.0), t("b", "endmill", 3.0), t("c", "endmill", 6.0), t("k", "dragknife", 1.0)], active: Some("a".into()), cuts: vec![], active_cut: None };
+        for (rest, mode, want) in [("b", "inside", 3.0), ("c", "pocket", 6.0), ("b", "outside", 8.0), ("k", "inside", 8.0), ("gone", "inside", 8.0)] {
+            (s["restToolId"], s["millingMode"]) = (json!(rest), json!(mode));
+            assert_eq!(tools.last(&s, 8.0), want, "{rest} {mode}");
+        }
+        s["toolId"] = json!("k");
+        assert_eq!(tools.last(&s, 1.0), 0.0);
+        // a strip of 5 mm: 8 mm does not fit, 3 mm for the rest does
+        let strip = json!({"type": "polyline", "closed": true, "millingMode": "pocket", "points": [{"x": 0, "y": 0}, {"x": 60, "y": 0}, {"x": 60, "y": 10}, {"x": 0, "y": 10}]});
+        let with = |left: f64| band_area(&strip, 8.0, left, Color32::WHITE, "mill");
+        assert!(!with(8.0).no_fit.is_empty() && with(8.0).mark.is_some());
+        assert!(with(3.0).no_fit.is_empty() && with(3.0).mark.is_none() && with(3.0).stays.is_empty());
+    }
+
+    #[test]
     fn band_is_an_area_painted_once() {
         let px = MM_TO_PX;
         // Loch Ø5, innen, Fräser Ø4: Bahn r = 0,5 mm, Band bis 2,5 mm = volle Scheibe ohne Überlappung
         let h = json!({"type": "circle", "x": 0, "y": 0, "w": 2.5 * px, "h": 2.5 * px, "millingMode": "inside"});
-        let a = band_area(&h, 4.0, Color32::WHITE, "mill");
+        let a = band_area(&h, 4.0, 4.0, Color32::WHITE, "mill");
         let disc = std::f64::consts::PI * (2.5 * px).powi(2);
         assert!((tri_area(&a.tris) - disc).abs() / disc < 0.01, "{} vs {disc}", tri_area(&a.tris));
         // großer Kreis außen: Ring 4 mm breit um r = 22 mm
         let c = json!({"type": "circle", "x": 0, "y": 0, "w": 20.0 * px, "h": 20.0 * px, "millingMode": "outside"});
-        let a = band_area(&c, 4.0, Color32::WHITE, "mill");
+        let a = band_area(&c, 4.0, 4.0, Color32::WHITE, "mill");
         let ring = std::f64::consts::PI * ((24.0 * px).powi(2) - (20.0 * px).powi(2));
         assert!((tri_area(&a.tris) - ring).abs() / ring < 0.01);
         assert!(a.lines.is_empty() && a.dots.is_empty());
@@ -618,10 +727,10 @@ mod tests {
             let w = w * px;
             json!({"type": "polyline", "closed": true, "millingMode": m, "points": [{"x": 0, "y": 0}, {"x": w, "y": 0}, {"x": w, "y": w}, {"x": 0, "y": w}]})
         };
-        let a = band_area(&sq(20.0, "pocket"), 4.0, Color32::WHITE, "mill");
+        let a = band_area(&sq(20.0, "pocket"), 4.0, 4.0, Color32::WHITE, "mill");
         assert!((tri_area(&a.pocket) - (20.0 * px).powi(2)).abs() < 1.0 && a.no_fit.is_empty());
         for m in ["pocket", "inside"] {
-            let a = band_area(&sq(3.0, m), 4.0, Color32::WHITE, "mill");
+            let a = band_area(&sq(3.0, m), 4.0, 4.0, Color32::WHITE, "mill");
             assert_eq!((a.no_fit.len(), a.no_fit[0].len()), (1, 5), "{m}");
         }
         assert!(!too_big(&sq(3.0, "outside"), 4.0) && !too_big(&sq(3.0, "on-line"), 4.0) && !too_big(&sq(3.0, "vcarve"), 4.0));
@@ -637,7 +746,7 @@ mod tests {
     fn tabs_sit_on_the_tool_path() {
         let px = MM_TO_PX;
         let c = json!({"type": "circle", "x": 0, "y": 0, "w": 50.0 * px, "h": 50.0 * px, "millingMode": "outside", "tabN": 4, "tabLen": 6, "tabH": 2});
-        let a = band_area(&c, 4.0, Color32::WHITE, "mill");
+        let a = band_area(&c, 4.0, 4.0, Color32::WHITE, "mill");
         assert_eq!(a.tabs.len(), 4);
         for t in &a.tabs {
             assert_eq!(t.len(), 7);
@@ -648,8 +757,8 @@ mod tests {
             assert!((l / px - 6.0).abs() < 0.05);
         }
         // ohne Höhe bei der Fräse: keine Stege; Tasche: keine
-        assert!(band_area(&json!({"type": "circle", "x": 0, "y": 0, "w": 50.0 * px, "millingMode": "outside", "tabN": 4, "tabLen": 6}), 4.0, Color32::WHITE, "mill").tabs.is_empty());
-        assert!(band_area(&json!({"type": "circle", "x": 0, "y": 0, "w": 50.0 * px, "millingMode": "pocket", "tabN": 4, "tabLen": 6, "tabH": 2}), 4.0, Color32::WHITE, "mill").tabs.is_empty());
+        assert!(band_area(&json!({"type": "circle", "x": 0, "y": 0, "w": 50.0 * px, "millingMode": "outside", "tabN": 4, "tabLen": 6}), 4.0, 4.0, Color32::WHITE, "mill").tabs.is_empty());
+        assert!(band_area(&json!({"type": "circle", "x": 0, "y": 0, "w": 50.0 * px, "millingMode": "pocket", "tabN": 4, "tabLen": 6, "tabH": 2}), 4.0, 4.0, Color32::WHITE, "mill").tabs.is_empty());
     }
 
     #[test]

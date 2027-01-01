@@ -1170,6 +1170,8 @@ mod cutout;
 mod cutoutwin;
 #[path = "../../core/src/drawcheck.rs"]
 mod drawcheck;
+#[path = "../../core/src/leftover.rs"]
+mod leftover;
 #[path = "../../core/src/toolfit.rs"]
 mod toolfit;
 #[path = "../../core/src/drawmore.rs"]

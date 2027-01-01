@@ -920,7 +920,7 @@ pub struct Output {
 #[derive(Clone, Debug, PartialEq)]
 pub struct Missed {
     pub shape: usize,
-    /// Schlüssel des Hinweises; „narrow“ = gefräst, aber der Fräser kommt nicht überall hin (dafür gibt es keinen Hinweis)
+    /// Schlüssel des Hinweises; „narrow“/„tip“ = gefräst, aber der Fräser kommt nicht in jede Lücke oder spitze Ecke (ohne Hinweis)
     pub key: String,
     pub text: String,
     pub d: f64,
@@ -990,6 +990,8 @@ struct Gen<'a> {
     together: Vec<usize>,
     /// Formen, die das Restmaterial-Werkzeug (auch) gefräst hat
     rested: HashSet<usize>,
+    /// … und was auch damit stehen bleibt
+    rest_missed: Vec<Missed>,
     /// Formen, deren Engstellen schon gesucht sind (`narrow`)
     narrow_seen: HashSet<usize>,
 }
@@ -1349,9 +1351,13 @@ impl Gen<'_> {
         if !self.narrow_seen.insert(k) {
             return;
         }
-        if let Some(at) = crate::toolfit::unreached(lines, paths, self.tool_radius, allow) {
-            self.missed.push(Missed { shape: k, key: "narrow".into(), text: String::new(), d: self.tool_radius * 2.0, at: Some(at) });
-        }
+        let m = self.stays(k, lines, paths, allow);
+        self.missed.extend(m);
+    }
+    fn stays(&self, k: usize, lines: &[&[P]], paths: &[(&[P], bool)], allow: f64) -> Option<Missed> {
+        let (kind, at) = crate::leftover::worst(lines, paths, self.tool_radius, allow)?;
+        let key = if kind == crate::leftover::Kind::Tip { "tip" } else { "narrow" };
+        Some(Missed { shape: k, key: key.into(), text: String::new(), d: self.tool_radius * 2.0, at: Some(at) })
     }
     fn no_lead(&mut self) {
         self.w_once("gcw.leadNoRoom", &[("n", self.n.to_string())]);
@@ -2020,6 +2026,17 @@ impl Gen<'_> {
             self.too_big();
             return;
         }
+        // was die Form betrifft, gilt ab hier für dieses Werkzeug: Bleibt auch damit etwas stehen?
+        if self.rested.insert(k) {
+            let line: Vec<P> = shape.points.iter().map(|p| to_machine(p[0], p[1])).collect();
+            if line.len() > 2 {
+                let isl = if shape.mode == "pocket" { islands_of(job, k, &line) } else { vec![] };
+                let lines: Vec<&[P]> = std::iter::once(&line).chain(&isl).map(Vec::as_slice).collect();
+                let paths: Vec<(&[P], bool)> = small.iter().map(|(l, c)| (l.as_slice(), *c)).collect();
+                let m = self.stays(k, &lines, &paths, 0.0);
+                self.rest_missed.extend(m);
+            }
+        }
         // Strecken der großen Bahn in einem Raster (schnelle Abstandsfrage)
         let thr = big_r - r + 0.005;
         let cell = mx(1.0, thr);
@@ -2127,8 +2144,6 @@ impl Gen<'_> {
         if pieces == 0 {
             let line = format!("{}\n", self.c("gc.restNone", &[]));
             self.push(&line);
-        } else {
-            self.rested.insert(k);
         }
     }
 
@@ -3773,7 +3788,7 @@ pub fn generate_full(job: &Job) -> Result<Output, String> {
         }
         None => job,
     };
-    let mut g = Gen { job, out: String::new(), tool_radius: 1.5, step_z: 1.5, feed_xy: 800.0, rpm: 12000.0, plunge: 300.0, ramp_tan: 0.0, passes: vec![], cur_lead: None, cur_shape: 0, reamer: false, tool: None, converted: false, pass_top: 0.0, skin_depth: None, level_last: None, warns: vec![], threads: vec![], sections: vec![], n: 0, skin_ignored: 0, both_ways: false, blade: crate::dragknife::START, missed: vec![], together: vec![], rested: HashSet::new(), narrow_seen: HashSet::new() };
+    let mut g = Gen { job, out: String::new(), tool_radius: 1.5, step_z: 1.5, feed_xy: 800.0, rpm: 12000.0, plunge: 300.0, ramp_tan: 0.0, passes: vec![], cur_lead: None, cur_shape: 0, reamer: false, tool: None, converted: false, pass_top: 0.0, skin_depth: None, level_last: None, warns: vec![], threads: vec![], sections: vec![], n: 0, skin_ignored: 0, both_ways: false, blade: crate::dragknife::START, missed: vec![], together: vec![], rested: HashSet::new(), rest_missed: vec![], narrow_seen: HashSet::new() };
 
     // ---- Kopf ----
     let head = format!("G21 {}\nG90 {}\nG0 Z{} {}\n", g.c("gc.unitMm", &[]), g.c("gc.absolute", &[]), f2(SAFE_Z), g.c("gc.safeZ", &[]));
@@ -4323,9 +4338,10 @@ pub fn generate_full(job: &Job) -> Result<Output, String> {
         let w = g.warn_of("img.onlyLaser", &[("n", job.images.to_string())]);
         g.warns.insert(0, w);
     }
-    // zu dick, aber das kleinere Restmaterial-Werkzeug hat die Form ganz gefräst: dann fehlt nichts
+    // zu dick, aber das kleinere Restmaterial-Werkzeug hat den Rest gefräst: dann fehlt nur, was auch damit stehen bleibt
     let rested = g.rested;
-    g.missed.retain(|m| !(matches!(m.key.as_str(), "gcw.toolTooBig" | "narrow") && rested.contains(&m.shape)));
+    g.missed.retain(|m| !(matches!(m.key.as_str(), "gcw.toolTooBig" | "narrow" | "tip") && rested.contains(&m.shape)));
+    g.missed.append(&mut g.rest_missed);
     Ok(Output { gcode: g.out, warnings: g.warns, threads: g.threads, section_tools: g.sections, missed: g.missed })
 }
 

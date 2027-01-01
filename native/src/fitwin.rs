@@ -48,13 +48,52 @@ pub fn text(w: &Why, tx: &Texts) -> String {
         Why::Contour { w, h, d } => tx.tv("fit.contour", &[n("w", *w), n("h", *h), n("d", *d)]),
         Why::Drill { h, d } => tx.tv("fit.drill", &[n("h", *h), n("d", *d)]),
         Why::Narrow { w, h, d } => tx.tv("fit.narrow", &[n("w", *w), n("h", *h), n("d", *d)]),
+        Why::Tip { w, h, d } => tx.tv("fit.tip", &[n("w", *w), n("h", *h), n("d", *d)]),
         Why::Other(t) => plain(t),
     }
 }
 
-/// „3 × …“, wenn es mehrere betrifft
-fn line(w: &Why, n: usize, tx: &Texts) -> String {
-    if n > 1 { format!("{n} × {}", text(w, tx)) } else { text(w, tx) }
+/// „3 × …“, wenn es mehrere betrifft; bei Engstellen dazu, mit welchem Fräser es ginge
+fn line(r: &Row, tx: &Texts) -> String {
+    let n = r.ids.len();
+    let t = match &r.why {
+        // zusammengefasst (`short`): verschieden große Formen
+        Why::Narrow { w, d, .. } if *w == 0.0 => tx.tv("fit.narrows", &[("n", n.to_string()), ("d", js_num(*d))]),
+        Why::Tip { w, d, .. } if *w == 0.0 => tx.tv("fit.tips", &[("n", n.to_string()), ("d", js_num(*d))]),
+        w if n > 1 => format!("{n} × {}", text(w, tx)),
+        w => text(w, tx),
+    };
+    match r.fits {
+        Some(d) => format!("{t} {}", tx.tv("fit.fits", &[("d", js_num(d))])),
+        None => t,
+    }
+}
+
+/// Zum Zeigen: Engstellen an vielen verschieden großen Formen (jeder Buchstabe einer Schrift) in einer Zeile
+fn short(rows: &[Row]) -> Vec<Row> {
+    let none = |w: &Why| match w {
+        Why::Narrow { d, .. } => Some(Why::Narrow { w: 0.0, h: 0.0, d: *d }),
+        Why::Tip { d, .. } => Some(Why::Tip { w: 0.0, h: 0.0, d: *d }),
+        _ => None,
+    };
+    let mut out: Vec<Row> = vec![];
+    for r in rows {
+        let all = none(&r.why).filter(|n| rows.iter().filter(|o| none(&o.why).as_ref() == Some(n)).count() > 2);
+        let Some(all) = all else {
+            out.push(r.clone());
+            continue;
+        };
+        match out.iter_mut().find(|o| o.why == all) {
+            Some(o) => {
+                let new: Vec<String> = r.ids.iter().filter(|i| !o.ids.contains(i)).cloned().collect();
+                o.ids.extend(new);
+                // der Fräser muss in alle passen
+                o.fits = o.fits.zip(r.fits).map(|(a, b)| a.min(b));
+            }
+            None => out.push(Row { why: all, ..r.clone() }),
+        }
+    }
+    out
 }
 
 /// „[System] …“ steht nur in der Konsole davor
@@ -85,8 +124,13 @@ fn look(shapes: &[Value], tools: &[Value], active: Option<usize>) -> Vec<Row> {
         l.iter().filter(milled).flat_map(of).collect::<Vec<_>>()
     });
     let mut rows = Rows::default();
+    let mut tries = toolfit::TRIES;
     for (w, id) in found.into_iter().flatten() {
-        rows.add(w, &id, None);
+        let d = if let Why::Narrow { d, .. } = w { Some(d) } else { None };
+        if let (true, Some(d), 1..) = (rows.add(w, &id, None), d, tries) {
+            tries -= 1;
+            rows.fits(shapes.iter().find(|s| s["id"].as_str() == Some(&id)).and_then(|s| toolfit::thinner_for(s, d)));
+        }
     }
     rows.done()
 }
@@ -140,8 +184,8 @@ impl App {
                 return;
             }
         }
-        for r in note.value().into_iter().flatten().take(3) {
-            say(ui, format!("⚠ {}", line(&r.why, r.ids.len(), &self.tx)), 10.4, W::Semi, WARNING);
+        for r in short(note.value().map_or(&[][..], |v| v)).iter().take(3) {
+            say(ui, format!("⚠ {}", line(r, &self.tx)), 10.4, W::Semi, WARNING);
         }
     }
 
@@ -159,7 +203,8 @@ impl App {
     pub(crate) fn fit_open(&mut self, rows: Vec<Row>, none: Option<String>, again: bool) {
         self.rest.fit = None;
         let known = self.rest.fit_seen == rows && !(again && rows.iter().any(|r| r.why.skipped()));
-        if none.is_none() && (rows.is_empty() || known) {
+        // spitze Ecken allein sind kein Grund für ein Fenster: sie stehen beim Werkzeug und sind in der Zeichnung rot
+        if none.is_none() && (known || rows.iter().all(|r| matches!(r.why, Why::Tip { .. }))) {
             return;
         }
         let at = self.fit_at().0;
@@ -207,6 +252,7 @@ impl App {
         self.fit_again(ctx);
         let Some(f) = self.rest.fit.as_ref() else { return };
         let tx = &self.tx;
+        let rows = short(&f.rows);
         let (mut open, mut close, mut show) = (true, false, None);
         let title = if f.rows.is_empty() && f.none.is_some() { "fit.none" } else { "fit.title" };
         theme::window(tx.t(title)).id(egui::Id::unique("nat-fit")).open(&mut open).collapsible(false).resizable(false).default_width(500.0).show(ctx, |ui| {
@@ -222,13 +268,13 @@ impl App {
                 let h = theme::tall(ctx, 320.0, 90.0);
                 theme::roll_area(ui, "nat-fit-rows", h).show(ui, |ui| {
                     ui.set_width(ui.available_width());
-                    for r in f.rows.iter().take(MOST) {
+                    for r in rows.iter().take(MOST) {
                         egui::Frame::group(ui.style()).show(ui, |ui| {
                             ui.horizontal(|ui| {
                                 let w = ui.available_width();
                                 ui.vertical(|ui| {
                                     ui.set_width(w - 90.0);
-                                    say(ui, line(&r.why, r.ids.len(), tx), 11.4, W::Regular, TEXT);
+                                    say(ui, line(r, tx), 11.4, W::Regular, TEXT);
                                 });
                                 ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| {
                                     if crate::pagelook::button(ui, &tx.t("dc.show"), false, false, true).on_hover_text(tx.t("dc.showTip")).clicked() {
@@ -239,8 +285,8 @@ impl App {
                         });
                         ui.add_space(4.0);
                     }
-                    if f.rows.len() > MOST {
-                        say(ui, tx.tv("jc.more", &[("n", (f.rows.len() - MOST).to_string())]), 10.4, W::Regular, MUTED);
+                    if rows.len() > MOST {
+                        say(ui, tx.tv("jc.more", &[("n", (rows.len() - MOST).to_string())]), 10.4, W::Regular, MUTED);
                     }
                 });
                 if f.rows.iter().any(|r| !matches!(r.why, Why::Other(_))) {
@@ -287,7 +333,7 @@ mod tests {
 
     fn project(shapes: Vec<Value>) -> Project {
         let tool = |id: &str, d: f64| json!({ "id": id, "name": id, "type": "endmill", "diameter": d, "flutes": 2, "stepZ": 2, "feedrate": 900, "rpm": 15000 });
-        let p = json!({ "format": "cnc-craft-project", "version": 1, "bed": { "w": 400, "h": 300 }, "machineMode": "mill", "tools": [tool("t8", 8.0), tool("t3", 3.0)], "shapes": shapes });
+        let p = json!({ "format": "cnc-craft-project", "version": 1, "bed": { "w": 400, "h": 300 }, "machineMode": "mill", "tools": [tool("t8", 8.0), tool("t3", 3.0), tool("t6", 6.0)], "shapes": shapes });
         Project::parse(&p.to_string()).ok().unwrap()
     }
     fn hole(id: &str, x: f64, dia: f64, mode: &str) -> Value {
@@ -430,8 +476,10 @@ mod tests {
         let notch = [[0.0, 0.0], [80.0, 0.0], [80.0, 17.0], [50.0, 17.0], [50.0, 22.0], [80.0, 22.0], [80.0, 40.0], [0.0, 40.0]];
         let arm = [[0.0, 0.0], [40.0, 0.0], [40.0, 17.0], [70.0, 17.0], [70.0, 22.0], [40.0, 22.0], [40.0, 40.0], [0.0, 40.0]];
         let strip = [[0.0, 0.0], [30.0, 0.0], [30.0, 5.0], [0.0, 5.0]];
-        let mut rest = poly("r", &arm, "pocket");
-        rest["restToolId"] = "t3".into();
+        let rest = |mut s: Value, id: &str| {
+            s["restToolId"] = id.into();
+            s
+        };
         let mut ops = hole("o", 80.0, 30.0, "outside");
         ops["ops"] = json!([{ "kind": "pocket", "toolId": "t8", "depth": -2 }]);
         let narrow = |w: f64| vec![Why::Narrow { w, h: 40.0, d: 8.0 }];
@@ -439,7 +487,17 @@ mod tests {
             (poly("n", &notch, "outside"), narrow(80.0)),
             (poly("a", &arm, "inside"), narrow(70.0)),
             (poly("a", &arm, "pocket"), narrow(70.0)),
-            (rest, vec![]),
+            (rest(poly("r", &arm, "pocket"), "t3"), vec![]),
+            (rest(poly("r", &arm, "inside"), "t3"), vec![]),
+            // the second tool for the rest is too thick as well: then it is about that one
+            (rest(poly("r", &arm, "pocket"), "t6"), vec![Why::Narrow { w: 70.0, h: 40.0, d: 6.0 }]),
+            (rest(poly("r", &arm, "inside"), "t6"), vec![Why::Narrow { w: 70.0, h: 40.0, d: 6.0 }]),
+            // outside there is no pass for the rest
+            (rest(poly("n", &notch, "outside"), "t3"), narrow(80.0)),
+            (rest(poly("s", &strip, "pocket"), "t3"), vec![]),
+            (rest(poly("s", &strip, "pocket"), "t6"), vec![Why::Contour { w: 30.0, h: 5.0, d: 8.0 }, Why::Contour { w: 30.0, h: 5.0, d: 6.0 }]),
+            (rest(hole("h", 80.0, 6.0, "pocket"), "t3"), vec![]),
+            (rest(hole("h", 80.0, 6.0, "inside"), "t3"), vec![Why::Hole { h: 6.0, d: 8.0 }]),
             (poly("s", &strip, "pocket"), vec![Why::Contour { w: 30.0, h: 5.0, d: 8.0 }]),
             (poly("s", &strip, "outside"), vec![]),
             (hole("h", 80.0, 8.0, "inside"), vec![Why::Same { d: 8.0 }]),
@@ -460,6 +518,54 @@ mod tests {
         }
     }
 
+    /// gear with 24 teeth: gaps 3.6 mm wide outside, 1.3 mm at the bottom, 3.4 mm deep
+    fn gear(id: &str, r: f64) -> Value {
+        let at = |r: f64, a: f64, off: f64| [60.0 + r * (a + off / r).cos(), 60.0 + r * (a + off / r).sin()];
+        let pts: Vec<[f64; 2]> = (0..24).flat_map(|i| {
+            let a = f64::from(i) * std::f64::consts::TAU / 24.0;
+            [at(r + 3.4, a, -1.8), at(r, a, -0.65), at(r, a, 0.65), at(r + 3.4, a, 1.8)]
+        }).collect();
+        poly(id, &pts, "outside")
+    }
+    fn star(id: &str, r: f64) -> Value {
+        let at = |i: i32| { let (a, r) = (f64::from(i) * std::f64::consts::PI / 5.0, if i % 2 == 0 { r } else { r * 0.4 }); [60.0 + r * a.sin(), 60.0 + r * a.cos()] };
+        poly(id, &(0..10).map(at).collect::<Vec<_>>(), "inside")
+    }
+
+    #[test]
+    fn gaps_of_a_gear_open_the_window_and_sharp_corners_do_not() {
+        let mut t = app();
+        t.app.project = project(vec![gear("g", 46.0)]);
+        t.app.to_machine();
+        assert!(t.app.runner.job.is_some(), "it is milled, only the gaps stay");
+        let row = t.app.rest.fit.as_ref().unwrap().rows[0].clone();
+        assert!(matches!(row.why, Why::Narrow { d: 8.0, .. }) && row.fits == Some(2.0), "{row:?}");
+        assert!(line(&row, &Texts::new("en")).ends_with("It works with Ø 2 mm."), "{}", line(&row, &Texts::new("en")));
+        // the same with the look at the drawing, so the row goes away with a thinner cutter
+        let tools = t.app.project.data["tools"].as_array().unwrap().clone();
+        let seen = look(t.app.project.shapes(), &tools, Some(0));
+        assert_eq!((seen[0].why.clone(), seen[0].fits), (row.why, row.fits));
+        // a star: said beside the cutter, no window
+        t.app.project = project(vec![star("s", 50.0)]);
+        t.app.to_machine();
+        assert_eq!(open(&t), None);
+        assert!(matches!(missed(vec![star("s", 50.0)])[0].why, Why::Tip { .. }));
+        assert!(matches!(look(&[star("s", 50.0)], &tools, Some(0))[0].why, Why::Tip { .. }));
+    }
+
+    #[test]
+    fn many_shapes_with_gaps_share_one_line() {
+        let list: Vec<Value> = (0..4).map(|i| gear(&format!("g{i}"), 30.0 + 2.0 * f64::from(i))).chain([star("s", 50.0), hole("h", 80.0, 4.0, "inside")]).collect();
+        let rows = look(&list, project(vec![]).data["tools"].as_array().unwrap(), Some(0));
+        assert_eq!(rows.len(), 6);
+        let s = short(&rows);
+        assert_eq!(s.len(), 3);
+        let all = s.iter().find(|r| matches!(r.why, Why::Narrow { .. })).unwrap();
+        assert_eq!((all.why.clone(), all.ids.len(), all.fits), (Why::Narrow { w: 0.0, h: 0.0, d: 8.0 }, 4, Some(2.0)));
+        // two stay two: their sizes help to find them
+        assert_eq!(short(&look(&list[..2], project(vec![]).data["tools"].as_array().unwrap(), Some(0))).len(), 2);
+    }
+
     #[test]
     fn a_narrow_gap_beside_an_island_is_found() {
         // only the calculation knows islands: 60 × 60 pocket, island 5 mm from the left wall
@@ -476,8 +582,17 @@ mod tests {
             let tx = Texts::new(lang);
             let t = text(&SMALL, &tx);
             assert!(t.contains("Ø 4 mm") && t.contains("Ø 8 mm") && !t.contains('{'), "{lang}: {t}");
-            let t = line(&Why::Same { d: 8.0 }, 3, &tx);
+            let row = |why: Why, n: usize, fits: Option<f64>| Row { why, ids: vec!["a".into(); n], at: None, fits };
+            let t = line(&row(Why::Same { d: 8.0 }, 3, None), &tx);
             assert!(t.starts_with("3 × ") && t.contains(&tx.t("rp.modeDrill")) && !t.contains('{'), "{lang}: {t}");
+            // gaps and sharp corners: one shape with its size, many without
+            for (w, h) in [(30.0, 20.0), (0.0, 0.0)] {
+                for why in [Why::Narrow { w, h, d: 8.0 }, Why::Tip { w, h, d: 8.0 }] {
+                    let t = line(&row(why, if w > 0.0 { 1 } else { 7 }, Some(1.5)), &tx);
+                    assert!(t.contains("Ø 8 mm") && t.contains("Ø 1.5 mm") && !t.contains('{') && !t.contains("×") == (w == 0.0), "{lang}: {t}");
+                    assert!(t.contains(if w > 0.0 { "30" } else { "7" }), "{lang}: {t}");
+                }
+            }
             assert!(!tx.tv("fit.fix", &[("tool", tx.t("tool.section"))]).contains('{'), "{lang}");
         }
         assert_eq!(bare("[System] No job: <b>x</b>"), "No job: x");

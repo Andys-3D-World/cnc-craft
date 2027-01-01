@@ -226,6 +226,13 @@ impl App {
         crate::toolview::paint(p, &self.view, vr, &mode, self.project.shapes(), &tools, &mut self.a2.bands.borrow_mut());
     }
 
+    /// … und darüber, auch über der Auswahl: wo der Fräser nicht hineinpasst
+    pub(crate) fn misfit_overlay(&self, p: &egui::Painter, vr: egui::Rect) {
+        if self.a2.show_tools && self.a2.mat_view.is_none() {
+            crate::toolview::paint_misfits(p, &self.view, vr, &self.a2.bands.borrow());
+        }
+    }
+
     /// Herz: Unterstützen (wie die Blase der App, topw.rs)
     pub(crate) fn support_popup(&mut self, resp: &egui::Response) {
         if resp.clicked() {
