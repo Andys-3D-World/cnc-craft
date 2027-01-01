@@ -7,9 +7,10 @@
 //! und in derselben Reihenfolge vergleichen wie in JavaScript. Fehler (die Bibliothek wirft bei kaputter Geometrie)
 //! kommen als Text zurück: dieselbe Meldung, ohne die laufende Nummer der Kante; Zugriffe auf null heißen "TypeError".
 //!
-//! Nur Vergleich: was gezeichnet und gefräst wird, rechnet weiter das Fenster. Fälle: `tests/fixtures/polyclip-cases.json.gz`.
+//! `run` prüft das Ergebnis nach, wenn sich Koordinaten nur um Rechenreste unterscheiden (`NEAR`), und versucht es nach
+//! einem Abbruch noch einmal. Der Vergleich mit der Bibliothek läuft ohne beides: `tests/fixtures/polyclip-cases.json.gz`.
 
-use crate::jsmath::js_num;
+use crate::jsmath::{atan2, cos, js_num, sin};
 use serde::Deserialize;
 use serde_json::{json, Value};
 
@@ -501,11 +502,15 @@ fn num_cmp(a: f64, b: f64) -> i32 {
 
 struct CoordRounder {
     tree: Splay<f64>,
+    /// so nah beieinander gilt als gleich (0 = nur der Vergleich der Bibliothek)
+    near: f64,
+    /// gab es Werte, die näher als `NEAR` beieinander liegen und trotzdem zwei geblieben sind?
+    close: bool,
 }
 
 impl CoordRounder {
-    fn new() -> Self {
-        let mut r = CoordRounder { tree: Splay::new() };
+    fn new(near: f64) -> Self {
+        let mut r = CoordRounder { tree: Splay::new(), near, close: false };
         r.round(0.0);
         r
     }
@@ -516,17 +521,19 @@ impl CoordRounder {
         let nk = self.tree.key(node);
         if let Some(p) = self.tree.prev(node, &mut num_cmp) {
             let pk = self.tree.key(p);
-            if flp_cmp(nk, pk) == 0 {
+            if flp_cmp(nk, pk) == 0 || (nk - pk).abs() < self.near {
                 self.tree.remove(coord, &mut num_cmp);
                 return pk;
             }
+            self.close |= nk != pk && (nk - pk).abs() < NEAR;
         }
         if let Some(n) = self.tree.next(node, &mut num_cmp) {
             let nn = self.tree.key(n);
-            if flp_cmp(nk, nn) == 0 {
+            if flp_cmp(nk, nn) == 0 || (nk - nn).abs() < self.near {
                 self.tree.remove(coord, &mut num_cmp);
                 return nn;
             }
+            self.close |= nk != nn && (nk - nn).abs() < NEAR;
         }
         coord
     }
@@ -778,12 +785,12 @@ struct World {
 }
 
 impl World {
-    fn new(op: Op) -> Self {
+    fn new(op: Op, near: f64) -> Self {
         World {
             op,
             num_mp: 0,
-            rx: CoordRounder::new(),
-            ry: CoordRounder::new(),
+            rx: CoordRounder::new(near),
+            ry: CoordRounder::new(near),
             pts: Vec::new(),
             evs: Vec::new(),
             segs: Vec::new(),
@@ -1811,9 +1818,132 @@ fn process(w: &mut World, queue: &mut Splay<usize>, tree: &mut Splay<usize>, seg
     Ok(out)
 }
 
-/// Operation.run. `geoms`: jede Geometrie schon als MultiPolygon (ein Polygon hat das Fenster in eine Liste gepackt)
+/// So nah beieinander gelten Koordinaten als gleich (Zeichen-Einheiten). Die Bibliothek verbindet nur Werte, die sich in der
+/// letzten Stelle unterscheiden; nach Drehen und Verschieben sind es schnell ein paar Stellen mehr. Dann steht eine
+/// senkrechte Kante „ein wenig“ schräg, und die Rechnung bricht ab oder lässt still ein Stück weg
+const NEAR: f64 = 1e-9;
+
+/// Flächen verknüpfen. `geoms`: jede Geometrie schon als MultiPolygon (ein Polygon hat das Fenster in eine Liste gepackt).
+/// Es zählt genau das Ergebnis der Bibliothek, solange es stimmt. Nur wenn fast gleiche Koordinaten dabei waren oder schräge
+/// Kanten aufeinander liegen, rechnet ein zweiter Weg nach. Sind sich die zwei nicht einig oder brach einer ab, stimmen
+/// mehrere Wege ab (`vote`)
 pub fn run(op: Op, geoms: &[Multi]) -> Result<Multi, String> {
-    let mut w = World::new(op);
+    let (first, close) = run_near(op, geoms, 0.0);
+    // kaputte und viel zu große Eingaben („queue size too big“) werden mit anderen Punkten nicht besser
+    if !close && first.is_ok() && !shared_slant(geoms) || first.as_ref().is_err_and(|e| e == INVALID || e.contains(" too ")) {
+        return first;
+    }
+    vote(op, geoms, first)
+}
+
+/// so viel dürfen sich die Flächen zweier Läufe unterscheiden (Rechenreste entlang der Kanten)
+const SAME_AREA: f64 = 1e-3;
+
+/// Derselbe Auftrag auf mehreren Wegen: wie die Bibliothek (schon gerechnet), so gedreht, dass die meisten Kanten
+/// gerade liegen, mit `NEAR` und mit gerundeten Punkten (höchstens ein halbes Tausendstel daneben). Ein Weg, der ein Stück
+/// verliert, steht mit seiner Fläche allein da: Es gilt das erste Ergebnis, dem die meisten anderen recht geben
+fn vote(op: Op, geoms: &[Multi], first: Result<Multi, String>) -> Result<Multi, String> {
+    let each = |f: &dyn Fn([f64; 2]) -> [f64; 2]| -> Vec<Multi> { geoms.iter().map(|m| turned(m, f)).collect() };
+    // Länge aller Kanten: so weit wandert der Rand beim Runden
+    let edge: f64 = geoms.iter().flatten().flatten().flat_map(|r| (0..r.len()).map(|i| (r[i], r[(i + 1) % r.len()]))).map(|(a, b)| (a[0] - b[0]).hypot(a[1] - b[1])).sum();
+    let (mut err, mut all): (String, Vec<(Multi, f64, f64, usize)>) = (String::new(), vec![]);
+    let mut add = |r: Result<Multi, String>, slack: f64| -> bool {
+        let m = match r {
+            Ok(m) => m,
+            Err(e) => {
+                if err.is_empty() {
+                    err = e;
+                }
+                return false;
+            }
+        };
+        let (a, slack, mut agree) = (area(&m), slack + SAME_AREA, 0);
+        for o in all.iter_mut().filter(|o| (o.1 - a).abs() <= slack + o.2) {
+            o.3 += 1;
+            agree += 1;
+        }
+        all.push((m, a, slack, agree));
+        agree > 0 && (all.len() == 2 || agree > 1)
+    };
+    add(first, 0.0);
+    let straight = || {
+        let a = main_angle(geoms)?;
+        let (c, s) = (cos(a), sin(a));
+        let g = each(&|q| [q[0] * c + q[1] * s, q[1] * c - q[0] * s]);
+        Some(run_near(op, &g, NEAR).0.map(|m| turned(&m, &|q| [q[0] * c - q[1] * s, q[0] * s + q[1] * c])))
+    };
+    // der gedrehte Weg zuerst: er rechnet mit ganz anderen Zahlen und macht kaum denselben Fehler wie die Bibliothek
+    let ways: [&dyn Fn() -> Option<Result<Multi, String>>; 2] = [&straight, &|| Some(run_near(op, geoms, NEAR).0)];
+    let done = ways.iter().any(|w| w().is_some_and(|r| add(r, 0.0)));
+    if !done {
+        let _ = [1e6, 1e5, 1e4, 1e3].into_iter().any(|g: f64| add(run_near(op, &each(&|q| q.map(|v| (v * g).round() / g)), NEAR).0, edge * 0.5 / g));
+    }
+    let best = all.iter().map(|o| o.3).max();
+    all.into_iter().find(|o| Some(o.3) == best).map(|o| o.0).ok_or(err)
+}
+
+/// Liegen schräge Kanten zweier Ringe auf derselben Geraden? Ob ein Punkt „auf“ so einer Kante liegt, entscheidet in der
+/// Bibliothek die letzte Stelle – dabei geht selten ein Stück verloren, ohne dass sie es merkt
+fn shared_slant(geoms: &[Multi]) -> bool {
+    let mut all: Vec<(f64, f64, usize)> = vec![];
+    for (k, r) in geoms.iter().flatten().flatten().enumerate() {
+        for i in 0..r.len() {
+            let (a, b) = (r[i], r[(i + 1) % r.len()]);
+            let (dx, dy) = (b[0] - a[0], b[1] - a[1]);
+            if dx != 0.0 && dy != 0.0 {
+                // Richtung ohne Vorzeichen und Abstand der Geraden vom Nullpunkt
+                let (len, up) = (dx.hypot(dy), dy.signum());
+                all.push((atan2(dy * up, dx * up), (a[0] * dy - a[1] * dx) * up / len, k));
+            }
+        }
+    }
+    all.sort_by(|a, b| a.0.total_cmp(&b.0));
+    all.chunk_by_mut(|a, b| b.0 - a.0 < 1e-9).any(|g| {
+        g.sort_by(|a, b| a.1.total_cmp(&b.1));
+        g.windows(2).any(|w| w[0].2 != w[1].2 && w[1].1 - w[0].1 < 1e-6)
+    })
+}
+
+fn turned(m: &Multi, f: &dyn Fn([f64; 2]) -> [f64; 2]) -> Multi {
+    m.iter().map(|p| p.iter().map(|r| r.iter().map(|q| f(*q)).collect()).collect()).collect()
+}
+
+/// Winkel (bis 90°), in dem oder quer zu dem die meisten Kanten liegen; None, wenn das schon waagerecht und senkrecht ist
+fn main_angle(geoms: &[Multi]) -> Option<f64> {
+    const STEP: f64 = 1e-6;
+    let quarter = std::f64::consts::FRAC_PI_2;
+    let mut sums: std::collections::BTreeMap<i64, (f64, f64)> = Default::default();
+    for r in geoms.iter().flatten().flatten() {
+        for i in 0..r.len() {
+            let (a, b) = (r[i], r[(i + 1) % r.len()]);
+            let (dx, dy) = (b[0] - a[0], b[1] - a[1]);
+            let (len, t) = (dx.hypot(dy), atan2(dy, dx).rem_euclid(quarter));
+            if len > 1e-6 {
+                let e = sums.entry((t / STEP).round() as i64).or_insert((0.0, t));
+                e.0 += len;
+            }
+        }
+    }
+    let t = sums.values().fold((0.0, 0.0), |m, v| if v.0 > m.0 { *v } else { m }).1;
+    (t > STEP && t < quarter - STEP).then_some(t)
+}
+
+/// Fläche: Außenringe ohne ihre Löcher
+fn area(m: &Multi) -> f64 {
+    let one = |r: &Ring| (0..r.len()).map(|i| (r[i], r[(i + 1) % r.len()])).map(|(a, b)| a[0] * b[1] - b[0] * a[1]).sum::<f64>().abs() / 2.0;
+    m.iter().filter(|p| !p.is_empty()).map(|p| one(&p[0]) - p[1..].iter().map(one).sum::<f64>()).sum()
+}
+
+/// Ein Lauf wie in der Bibliothek; `near`: so nah beieinander gelten Koordinaten als gleich (0 = genau wie die Bibliothek).
+/// Dazu, ob es Koordinaten gab, die fast gleich sind und trotzdem getrennt blieben
+fn run_near(op: Op, geoms: &[Multi], near: f64) -> (Result<Multi, String>, bool) {
+    let mut w = World::new(op, near);
+    let r = sweep(&mut w, op, geoms);
+    (r, w.rx.close || w.ry.close)
+}
+
+/// Operation.run der Bibliothek
+fn sweep(w: &mut World, op: Op, geoms: &[Multi]) -> Result<Multi, String> {
     // MultiPolyIn: Ringe runden und Kanten bauen
     let mut mps: Vec<(usize, BBox, Vec<usize>)> = Vec::new();
     for (gi, g) in geoms.iter().enumerate() {
@@ -1896,7 +2026,7 @@ pub fn run(op: Op, geoms: &[Multi]) -> Result<Multi, String> {
     let mut node = queue.pop(&mut |a, b| w.ev_compare(a, b));
     while let Some(evt) = node {
         if queue.size == prev_size {
-            let s = evt_seg(&w, evt);
+            let s = evt_seg(w, evt);
             let (p, l, r) = (w.ev_xy(evt), w.lp(s), w.rp(s));
             return Err(format!(
                 "Unable to pop() {} SweepEvent [{}, {}] from segment # [{}, {}] -> [{}, {}] from queue.",
@@ -1915,7 +2045,7 @@ pub fn run(op: Op, geoms: &[Multi]) -> Result<Multi, String> {
         if segments.len() > MAX_SEGMENTS {
             return Err("Infinite loop when passing sweep line over endpoints (too many sweep line segments).".into());
         }
-        let new_events = process(&mut w, &mut queue, &mut tree, &mut segments, evt)?;
+        let new_events = process(w, &mut queue, &mut tree, &mut segments, evt)?;
         for e in new_events {
             if w.evs[e].consumed.is_none() {
                 queue.insert(e, &mut |a, b| w.ev_compare(a, b));
@@ -1998,7 +2128,7 @@ pub fn run_body(body: &[u8]) -> Result<Value, String> {
             }
             geoms.push(mp);
         }
-        out.push(result_json(&run(op, &geoms)));
+        out.push(result_json(&run_near(op, &geoms, 0.0).0));
     }
     if at != nums.len() {
         return Err(format!("{} coordinates left over", nums.len() - at));
@@ -2062,6 +2192,87 @@ mod tests {
         assert!(orient2d(0.1, 0.1, 0.3, 0.3, 0.7, 0.70000000000000001) == 0.0);
         let v = orient2d(0.5, 0.5, 12.0, 12.0, 24.0, 24.000000000000004);
         assert!(v != 0.0);
+    }
+
+    /// an edge that is upright except for the last digits: the library leaves out the second slot without a word
+    #[test]
+    fn a_slot_is_not_lost_because_of_the_last_digits() {
+        let part: Multi = vec![vec![vec![[0.0, -64.14041320523856], [82.44430061401528, 134.375], [-82.44430061401525, 134.375]]]];
+        let up = |x: f64, d: f64| -> Multi { vec![vec![vec![[x, 55.61000000000001], [x + d, 146.575], [x + d - 5.1, 146.575], [x - 5.1, 55.61000000000001]]]] };
+        let side: Multi = vec![vec![vec![[-12.515115232453493, 2.550000000000001], [-38.83778808113372, 2.5500000000000047], [-38.83778808113372, -2.549999999999995], [-12.515115232453493, -2.5499999999999985]]]];
+        let crooked = [part.clone(), vec![vec![vec![[2.5500000000000034, 55.61000000000001], [2.5500000000000087, 146.575], [-2.549999999999991, 146.575], [-2.5499999999999963, 55.61000000000001]]]], side.clone()];
+        let straight = [part, up(2.55, 0.0), side];
+        let want = area(&run(Op::Difference, &straight).unwrap());
+        assert!((area(&run(Op::Difference, &crooked).unwrap()) - want).abs() < 1e-6);
+        // the library itself: a whole slot is missing
+        assert!(area(&run_near(Op::Difference, &crooked, 0.0).0.unwrap()) - want > 50.0);
+    }
+
+    /// as long as the library is right, its result stays exactly the same, also with nearly equal corners
+    #[test]
+    fn a_right_result_stays_point_for_point() {
+        let bar = |mid: [f64; 2], a: f64| -> Multi { vec![vec![[[-30.0, -5.0], [30.0, -5.0], [30.0, 5.0], [-30.0, 5.0]].iter().map(|q: &[f64; 2]| [mid[0] + q[0] * a.cos() - q[1] * a.sin(), mid[1] + q[0] * a.sin() + q[1] * a.cos()]).collect()]] };
+        let mut close = 0;
+        for k in 0..60 {
+            // a bar, one across it and one turned round that makes it 20 longer: 80 × 10 + 60 × 10 − 10 × 10
+            let a = f64::from(k) * 15f64.to_radians();
+            let g = [bar([0.0, 0.0], a), bar([0.0, 0.0], a + std::f64::consts::FRAC_PI_2), bar([-20.0 * a.cos(), -20.0 * a.sin()], a + std::f64::consts::PI)];
+            let all = run(Op::Union, &g).unwrap();
+            assert!((area(&all) - 1300.0).abs() < 1e-3, "{k}: {}", area(&all));
+            let (first, c) = run_near(Op::Union, &g, 0.0);
+            if let Some(first) = first.ok().filter(|m| (area(m) - 1300.0).abs() < 1e-6) {
+                close += usize::from(c);
+                assert_eq!(all, first, "{k}");
+            }
+        }
+        assert!(close > 5, "{close}");
+    }
+
+    /// rectangles on a 5 mm grid, all turned together: many slanted edges lie on top of each other. The library gives up
+    /// or returns a wrong area without noticing, sometimes two ways make the same mistake
+    #[test]
+    fn slanted_edges_on_top_of_each_other_lose_nothing() {
+        let cases: [(Op, f64, &[[i32; 4]]); 4] = [
+            (Op::Union, 7.0, &[[6, 0, 8, 6], [9, 7, 13, 13], [4, 8, 10, 13], [2, 8, 4, 9]]),
+            (Op::Difference, 8.0, &[[7, 3, 9, 4], [0, 5, 6, 12], [7, 2, 10, 10], [0, 7, 5, 15]]),
+            (Op::Union, 13.0, &[[9, 6, 15, 8], [2, 9, 4, 10], [3, 6, 4, 9], [8, 6, 10, 8], [9, 1, 12, 6]]),
+            (Op::Difference, 41.0, &[[0, 1, 5, 6], [2, 5, 7, 6], [6, 6, 7, 13], [7, 7, 8, 10], [3, 7, 10, 12], [8, 5, 10, 9], [1, 6, 3, 9]]),
+        ];
+        for (op, deg, boxes) in cases {
+            for more in 0..90 {
+                let (sin, cos) = (deg + f64::from(more)).to_radians().sin_cos();
+                let g: Vec<Multi> = boxes.iter().map(|q| {
+                    let [x0, y0, x1, y1] = q.map(|v| f64::from(v) * 5.0);
+                    vec![vec![[[x0, y0], [x1, y0], [x1, y1], [x0, y1]].iter().map(|p: &[f64; 2]| [p[0] * cos - p[1] * sin, p[0] * sin + p[1] * cos]).collect()]]
+                }).collect();
+                let inside = |q: &[i32; 4], x: i32, y: i32| x >= q[0] && x < q[2] && y >= q[1] && y < q[3];
+                let cells = (0..400).filter(|i| {
+                    let mut all = boxes.iter().map(|q| inside(q, i % 20, i / 20));
+                    if op == Op::Union { all.any(|v| v) } else { all.next().unwrap() && !all.any(|v| v) }
+                }).count();
+                let got = area(&run(op, &g).unwrap());
+                assert!((got - cells as f64 * 25.0).abs() < 1e-3, "{op:?} {deg}+{more}: {got} instead of {}", cells * 25);
+            }
+        }
+    }
+
+    /// edges that cross so badly that the library gives up
+    #[test]
+    fn a_calculation_that_gives_up_is_tried_again() {
+        let tri = |p: &[[f64; 2]]| -> Multi { vec![vec![p.to_vec()]] };
+        let g = [
+            tri(&[[-18.938386898483728, 52.223183780033594], [-16.245913682726876, 65.23130803611942], [-32.82453033755212, 45.733895522835354]]),
+            tri(&[[-7.221837665983807, 278.70816181718106], [-111.2580012703613, 148.9703308888191], [45.017113256983805, 23.65404291081893]]),
+            tri(&[[-30.027733678227484, 51.9489935210075], [-41.822396689043735, -13.228346456849993], [120.07882452819678, 21.95048757516658], [2.7769192717929987, 64.92623361621382]]),
+        ];
+        assert!(run_near(Op::Union, &g, 0.0).0.is_err() && run_near(Op::Union, &g, NEAR).0.is_err());
+        let all = run(Op::Union, &g).unwrap();
+        // union = the sum without what two or all three have in common
+        let both = |i: usize, j: usize| area(&run(Op::Intersection, &[g[i].clone(), g[j].clone()]).unwrap());
+        let want = g.iter().map(area).sum::<f64>() - both(0, 1) - both(0, 2) - both(1, 2) + area(&run(Op::Intersection, &g).unwrap());
+        assert!((area(&all) - want).abs() < 0.2, "{} {want}", area(&all));
+        // broken input stays an error
+        assert_eq!(run(Op::Union, &[vec![vec![]]]), Err(INVALID.into()));
     }
 
     #[test]

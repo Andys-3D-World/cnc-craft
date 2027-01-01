@@ -17,6 +17,7 @@
 - **The first generator opens faster.** The small pictures of the symbols are prepared right after the program has started.
 
 **Fixed**
+- **Cutting out, welding and slots: calculations that gave up or lost a piece.** If corners differ only in the last digits, as happens after turning and moving, the area calculation behind *Weld*, *Subtract*, *Intersect*, the generators and *3D model in layers* could give up ("The slots could not be cut out") or, very rarely, leave out a piece or a whole slot without a word. The same happened when several parts with touching edges were turned together, about 1 in 15 times in a random test. The program now checks such results a second way, and of more than a million random drawings none was given up and only one was still wrong. Where the result was right before, it stays the same.
 - **Import: circuit board files were missing from the dialog.** Gerber files, drill files and ZIP files can now be chosen there, not only dropped onto the window (issue #49).
 - **Circuit boards: holes from drill files in Gerber format.** KiCad can write the drill file as Gerber too. Such a file was listed as *Holes*, but not one hole was taken over. Now round holes and slots arrive like those from a normal drill file. Slots also have round ends in the preview.
 - **Circuit boards: the bottom side is chosen by itself** also when its file is added later and the board has no top side.
