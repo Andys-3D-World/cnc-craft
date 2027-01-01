@@ -29,7 +29,7 @@
 - **Circuit boards: holes from drill files in Gerber format.** KiCad can write the drill file as Gerber too. Such a file was listed as *Holes*, but not one hole was taken over. Now round holes and slots arrive like those from a normal drill file. Slots also have round ends in the preview.
 - **Circuit boards: the bottom side is chosen by itself** also when its file is added later and the board has no top side.
 - **A dropped file is no longer hidden behind the start window.** If the recent projects were still open, they covered what the file had opened.
-- **Windows: the installer is no longer in German on every other system.** If Windows is set to a language the installer does not have, it now uses English. On a German Windows it stays German (issue #50).
+- **Windows: the installer is no longer in German on every other system.** It now follows the language of Windows: English, German, French, Spanish, Italian, Dutch, Portuguese, Chinese and Turkish. For every other language it uses English (issue #50, thanks to MisterMakerNL).
 
 **Security**
 - **Linux: fix in a library for messages between programs (zbus, RUSTSEC-2026-0752).** In rare cases it could block the program for good.

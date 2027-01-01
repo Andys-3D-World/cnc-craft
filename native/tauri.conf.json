@@ -58,7 +58,15 @@
         "installMode": "currentUser",
         "languages": [
           "English",
-          "German"
+          "German",
+          "French",
+          "Spanish",
+          "Italian",
+          "Dutch",
+          "Portuguese",
+          "PortugueseBR",
+          "SimpChinese",
+          "Turkish"
         ],
         "displayLanguageSelector": false
       },
