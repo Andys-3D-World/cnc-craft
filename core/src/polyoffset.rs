@@ -189,8 +189,8 @@ fn slow_keep(pts: &[P], d: f64, tol: f64, res: &[Vec<P>]) {
 
 /// Mit feineren Bögen: Ein Bogen aus Sehnen liegt bis arc_tol neben dem Kreis. Hinter einer ganz kurzen Kante verfehlt er
 /// deshalb die Nachbarlinie, die der Kreis gerade noch schneidet, und die Kontur behält eine Lücke
-fn offset_fine(polygon: &[P], d: f64, arc_tol: f64) -> Option<Vec<Vec<P>>> {
-    [0.1, 0.01, 0.001].into_iter().map(|f| offset_once(polygon, d, arc_tol * f)).find(|l| !l.is_empty() && complete(polygon, d, arc_tol, l))
+fn offset_fine(polygon: &[P], d: f64, arc_tol: f64, finer: &[f64]) -> Option<Vec<Vec<P>>> {
+    finer.iter().map(|f| offset_once(polygon, d, arc_tol * f)).find(|l| !l.is_empty() && complete(polygon, d, arc_tol, l))
 }
 
 /// Haarfeine Stacheln weg: Ecken, an denen die Kontur (fast) auf demselben Weg zurückläuft und eine der beiden Kanten kürzer als
@@ -232,8 +232,63 @@ fn offset_smooth(polygon: &[P], d: f64, arc_tol: f64) -> Option<Vec<Vec<P>>> {
     (!l.is_empty() && complete(polygon, d, arc_tol, &l)).then_some(l)
 }
 
+/// So viele Paare von Ecken, deren Kreise sich schneiden, schafft die Flächen-Rechnung noch in etwa einer Sekunde
+const CROWD: usize = 12_000;
+/// Treffen sich zu viele Kreise um die Ecken? Im Innersten von Zahnrädern, Sternen und feinen Kreisen schneidet jeder jeden
+fn crowded(polygon: &[P], d: f64) -> bool {
+    // Zellen so groß wie der Durchmesser: Was sich schneidet, liegt in derselben oder einer Nachbarzelle
+    let (mut cells, reach, mut pairs) = (std::collections::HashMap::<(i64, i64), Vec<P>>::new(), 2.0 * d.abs(), 0);
+    for a in polygon {
+        let (x, y) = ((a[0] / reach).floor() as i64, (a[1] / reach).floor() as i64);
+        for (i, j) in (-1..=1).flat_map(|i| (-1..=1).map(move |j| (i, j))) {
+            if let Some(l) = cells.get(&(x + i, y + j)) {
+                pairs += l.iter().filter(|b| (a[0] - b[0]) * (a[0] - b[0]) + (a[1] - b[1]) * (a[1] - b[1]) < reach * reach).count();
+            }
+        }
+        if pairs > CROWD {
+            return true;
+        }
+        cells.entry((x, y)).or_default().push(*a);
+    }
+    false
+}
+/// Versatz ohne Schnittpunkte: die Linie, die genau |d| vom Rand entfernt liegt (levelline.rs). Dauert auch im größten Gedränge
+/// nur einen Augenblick. Ecken werden um höchstens `arc_tol` abgeschnitten, nach innen zur sicheren Seite hin.
+/// None: die Form ist dafür zu groß
+fn level_offset(polygon: &[P], d: f64, arc_tol: f64) -> Option<Vec<Vec<P>>> {
+    let pts = clean_polygon(polygon);
+    if pts.len() < 3 {
+        return Some(vec![]);
+    }
+    let (r, grid) = (d.abs(), SegmentGrid::new(&pts));
+    let f = |p: P, need: f64| -> f64 {
+        if d > 0.0 {
+            let gap = grid.distance(p[0], p[1]);
+            return if gap > r && point_in_poly(p[0], p[1], &pts) { r + gap } else { r - gap };
+        }
+        // näher am Rand, als es hier wichtig ist: der genaue Abstand ist gleich
+        if need < r && grid.nearer_than(p[0], p[1], r - need * (1.0 + 1e-9)) {
+            return -2.0 * need;
+        }
+        let gap = grid.distance(p[0], p[1]);
+        if gap >= r && !point_in_poly(p[0], p[1], &pts) { -r - gap } else { gap - r }
+    };
+    let [x0, y0, x1, y1] = grid.bounds;
+    let area = [x0 - d, y0 - d, x1 + d, y1 + d];
+    if area[0] > area[2] || area[1] > area[3] {
+        return Some(vec![]);
+    }
+    let rings = crate::levelline::rings(f, area, arc_tol)?;
+    Some(rings.iter().map(|l| clean_polygon(&simplify_polygon(l, arc_tol * 0.1))).filter(|l| l.len() >= 3 && polygon_area(l) > 1e-6).collect())
+}
+
 /// `lost`: der erste Versuch hat etwas ergeben, aber es fehlt ein Stück
 fn offset_again(polygon: &[P], d: f64, arc_tol: f64, lost: bool) -> Vec<Vec<P>> {
+    let crowd = crowded(polygon, d);
+    // ganz innen angekommen: dann gleich aufhören, jeder weitere Versuch dauert im Gedränge eine Sekunde
+    if crowd && !lost && nothing_left(&clean_polygon(polygon), d, arc_tol) {
+        return vec![];
+    }
     // Sonderfall: liegt ein Kreuzungspunkt genau auf einem Streckenende, wird er übersehen und die Kontur
     // schließt sich nicht. Mit winzig anderem Abstand nochmal.
     for f in [1.0 + 1e-6, 1.0 - 1e-6] {
@@ -242,8 +297,15 @@ fn offset_again(polygon: &[P], d: f64, arc_tol: f64, lost: bool) -> Vec<Vec<P>> 
             return again;
         }
     }
+    let finer = [0.1, 0.01, 0.001];
     if lost {
-        if let Some(res) = offset_fine(polygon, d, arc_tol) {
+        if let Some(res) = offset_fine(polygon, d, arc_tol, &finer[..if crowd { 2 } else { 3 }]) {
+            return res;
+        }
+    }
+    // Im Gedränge dauern die feinsten Bögen und die Flächen-Rechnung viele Sekunden: zuerst, was sofort fertig ist
+    if crowd {
+        if let Some(res) = offset_smooth(polygon, d, arc_tol).or_else(|| level_offset(polygon, d, arc_tol)) {
             return res;
         }
     }
@@ -256,7 +318,7 @@ fn offset_again(polygon: &[P], d: f64, arc_tol: f64, lost: bool) -> Vec<Vec<P>> 
     if let Some(res) = offset_smooth(polygon, d, arc_tol) {
         return res;
     }
-    if let Some(res) = offset_fine(polygon, d, arc_tol) {
+    if let Some(res) = offset_fine(polygon, d, arc_tol, &finer) {
         return res;
     }
     // Auch die Flächen-Rechnung kann abbrechen (eine Engstelle ist auf den Mikrometer genau so breit wie das Werkzeug). Das heißt
@@ -273,6 +335,17 @@ fn offset_again(polygon: &[P], d: f64, arc_tol: f64, lost: bool) -> Vec<Vec<P>> 
     vec![]
 }
 
+/// Ecken eines Kreises mit Radius |d| um eine Ecke, damit er höchstens `arc_tol` vom runden abweicht
+fn circle_steps(d: f64, arc_tol: f64) -> usize {
+    let r = d.abs();
+    let max_step = if r > arc_tol { 2.0 * jsmath::acos(1.0 - arc_tol / r) } else { std::f64::consts::PI / 4.0 };
+    mx(8.0, (2.0 * std::f64::consts::PI / max_step).ceil()) as usize
+}
+/// Nach innen: Ist das Werkzeug überall zu dick?
+fn nothing_left(pts: &[P], d: f64, arc_tol: f64) -> bool {
+    d < 0.0 && surely_covered(pts, -d * (std::f64::consts::PI / circle_steps(d, arc_tol) as f64).cos() - 1e-9)
+}
+
 /// Versatz über Flächen: Band = Vereinigung aus Rechtecken entlang der Kanten und Kreisen um die Ecken (Radius |d|).
 /// d > 0: Form ∪ Band (nur die Außenränder), d < 0: Form − Band. Kreise als Vielecke innen (Abweichung ≤ arc_tol).
 /// `None`: die Flächen-Rechnung ist gescheitert, über das Ergebnis ist also nichts bekannt.
@@ -285,14 +358,12 @@ fn band_offset(polygon: &[P], d: f64, arc_tol: f64) -> Option<Vec<Vec<P>>> {
     if polygon_area(&pts) < 0.0 {
         pts.reverse();
     }
-    let r = d.abs();
-    let max_step = if r > arc_tol { 2.0 * jsmath::acos(1.0 - arc_tol / r) } else { std::f64::consts::PI / 4.0 };
-    let steps = mx(8.0, (2.0 * std::f64::consts::PI / max_step).ceil()) as usize;
+    let (r, steps) = (d.abs(), circle_steps(d, arc_tol));
     // Nach innen: Bleibt nachweislich nichts übrig (kein Punkt weiter als der Band-Rand von der Kontur weg), gleich leer
     // zurück. Sonst gerät die Flächen-Rechnung bei vielen Ecken, deren Kreise sich fast in einem Punkt treffen
     // (Kreis knapp kleiner als das Werkzeug), in eine endlose Zerlegung und das Programm hängt.
     // Die Kreise sind Vielecke innen im Kreis: sicher gedeckt ist nur bis r·cos(π/steps).
-    if d < 0.0 && surely_covered(&pts, r * (std::f64::consts::PI / steps as f64).cos() - 1e-9) {
+    if nothing_left(&pts, d, arc_tol) {
         return Some(vec![]);
     }
     let ring = |q: Vec<P>| -> Vec<Vec<P>> {
@@ -391,20 +462,21 @@ fn offset_once(polygon: &[P], d: f64, arc_tol: f64) -> Vec<Vec<P>> {
     }
 
     let (raw, arc) = build_raw_offset(&pts, d, arc_tol);
-    let pieces = split_at_intersections(&raw, &arc);
 
     // Nur Stücke behalten, die weit genug weg liegen. Eingefügte Bögen sind nur Sehnen (bis arc_tol zu nah),
     // verschobene Kanten liegen genau auf |d| – für sie gilt die enge Grenze
     let arc_min = d.abs() - (arc_tol * 2.0 + 1e-6);
     let edge_min = d.abs() * (1.0 - 1e-9) - 1e-9;
     let grid = SegmentGrid::new(&pts);
-    let kept: Vec<Piece> = pieces
-        .into_iter()
-        .filter(|pc| {
-            let (mx_, my_) = ((pc.a[0] + pc.b[0]) / 2.0, (pc.a[1] + pc.b[1]) / 2.0);
-            !grid.nearer_than(mx_, my_, if pc.arc { arc_min } else { edge_min })
-        })
-        .collect();
+    let limit = |is_arc: bool| if is_arc { arc_min } else { edge_min };
+    // Liegt alles bis `half` um den Punkt herum zu nah? Solche Abschnitte fallen auf jeden Fall weg
+    let gone = |m: P, half: f64, is_arc: bool| grid.nearer_than(m[0], m[1], limit(is_arc) - half - 1e-5);
+    // Was dem einen Stück zu nah war, ist es meist auch dem nächsten: damit anfangen
+    let mut last = 0;
+    let kept = split_at_intersections(&raw, &arc, &gone, |pc| {
+        let (mx_, my_) = ((pc.a[0] + pc.b[0]) / 2.0, (pc.a[1] + pc.b[1]) / 2.0);
+        !grid.near_from(&mut last, mx_, my_, limit(pc.arc))
+    });
 
     // Eine fertige Kontur liegt komplett auf einer Seite -> ein Test pro Kontur reicht
     let mut loops: Vec<Vec<P>> = chain_pieces(&kept, mx(arc_tol * 4.0, d.abs() * 0.05))
@@ -620,11 +692,68 @@ struct Piece {
     arc: bool,
 }
 
-/// Zerlegt den geschlossenen Linienzug an allen Selbst-Kreuzungen
-fn split_at_intersections(raw: &[P], arc: &[bool]) -> Vec<Piece> {
+/// Kreuzung auf einer Strecke: (Stelle auf der Strecke, Kennung, Punkt)
+type Cut = (f64, usize, P);
+
+/// Ab so vielen Kreuzungen auf einer Strecke lohnt sich das Aufräumen
+const TRIM: usize = 1024;
+/// Abschnitte einer Strecke a–b (Anteile von 0 bis 1, der Reihe nach), die ganz zu nah am Umriss liegen und sicher wegfallen
+fn gone_parts(a: P, b: P, gone: &dyn Fn(P, f64) -> bool) -> Vec<(f64, f64)> {
+    let len = hypot2(b[0] - a[0], b[1] - a[1]);
+    let mut out: Vec<(f64, f64)> = vec![];
+    let mut todo = vec![(0.0, 1.0, 0)];
+    while let Some((t0, t1, depth)) = todo.pop() {
+        let tm = (t0 + t1) / 2.0;
+        if gone([a[0] + (b[0] - a[0]) * tm, a[1] + (b[1] - a[1]) * tm], (t1 - t0) / 2.0 * len) {
+            match out.last_mut() {
+                Some(l) if l.1 == t0 => l.1 = t1,
+                _ => out.push((t0, t1)),
+            }
+        } else if depth < 5 {
+            todo.extend([(tm, t1, depth + 1), (t0, tm, depth + 1)]);
+        }
+    }
+    out
+}
+/// Kreuzungen weglassen, die nur Stücke begrenzen, die ohnehin wegfallen: Von jedem der Abschnitte `parts` zählt nur die erste und
+/// die letzte. In der Mitte feiner Kreise kreuzt jede Strecke jede andere, und die Millionen Kreuzungen brauchten sonst Gigabytes
+fn trim_cuts(list: &mut Vec<Cut>, a: P, b: P, parts: &[(f64, f64)]) {
+    let part = |c: &Cut| {
+        let k = parts.partition_point(|p| p.1 <= c.0);
+        let on = [a[0] + (b[0] - a[0]) * c.0, a[1] + (b[1] - a[1]) * c.0];
+        // (fast parallele Strecken: der Punkt kann neben der Strecke liegen, dann bleibt er)
+        (k < parts.len() && c.0 > parts[k].0 && hypot2(c.2[0] - on[0], c.2[1] - on[1]) < 1e-6).then_some(k)
+    };
+    let mut ends: Vec<Option<(usize, usize)>> = vec![None; parts.len()];
+    for (i, c) in list.iter().enumerate() {
+        if let Some(k) = part(c) {
+            // bei gleicher Stelle gilt die Reihenfolge in der Liste
+            let (first, last) = ends[k].unwrap_or((i, i));
+            ends[k] = Some((if c.0 < list[first].0 { i } else { first }, if c.0 >= list[last].0 { i } else { last }));
+        }
+    }
+    let mut i = 0;
+    list.retain(|c| {
+        i += 1;
+        part(c).is_none_or(|k| ends[k].is_some_and(|e| e.0 == i - 1 || e.1 == i - 1))
+    });
+}
+
+/// Zerlegt den geschlossenen Linienzug an allen Selbst-Kreuzungen. Antwort: die Stücke, die `keep` behält. `gone(Punkt, Umkreis,
+/// Bogen?)`: `keep` verwirft sicher alles in diesem Umkreis
+fn split_at_intersections(raw: &[P], arc: &[bool], gone: &dyn Fn(P, f64, bool) -> bool, mut keep: impl FnMut(&Piece) -> bool) -> Vec<Piece> {
     let n = raw.len();
-    // je Strecke: (Stelle auf der Strecke, Kennung, Punkt)
-    let mut cuts: Vec<Vec<(f64, usize, P)>> = vec![vec![]; n];
+    let mut cuts: Vec<Vec<Cut>> = vec![vec![]; n];
+    // so lang darf die Liste werden, bevor sie aufgeräumt wird; die Abschnitte dafür werden erst dann gesucht
+    let mut most: Vec<usize> = vec![TRIM; n];
+    let mut parts: Vec<Option<Vec<(f64, f64)>>> = vec![None; n];
+    // Strecken, die ganz wegfallen: für sie sind keine Kreuzungen nötig
+    let dead: Vec<bool> = (0..n)
+        .map(|i| {
+            let (a, b) = (raw[i], raw[(i + 1) % n]);
+            gone([(a[0] + b[0]) / 2.0, (a[1] + b[1]) / 2.0], hypot2(b[0] - a[0], b[1] - a[1]) / 2.0, arc[i])
+        })
+        .collect();
     let mut next_id = n; // 0..n-1 = Original-Punkte, ab n = Kreuzungspunkte
 
     let grid = SegmentGrid::new(raw);
@@ -640,17 +769,34 @@ fn split_at_intersections(raw: &[P], arc: &[bool]) -> Vec<Piece> {
             if j == i + 1 || (i == 0 && j == n - 1) {
                 continue; // Nachbarn teilen nur einen Punkt
             }
+            if dead[i] && dead[j] {
+                continue;
+            }
             let (c, dd) = (raw[j], raw[(j + 1) % n]);
             let Some((t, u, p)) = seg_intersect(a, b, c, dd) else { continue };
             let id = next_id;
             next_id += 1;
-            cuts[i].push((t, id, p));
-            cuts[j].push((u, id, p));
+            for (k, t) in [(i, t), (j, u)] {
+                if dead[k] {
+                    continue;
+                }
+                cuts[k].push((t, id, p));
+                if cuts[k].len() >= most[k] {
+                    let (a, b) = (raw[k], raw[(k + 1) % n]);
+                    trim_cuts(&mut cuts[k], a, b, parts[k].get_or_insert_with(|| gone_parts(a, b, &|m, half| gone(m, half, arc[k]))));
+                    most[k] = 2 * cuts[k].len() + TRIM;
+                }
+            }
         }
     }
 
     let mut pieces: Vec<Piece> = Vec::new();
-    for i in 0..n {
+    let mut add = |pc: Piece| {
+        if keep(&pc) {
+            pieces.push(pc);
+        }
+    };
+    for i in (0..n).filter(|&i| !dead[i]) {
         cuts[i].sort_by(|x, y| {
             let v = x.0 - y.0;
             if v < 0.0 {
@@ -663,12 +809,12 @@ fn split_at_intersections(raw: &[P], arc: &[bool]) -> Vec<Piece> {
         });
         let (mut cur_p, mut cur_id) = (raw[i], i);
         for c in &cuts[i] {
-            pieces.push(Piece { a: cur_p, b: c.2, a_id: cur_id, b_id: c.1, arc: arc[i] });
+            add(Piece { a: cur_p, b: c.2, a_id: cur_id, b_id: c.1, arc: arc[i] });
             cur_p = c.2;
             cur_id = c.1;
         }
         let end_idx = (i + 1) % n;
-        pieces.push(Piece { a: cur_p, b: raw[end_idx], a_id: cur_id, b_id: end_idx, arc: arc[i] });
+        add(Piece { a: cur_p, b: raw[end_idx], a_id: cur_id, b_id: end_idx, arc: arc[i] });
     }
     pieces
 }
@@ -1134,6 +1280,11 @@ impl<'a> SegmentGrid<'a> {
 
     /// Liegt irgendein Teil der Kontur näher als "limit" am Punkt?
     fn nearer_than(&self, px: f64, py: f64, limit: f64) -> bool {
+        self.near_from(&mut 0, px, py, limit)
+    }
+    /// Dasselbe, aber zuerst mit der Strecke `last`; die gefundene steht danach dort. Nebeneinander liegenden Punkten ist oft
+    /// dieselbe Strecke zu nah, und die Suche entfällt
+    fn near_from(&self, last: &mut usize, px: f64, py: f64, limit: f64) -> bool {
         let n = self.pts.len();
         // Nur der Teil des Suchkastens über der Kontur: Bei einer winzigen Form und einem großen Werkzeug wären es sonst
         // Milliarden leere Zellen, und das Programm hängt (Kreis Ø 0,1 mm um 49,9 mm nach innen).
@@ -1150,6 +1301,9 @@ impl<'a> SegmentGrid<'a> {
             let (d2, l2) = (dx * dx + dy * dy, limit * limit);
             d2 < l2 * (1.0 + 1e-9) && (d2 < l2 * (1.0 - 1e-9) || hypot2(dx, dy) < limit)
         };
+        if *last < n && near(*last) {
+            return true;
+        }
         let [x0, x1, _, _] = self.cells(lo, hi);
         // von der Spalte des Punktes nach außen: Liegt etwas zu nah, dann meist dort. Je Spalte nur die Zeilen im Kreis
         let mid = (((px / s).floor() - self.first[0]).clamp(-1.0, self.nx as f64) as i64).clamp(x0, x1.max(x0));
@@ -1166,7 +1320,8 @@ impl<'a> SegmentGrid<'a> {
                 }
                 let half = if side > 0.0 { (limit * limit - side * side).sqrt() } else { limit } + air;
                 let [_, _, y0, y1] = self.cells([px, py - half], [px, py + half]);
-                if self.column(x, y0, y1).iter().any(|&i| near(i as usize)) {
+                if let Some(&i) = self.column(x, y0, y1).iter().find(|&&i| near(i as usize)) {
+                    *last = i as usize;
                     return true;
                 }
             }
@@ -1256,6 +1411,65 @@ mod tests {
         let q = no_spikes(&[[0.0, 0.0], [10.0, 0.0], [10.0, 5.0], [10.01, 5.0], [10.0, 5.0 + 1e-6], [10.0, 10.0], [0.0, 10.0]], 0.02);
         assert_eq!(q.iter().map(|p| p[0]).fold(0.0, f64::max), 10.0);
         assert_eq!(no_spikes(&[[0.0, 0.0], [50.0, 1.0], [0.0, 2.0], [-5.0, 1.0]], 0.02).len(), 4);
+    }
+
+    /// the middle of fine circles, gears and stars, where hundreds of circles around the corners meet almost in one point: this took
+    /// half a minute per ring, now the line at exactly this distance is followed
+    #[test]
+    fn a_crowded_centre_is_finished_at_once() {
+        let round = |n: usize, r: &dyn Fn(f64) -> f64| -> Vec<P> {
+            (0..n).map(|i| i as f64 / n as f64 * std::f64::consts::TAU).map(|a| [50.0 + r(a) * a.cos(), 40.0 + r(a) * a.sin()]).collect()
+        };
+        let circle = round(1000, &|_| 20.0);
+        let inner = 20.0 * (std::f64::consts::PI / 1000.0).cos();
+        assert!(crowded(&circle, -19.0) && !crowded(&circle, -0.1) && !crowded(&circle[..120], -19.0), "small shapes keep the old way");
+        assert!(offset_polygon(&circle, -(inner + 1e-7), 0.01).is_empty(), "the tool is a hair too big");
+        assert!(offset_polygon(&circle, -(inner + 1.0), 0.01).is_empty());
+        for rest in [2.0, 0.02] {
+            let (l, e) = (level_offset(&circle, rest - inner, 0.01).unwrap(), rest * rest * std::f64::consts::PI);
+            // the ring is simplified by a thousandth of a millimetre, so its edge may be off by that much
+            let off = (polygon_area(&l[0]) - e).abs() / (rest * std::f64::consts::TAU);
+            assert!(l.len() == 1 && off < 0.0012, "{rest}: {} {} {off}", l.len(), polygon_area(&l[0]));
+        }
+        // ein Stern mit 90 Spitzen: dort fehlte dem ersten Versuch ein Stück, und die Flächen-Rechnung gab nach 12 s auf
+        let star = round(1000, &|a| 62.0 * (0.75 + 0.2 * (90.0 * a).sin()));
+        let mut last = f64::MAX;
+        for k in 20..32 {
+            let now: f64 = offset_polygon(&star, -(1.5 + 1.2 * k as f64), 0.01).iter().map(|l| polygon_area(l)).sum();
+            assert!(now < last || (now == 0.0 && last == 0.0), "{k}: every ring is smaller than the one before: {last} {now}");
+            last = now;
+        }
+        assert_eq!(last, 0.0);
+    }
+
+    /// leaving out the crossings that only border dropped pieces does not change a single kept piece
+    #[test]
+    fn trimmed_crossings_keep_the_same_pieces() {
+        let n = 560;
+        let pts: Vec<P> = (0..n).map(|i| i as f64 / n as f64 * std::f64::consts::TAU).map(|a| [50.0 + 20.0 * a.cos(), 40.0 + 19.99 * a.sin()]).collect();
+        let d = -19.9;
+        let (raw, arc) = build_raw_offset(&pts, d, 0.01);
+        let (grid, limit) = (SegmentGrid::new(&pts), -d * (1.0 - 1e-9) - 1e-9);
+        let keep = |p: &Piece| !grid.nearer_than((p.a[0] + p.b[0]) / 2.0, (p.a[1] + p.b[1]) / 2.0, limit);
+        let plain = split_at_intersections(&raw, &arc, &|_, _, _| false, keep);
+        let quick = split_at_intersections(&raw, &arc, &|m, half, _| grid.nearer_than(m[0], m[1], limit - half - 1e-5), keep);
+        assert!(plain.len() > 100 && raw.len() > TRIM, "{} {}", plain.len(), raw.len());
+        assert!(plain.len() == quick.len() && plain.iter().zip(&quick).all(|(x, y)| x.a == y.a && x.b == y.b && x.arc == y.arc));
+    }
+
+    /// outside, inside, with the corners the other way round: the same area as the normal way, and never nearer to the edge
+    #[test]
+    fn the_line_at_one_distance_is_the_offset() {
+        let l_shape = vec![[0.0, 0.0], [30.0, 0.0], [30.0, 12.0], [14.0, 12.0], [14.0, 25.0], [0.0, 25.0]];
+        for pts in [l_shape.clone(), l_shape.iter().rev().copied().collect()] {
+            for d in [-5.9, -3.0, -0.5, 0.5, 4.0] {
+                let (a, b) = (offset_polygon(&pts, d, 0.01), level_offset(&pts, d, 0.01).unwrap());
+                let sum = |l: &[Vec<P>]| l.iter().map(|r| polygon_area(r)).sum::<f64>();
+                assert!(a.len() == b.len() && (sum(&a) - sum(&b)).abs() < 0.5, "{d}: {} {} / {} {}", a.len(), sum(&a), b.len(), sum(&b));
+                let grid = SegmentGrid::new(&pts);
+                assert!(b.iter().flatten().all(|p| (grid.distance(p[0], p[1]) - d.abs()).abs() < 1e-5), "{d}: every point has this distance");
+            }
+        }
     }
 
     #[test]
@@ -1459,7 +1673,7 @@ mod tests {
                 pts.reverse();
             }
             let (raw, arc) = build_raw_offset(&pts, d, 0.05);
-            let all = split_at_intersections(&raw, &arc);
+            let all = split_at_intersections(&raw, &arc, &|_, _, _| false, |_| true);
             let grid = SegmentGrid::new(&pts);
             for part in [1.0, 0.98, 0.6] {
                 let kept: Vec<Piece> = all.iter().filter(|p| !grid.nearer_than((p.a[0] + p.b[0]) / 2.0, (p.a[1] + p.b[1]) / 2.0, d.abs() * part - 1e-6)).cloned().collect();

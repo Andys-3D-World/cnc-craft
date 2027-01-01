@@ -377,11 +377,10 @@ pub fn vcarve_paths(loops: &[Vec<P>], o: &VOptions) -> (Vec<VPath>, bool) {
         }
     }
     let base_grid = Grid::new(segs_of(&clean), 2.0);
-    let base_seen = std::cell::RefCell::new((vec![0u32; base_grid.segs.len()], 0u32, Vec::<usize>::new()));
-    // kleinster Abstand zu allen Konturen (nur Kanten in der Nähe; weiter weg ist sicher > lim)
-    let dist = |p: P, lim: f64| -> f64 {
-        let mut st = base_seen.borrow_mut();
-        let (seen, tag, near) = &mut *st;
+    // kleinster Abstand zu allen Konturen (nur Kanten in der Nähe; weiter weg ist sicher > lim). `st` = Merkzettel der Suche
+    type Notes = (Vec<u32>, u32, Vec<usize>);
+    let dist = |st: &mut Notes, p: P, lim: f64| -> f64 {
+        let (seen, tag, near) = st;
         *tag += 1;
         base_grid.near(p, p, lim + 0.01, seen, *tag, near);
         let mut m = f64::INFINITY;
@@ -398,7 +397,6 @@ pub fn vcarve_paths(loops: &[Vec<P>], o: &VOptions) -> (Vec<VPath>, bool) {
     let mut flat = false;
     let mut d = tip_r + step * 0.5;
     let d_end = if o.outside { mn(d_flat, o.outside_limit.unwrap_or(d_flat)) } else { o.flat_limit.map_or(f64::INFINITY, |l| d_flat + mx(0.0, l)) };
-    let mut guard = 0;
     // Ring im Abstand d: Konturen in die Fläche hinein verschoben und auf das Stück gekürzt, das d von allen Konturen weg ist
     let ring_at = |d: f64| -> Vec<Piece> {
         let mut rings: Vec<Vec<P>> = Vec::new();
@@ -421,7 +419,8 @@ pub fn vcarve_paths(loops: &[Vec<P>], o: &VOptions) -> (Vec<VPath>, bool) {
         }
         let ring_grid = Grid::new(segs_of(&rings), mx(0.5, d));
         let tol = mn(step * 0.3, 0.05);
-        let keep = |p: P| inside_all(p[0], p[1], &clean) != o.outside && dist(p, d) >= d - tol;
+        let notes = std::cell::RefCell::new((vec![0u32; base_grid.segs.len()], 0u32, Vec::new()));
+        let keep = |p: P| inside_all(p[0], p[1], &clean) != o.outside && dist(&mut notes.borrow_mut(), p, d) >= d - tol;
         let mut seen = vec![0u32; ring_grid.segs.len()];
         let mut tag = 0u32;
         let mut clipped: Vec<Piece> = Vec::new();
@@ -435,12 +434,17 @@ pub fn vcarve_paths(loops: &[Vec<P>], o: &VOptions) -> (Vec<VPath>, bool) {
         let zone: Vec<(Vec<P>, bool)> = ring_at(d_flat + mx(0.0, l - CLEAR_OVERLAP)).into_iter().map(|k| (k.pts, k.closed)).collect();
         Reach::new(&zone, mx(0.0, l - 2.0 * CLEAR_OVERLAP))
     });
-    while guard < 4000 && d <= d_end + 1e-9 {
-        guard += 1;
-        let kept = ring_at(d);
-        if kept.is_empty() {
+    let mut ds: Vec<f64> = Vec::new();
+    while ds.len() < 4000 && d <= d_end + 1e-9 {
+        ds.push(d);
+        d += if d >= d_flat { floor_step } else { step };
+        if d > ext * 4.0 + 1000.0 {
             break;
         }
+    }
+    // die Ringe hängen nicht voneinander ab; beim ersten leeren ist Schluss
+    let rings = crate::par::until(ds.len(), |i| Some(ring_at(ds[i])).filter(|r| !r.is_empty()));
+    for (kept, d) in rings.into_iter().zip(ds) {
         let depth = mn(max_d, depth_at(d));
         if depth >= max_d - 1e-6 && d > d_flat + 1e-6 {
             flat = true;
@@ -456,10 +460,6 @@ pub fn vcarve_paths(loops: &[Vec<P>], o: &VOptions) -> (Vec<VPath>, bool) {
                     paths.push(VPath { pts, closed, z: -depth, d });
                 }
             }
-        }
-        d += if d >= d_flat { floor_step } else { step };
-        if d > ext * 4.0 + 1000.0 {
-            break;
         }
     }
     (paths, flat)

@@ -98,6 +98,8 @@ mod generators;
 mod geargen;
 #[path = "../../core/src/ringgear.rs"]
 mod ringgear;
+#[path = "../../core/src/levelline.rs"]
+mod levelline;
 #[path = "../../core/src/polyoffset.rs"]
 #[allow(dead_code)]
 mod polyoffset;

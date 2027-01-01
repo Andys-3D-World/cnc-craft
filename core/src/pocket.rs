@@ -204,9 +204,8 @@ pub fn pocket_paths(outer: &[P], islands: &[Vec<P>], r: f64, step: f64, strategy
         rough.extend(adaptive_paths(outer, islands, r, &z.wall, &z.isl));
     } else if strategy == "spiral" {
         // Ringe immer weiter nach innen (bzw. um die Inseln nach außen), bis nichts mehr übrig ist
-        let mut levels: Vec<Vec<PocketPath>> = Vec::new();
-        for k in 1..2000 {
-            let d = r + k as f64 * step;
+        let levels = crate::par::until(1999, |k| {
+            let d = r + (k + 1) as f64 * step;
             let mut kept = Vec::new();
             for g in offset_polygon(outer, -d, 0.01).into_iter().map(|l| orient_loop(l, true, dir)) {
                 kept.extend(clip(&g, true, &edges, &allowed));
@@ -223,11 +222,8 @@ pub fn pocket_paths(outer: &[P], islands: &[Vec<P>], r: f64, step: f64, strategy
                     }
                 }
             }
-            if kept.is_empty() {
-                break;
-            }
-            levels.push(kept);
-        }
+            (!kept.is_empty()).then_some(kept)
+        });
         // von innen nach außen
         for l in levels.into_iter().rev() {
             rough.extend(l);
@@ -557,20 +553,16 @@ pub fn adaptive_paths(outer: &[P], islands: &[Vec<P>], r: f64, wall: &[Vec<P>], 
     };
 
     // ---- Ringe von innen nach außen (wie „Kontur“, nur umgekehrt) ----
-    let mut levels: Vec<Vec<PocketPath>> = Vec::new();
-    for k in 1..4000 {
-        let d = r + k as f64 * s;
+    let mut levels = crate::par::until(3999, |k| {
+        let d = r + (k + 1) as f64 * s;
         let w = offset_polygon(outer, -d, 0.01);
         if w.is_empty() {
-            break;
+            return None;
         }
         let z = Zone { wall: w, isl: islands.iter().flat_map(|i| offset_polygon(i, d, 0.01)).collect() };
         let kept = z.finish();
-        if kept.is_empty() {
-            break;
-        }
-        levels.push(kept);
-    }
+        (!kept.is_empty()).then_some(kept)
+    });
     levels.reverse();
 
     let mut out: Vec<PocketPath> = Vec::new();

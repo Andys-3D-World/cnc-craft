@@ -712,6 +712,39 @@ pub struct RapidPlanner {
     ext: [f64; 4],
 }
 
+/// Geht die Strecke p-q sicher an diesem Rahmen vorbei (kleinstes X, Y, größtes X, Y)? Entweder liegt ihr eigener Rahmen daneben
+/// oder alle vier Ecken auf derselben Seite der Linie
+fn beside(p: P, q: P, b: [f64; 4]) -> bool {
+    if mx(p[0], q[0]) < b[0] || mn(p[0], q[0]) > b[2] || mx(p[1], q[1]) < b[1] || mn(p[1], q[1]) > b[3] {
+        return true;
+    }
+    let (dx, dy) = (q[0] - p[0], q[1] - p[1]);
+    let side = |x: f64, y: f64| dx * (y - p[1]) - dy * (x - p[0]);
+    let (m, half) = (side((b[0] + b[2]) / 2.0, (b[1] + b[3]) / 2.0), (dx.abs() * (b[3] - b[1]) + dy.abs() * (b[2] - b[0])) / 2.0);
+    // ein Tausendstel mm Luft, damit die letzten Stellen nichts ausmachen
+    m.abs() > half + 1e-3 * (dx.abs() + dy.abs())
+}
+/// Hindernisse in Gruppen mit einem gemeinsamen Rahmen. Nacheinander geschnittene Teile liegen meist nebeneinander: Ist der Rahmen
+/// weit weg, sind es alle darin
+struct Groups<'a> {
+    list: Vec<&'a Obstacle>,
+    /// je 32 Hindernisse: kleinstes X, Y, größtes X, Y
+    boxes: Vec<[f64; 4]>,
+}
+impl<'a> Groups<'a> {
+    fn new(list: Vec<&'a Obstacle>) -> Self {
+        let boxes = list
+            .chunks(32)
+            .map(|c| c.iter().fold([f64::INFINITY, f64::INFINITY, f64::NEG_INFINITY, f64::NEG_INFINITY], |b, o| [mn(b[0], o.x0), mn(b[1], o.y0), mx(b[2], o.x1), mx(b[3], o.y1)]))
+            .collect();
+        Groups { list, boxes }
+    }
+    /// Trifft `test` auf ein Hindernis zu, an dem die Strecke p-q nicht sicher vorbeigeht?
+    fn any(&self, p: P, q: P, test: impl Fn(&Obstacle) -> bool) -> bool {
+        self.list.chunks(32).zip(&self.boxes).any(|(c, b)| !beside(p, q, *b) && c.iter().any(|o| !beside(p, q, [o.x0, o.y0, o.x1, o.y1]) && test(o)))
+    }
+}
+
 fn in_box(p: P, o: &Obstacle) -> bool {
     p[0] >= o.x0 && p[0] <= o.x1 && p[1] >= o.y0 && p[1] <= o.y1
 }
@@ -864,11 +897,11 @@ impl RapidPlanner {
             return vec![];
         }
         // Konturen, in denen Start oder Ziel liegt, kann man nicht umfahren
-        let active: Vec<&Obstacle> = self.obs.iter().filter(|o| !strictly_inside(a, o) && !strictly_inside(b, o)).collect();
-        if !active.iter().any(|o| crosses(a, b, o)) {
+        let active = Groups::new(self.obs.iter().filter(|o| !strictly_inside(a, o) && !strictly_inside(b, o)).collect());
+        let free = |p: P, q: P| !active.any(p, q, |o| crosses(p, q, o));
+        if free(a, b) {
             return vec![];
         }
-        let free = |p: P, q: P| !active.iter().any(|o| crosses(p, q, o));
         let mut path = a_star(&self.nodes(a, b, &active, None), &free);
         let lim = self.limits(a, b);
         if let (Some(p), Some(lim)) = (&path, lim) {
@@ -895,10 +928,10 @@ impl RapidPlanner {
     }
 
     /// Start, Ziel und die Rahmen-Ecken aller Hindernisse; mit `bed` jede Ecke auf die Fläche zurückgezogen
-    fn nodes(&self, a: P, b: P, active: &[&Obstacle], bed: Option<[f64; 4]>) -> Vec<P> {
+    fn nodes(&self, a: P, b: P, active: &Groups, bed: Option<[f64; 4]>) -> Vec<P> {
         let m = self.margin;
         let mut nodes: Vec<P> = vec![a, b];
-        for o in active {
+        for o in &active.list {
             for corner in [[o.x0 - m, o.y0 - m], [o.x1 + m, o.y0 - m], [o.x1 + m, o.y1 + m], [o.x0 - m, o.y1 + m]] {
                 let mut c = corner;
                 if let Some(bed) = bed {
@@ -909,7 +942,7 @@ impl RapidPlanner {
                     }
                 }
                 // Ecken, die selbst in einem Teil liegen, taugen nicht als Umweg
-                if !active.iter().any(|q| in_box(c, q) && point_in_poly(c[0], c[1], &q.poly)) {
+                if !active.any(c, c, |q| in_box(c, q) && point_in_poly(c[0], c[1], &q.poly)) {
                     nodes.push(c);
                 }
             }
@@ -1615,6 +1648,25 @@ mod tests {
         assert_eq!(pl.route([0.0, 50.0], [100.0, 50.0]), vec![[37.0, 37.0], [63.0, 37.0]]);
         assert!(pl.route([0.0, 0.0], [100.0, 0.0]).is_empty(), "nothing in the way");
         assert!(pl.route([50.0, 50.0], [100.0, 50.0]).is_empty(), "a start inside the part cannot be avoided");
+    }
+
+    /// with 200 parts cut already: looking in groups finds the same parts in the way as looking at every single one
+    #[test]
+    fn groups_find_every_obstacle() {
+        let mut pl = RapidPlanner::new(3.0, None);
+        for i in 0..200 {
+            let (x, y) = ((i * 37 % 200) as f64 * 5.0, (i * 53 % 190) as f64 * 5.0);
+            pl.add_cut(&square(x, y, x + 3.0 + (i % 7) as f64, y + 4.0));
+        }
+        let all = Groups::new(pl.obs.iter().collect());
+        let (mut hit, mut free) = (0, 0);
+        for k in 0..4000 {
+            let (p, q) = ([(k * 71 % 1009) as f64, (k * 31 % 997) as f64], [(k * 71 % 1009) as f64 + (k % 90) as f64, (k * 31 % 997) as f64 - (k % 70) as f64]);
+            let want = pl.obs.iter().any(|o| crosses(p, q, o));
+            assert_eq!(all.any(p, q, |o| crosses(p, q, o)), want, "{p:?} {q:?}");
+            if want { hit += 1 } else { free += 1 }
+        }
+        assert!(hit > 300 && free > 300, "{hit} {free}");
     }
 
     /// Vergleich mit laserCam.ts: Fälle aus der Vorschau (siehe tests/fixtures/README.md) – G-Code Zeile für Zeile
