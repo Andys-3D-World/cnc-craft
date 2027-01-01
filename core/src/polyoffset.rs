@@ -52,13 +52,17 @@ pub fn offset_polygon(polygon: &[P], d: f64, arc_tol: f64) -> Vec<Vec<P>> {
         return res;
     }
     let res = offset_once(polygon, d, arc_tol);
-    if d.abs() < 1e-9 || (!res.is_empty() && complete(polygon, d, arc_tol, &res)) {
+    if d.abs() < 1e-9 {
         return res;
+    }
+    if !res.is_empty() && complete(polygon, d, arc_tol, &res) {
+        return without_doubles(polygon, d, arc_tol, res);
     }
     let mut again = offset_again(polygon, d, arc_tol, !res.is_empty());
     if again.is_empty() {
         again = res;
     }
+    again = without_doubles(polygon, d, arc_tol, again);
     slow_keep(polygon, d, arc_tol, &again);
     again
 }
@@ -70,7 +74,111 @@ pub fn offset_quick(polygon: &[P], d: f64, arc_tol: f64) -> Option<Vec<Vec<P>>> 
     let b = polygon.iter().fold([f64::MAX, f64::MAX, f64::MIN, f64::MIN], |b, q| [mn(b[0], q[0]), mn(b[1], q[1]), mx(b[2], q[0]), mx(b[3], q[1])]);
     // so schmal, dass nichts übrig bleibt
     let gone = d < 0.0 && res.is_empty() && mn(b[2] - b[0], b[3] - b[1]) <= -2.0 * d;
-    (gone || d.abs() < 1e-9 || (!res.is_empty() && complete(polygon, d, arc_tol, &res))).then_some(res)
+    if gone || d.abs() < 1e-9 {
+        return Some(res);
+    }
+    (!res.is_empty() && complete(polygon, d, arc_tol, &res)).then(|| without_doubles(polygon, d, arc_tol, res))
+}
+
+/// So nah neben einer größeren Bahn (in Bogen-Toleranzen) ist ein Ring überflüssig
+const BESIDE: f64 = 3.0;
+/// Zittrige Umrisse (nachgezeichnete Bilder) lassen neben der richtigen Bahn Reste übrig: Eingefügte Bögen dürfen etwas zu nah am
+/// Rand liegen, und was davon nicht gebraucht wird, schließt sich zu haarfeinen Ringen. Selten läuft ein Ring auch mehrmals herum.
+/// Beides fällt weg, wenn es überall dicht neben einer Bahn liegt, die bleibt: Dort ist das Werkzeug ohnehin. Alles andere bleibt,
+/// wie es ist, auch die Reihenfolge. Fehlt danach etwas, gilt das Ergebnis von vorher
+fn without_doubles(polygon: &[P], d: f64, arc_tol: f64, rings: Vec<Vec<P>>) -> Vec<Vec<P>> {
+    let near = BESIDE * arc_tol;
+    let once: Vec<Option<Vec<P>>> = rings.iter().map(|r| one_round(r, near)).collect();
+    let cut = once.iter().any(Option::is_some);
+    if rings.len() < 2 && !cut {
+        return rings;
+    }
+    let list: Vec<&[P]> = rings.iter().zip(&once).map(|(r, o)| o.as_deref().unwrap_or(r)).collect();
+    // die größten zuerst: Nur neben einem größeren fällt ein Ring weg
+    let mut order: Vec<(f64, usize)> = list.iter().enumerate().map(|(i, r)| (polygon_area(r), i)).collect();
+    order.sort_by(|a, b| b.0.total_cmp(&a.0));
+    let mut kept: Vec<(&[P], [f64; 4])> = Vec::with_capacity(list.len());
+    let mut keep = vec![true; list.len()];
+    for (_, i) in order {
+        if beside(list[i], &kept, near) {
+            keep[i] = false;
+        } else {
+            kept.push((list[i], around(list[i], near)));
+        }
+    }
+    if !cut && keep.iter().all(|k| *k) {
+        return rings;
+    }
+    let out: Vec<Vec<P>> = list.iter().zip(keep).filter(|(_, k)| *k).map(|(r, _)| r.to_vec()).collect();
+    if complete(polygon, d, arc_tol, &out) {
+        out
+    } else {
+        rings
+    }
+}
+/// Kasten um alle Punkte, rundherum `more` größer
+fn around(r: &[P], more: f64) -> [f64; 4] {
+    let b = r.iter().fold([f64::MAX, f64::MAX, f64::MIN, f64::MIN], |b, q| [mn(b[0], q[0]), mn(b[1], q[1]), mx(b[2], q[0]), mx(b[3], q[1])]);
+    [b[0] - more, b[1] - more, b[2] + more, b[3] + more]
+}
+/// Liegt die geschlossene Linie `r` überall höchstens `near` neben einer der anderen (je mit Kasten aus `around`)?
+fn beside(r: &[P], others: &[(&[P], [f64; 4])], near: f64) -> bool {
+    let close = |p: P| {
+        others.iter().any(|(o, b)| {
+            p[0] >= b[0] && p[1] >= b[1] && p[0] <= b[2] && p[1] <= b[3] && (0..o.len()).any(|k| seg_dist(p[0], p[1], o[k], o[(k + 1) % o.len()]) <= near)
+        })
+    };
+    !others.is_empty()
+        && (0..r.len()).all(|i| {
+            let (a, b) = (r[i], r[(i + 1) % r.len()]);
+            // auch zwischen den Ecken nachsehen
+            let n = (hypot2(b[0] - a[0], b[1] - a[1]) / (10.0 * near)).ceil().clamp(1.0, 1e5) as usize;
+            (0..n).all(|k| {
+                let t = k as f64 / n as f64;
+                close([a[0] + (b[0] - a[0]) * t, a[1] + (b[1] - a[1]) * t])
+            })
+        })
+}
+/// Wie oft läuft der Ring herum? Gezählt neben der längsten Strecke jedes Drittels, ein Stück links davon (innen)
+fn rounds(r: &[P], inside: f64) -> i32 {
+    let n = r.len();
+    let end = |i: usize| r[(i + 1) % n];
+    let long = |i: usize| (end(i)[0] - r[i][0]).powi(2) + (end(i)[1] - r[i][1]).powi(2);
+    (0..3)
+        .filter_map(|k| (k * n / 3..(k + 1) * n / 3).max_by(|&i, &j| long(i).total_cmp(&long(j))))
+        .filter(|&i| long(i) > 1e-12)
+        .map(|i| {
+            let (a, b, l) = (r[i], end(i), long(i).sqrt());
+            let (x, y) = ((a[0] + b[0]) / 2.0 - (b[1] - a[1]) / l * inside, (a[1] + b[1]) / 2.0 + (b[0] - a[0]) / l * inside);
+            (0..n)
+                .filter(|&k| (r[k][1] > y) != (end(k)[1] > y) && r[k][0] + (end(k)[0] - r[k][0]) * (y - r[k][1]) / (end(k)[1] - r[k][1]) > x)
+                .map(|k| if end(k)[1] > r[k][1] { 1 } else { -1 })
+                .sum()
+        })
+        .max()
+        .unwrap_or(0)
+}
+/// Läuft ein Ring mehrmals (fast) denselben Weg herum: nur die erste Runde. None: Er läuft nur einmal, oder die Runden liegen
+/// nicht dicht genug nebeneinander
+fn one_round(r: &[P], near: f64) -> Option<Vec<P>> {
+    if rounds(r, 2.0 * near) < 2 {
+        return None;
+    }
+    let n = r.len();
+    // Der Anfang kann selbst auf einem Zacken liegen, an dem die nächste Runde nicht vorbeikommt: dann woanders anfangen
+    (0..12).map(|k| k * n / 12).find_map(|s| {
+        let turned: Vec<P> = r[s..].iter().chain(&r[..s]).copied().collect();
+        let (p, mut away) = (turned[0], false);
+        (1..n - 1).find_map(|j| {
+            let (a, b) = (turned[j], turned[j + 1]);
+            away |= hypot2(a[0] - p[0], a[1] - p[1]) > 10.0 * near;
+            if !away || seg_dist(p[0], p[1], a, b) > near {
+                return None;
+            }
+            let first = &turned[..=j];
+            (polygon_area(first) > 0.0 && rounds(first, 2.0 * near) == 1 && beside(&turned[j + 1..], &[(first, around(first, near))], near)).then(|| first.to_vec())
+        })
+    })
 }
 
 /// Linien quer durch die Form, an denen `complete` nachmisst
@@ -1057,6 +1165,10 @@ fn on_a_loop(pieces: &[Piece], used: &[bool], by_start: &ByStart, grid: Option<&
     keep
 }
 
+/// Nach so vielen vergeblichen Schritten (und 100 je Stück) hört das Verbinden auf. Die richtigen Bahnen sind dann längst gefunden;
+/// übrig sind Tausende kurze Reste eines zittrigen Umrisses, die sich nicht schließen und jeden Weg probieren ließen (Minuten).
+/// Fehlt doch etwas, merkt es `complete`
+const VAIN: usize = 2_000_000;
 /// Behaltene Stücke wieder zu geschlossenen Konturen verbinden.
 /// tol: liegen zwei Kreuzungspunkte fast aufeinander, fällt das winzige Stück dazwischen weg – dann darf am
 /// nächsten Stück weitergemacht werden, das höchstens tol entfernt beginnt.
@@ -1067,6 +1179,7 @@ fn chain_pieces(pieces: &[Piece], tol: f64) -> Vec<Vec<P>> {
     let mut may_close: Option<Vec<bool>> = None;
     // Schritte auf gescheiterten Wegen und ob seit dem letzten Aussortieren eine Kontur fertig wurde
     let (mut lost, mut newer) = (0usize, false);
+    let mut vain = 0usize;
     let mut used = vec![false; pieces.len()];
     let mut loops: Vec<Vec<P>> = Vec::new();
 
@@ -1083,6 +1196,7 @@ fn chain_pieces(pieces: &[Piece], tol: f64) -> Vec<Vec<P>> {
         let mut cur: Option<usize> = Some(s);
         let mut alts: Vec<usize> = Vec::new();
         let mut back = 0;
+        let mut steps = 0;
         let mut ok = false;
         loop {
             if let Some(c) = cur.filter(|&c| !used[c]) {
@@ -1091,6 +1205,7 @@ fn chain_pieces(pieces: &[Piece], tol: f64) -> Vec<Vec<P>> {
                     g.take(c);
                 }
                 walk.push((c, std::mem::take(&mut alts)));
+                steps += 1;
                 let (end_id, end_p) = (pieces[c].b_id, pieces[c].b);
                 if end_id == start_id {
                     ok = true;
@@ -1143,6 +1258,10 @@ fn chain_pieces(pieces: &[Piece], tol: f64) -> Vec<Vec<P>> {
                 if let Some(g) = &mut grid {
                     g.give(*c);
                 }
+            }
+            vain += steps;
+            if vain > VAIN + 100 * pieces.len() {
+                break;
             }
             // einmal nach dem ersten gescheiterten Weg, danach wieder, wenn sich bei vielen gescheiterten Wegen etwas geändert hat
             lost += walk.len();
@@ -1443,6 +1562,80 @@ mod tests {
     }
 
     /// leaving out the crossings that only border dropped pieces does not change a single kept piece
+    /// An ellipse drawn with 1000 points that all shake a little, like the outline of a traced picture
+    fn shaky(points: usize, by: f64, seed: u64) -> Vec<P> {
+        let mut x = seed;
+        let mut r = || {
+            x ^= x << 13;
+            x ^= x >> 7;
+            x ^= x << 17;
+            (x % 20_001) as f64 / 10_000.0 - 1.0
+        };
+        (0..points)
+            .map(|i| {
+                let a = i as f64 / points as f64 * std::f64::consts::TAU;
+                [100.0 + 40.0 * a.cos() + by * r(), 70.0 + 33.0 * a.sin() + by * r()]
+            })
+            .collect()
+    }
+
+    /// Next to the real path there were up to dozens of rings as thin as a hair: the machine lifted and plunged for each of them
+    #[test]
+    fn a_shaky_outline_gives_one_path() {
+        let mut before = 0;
+        for (k, by) in [0.002, 0.01, 0.03, 0.01, 0.03].into_iter().enumerate() {
+            let p = shaky(1000, by, 77 + k as u64);
+            for d in [-15.9, -8.7, 8.0] {
+                before += offset_once(&p, d, 0.01).len();
+                let l = offset_polygon(&p, d, 0.01);
+                assert_eq!(l.len(), 1, "{by} {d}");
+                // an ellipse at this distance: all the way round, and only once
+                assert!(complete(&p, d, 0.01, &l) && rounds(&l[0], 0.06) == 1, "{by} {d}");
+            }
+        }
+        assert!(before > 40, "{before}: the rings this test is about are not there any more");
+    }
+
+    #[test]
+    fn only_rings_right_beside_a_larger_one_go() {
+        let at = |x: f64, y: f64, w: f64, h: f64| vec![[x, y], [x + w, y], [x + w, y + h], [x, y + h]];
+        // Not the result of a real outline: with a tool this thin everything is allowed to be missing
+        let tidy = |rings: &[Vec<P>]| without_doubles(&[[0.0, 0.0], [1e-9, 0.0], [0.0, 1e-9]], -1e-3, 0.01, rings.to_vec());
+        let (big, other) = (at(0.0, 0.0, 50.0, 30.0), at(50.2, 0.0, 4.0, 30.0));
+        // as thin as the others, but 0.1 mm away: there the tool has not been
+        let apart = at(10.0, 30.1, 3.0, 0.004);
+        let hair = at(20.0, 30.01, 3.0, 0.004);
+        // starts beside the large ring and leads away from it
+        let away = at(50.01, 10.0, 0.5, 0.004);
+        assert_eq!(tidy(&[hair.clone(), big.clone(), apart.clone(), other.clone(), away.clone()]), vec![big.clone(), apart, other, away]);
+        assert_eq!(tidy(&[hair.clone()]), vec![hair.clone()], "alone it is the path");
+        assert_eq!(tidy(&[hair.clone(), hair.clone()]).len(), 1);
+    }
+
+    #[test]
+    fn a_path_goes_round_only_once() {
+        let round = |by: f64| -> Vec<P> { (0..90).map(|i| (i as f64 * 4.0).to_radians()).map(|a| [(20.0 + by) * a.cos(), (12.0 + by) * a.sin()]).collect() };
+        let twice = [round(0.0), round(0.01)].concat();
+        assert_eq!((rounds(&round(0.0), 0.06), rounds(&twice, 0.06)), (1, 2));
+        assert_eq!(one_round(&round(0.0), 0.03), None);
+        let l = one_round(&twice, 0.03).unwrap();
+        assert!((89..=91).contains(&l.len()) && rounds(&l, 0.06) == 1, "{}", l.len());
+        // rounds that are further apart than that are a path of their own
+        assert_eq!(one_round(&[round(0.0), round(1.0)].concat(), 0.03), None);
+    }
+
+    /// Thousands of short leftovers that do not join: every start tried every way, for minutes
+    #[test]
+    fn hopeless_leftovers_do_not_take_minutes() {
+        let t = std::time::Instant::now();
+        for (by, d, tol) in [(0.01, 10.666, 0.02), (0.01, 11.838, 0.01), (0.002, -10.558, 0.01)] {
+            let p = shaky(1000, by, 5);
+            let l = offset_polygon(&p, d, tol);
+            assert!(!l.is_empty() && complete(&p, d, tol, &l), "{d}");
+        }
+        assert!(t.elapsed().as_secs() < 60);
+    }
+
     #[test]
     fn trimmed_crossings_keep_the_same_pieces() {
         let n = 560;
