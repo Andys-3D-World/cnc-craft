@@ -19,7 +19,7 @@ use crate::theme::{BG_INPUT, MUTED, TEXT};
 use crate::App;
 use eframe::egui::{self, pos2, vec2, Align2, Color32, Rect, RichText, Sense, Stroke, StrokeKind};
 use serde_json::{json, Value};
-use std::cell::RefCell;
+use std::cell::{OnceCell, RefCell};
 use std::time::{Duration, Instant};
 
 /// so lange gelten die gelesenen Einstellungen (wie rpanel.rs)
@@ -50,8 +50,15 @@ struct Cache {
     sig: (usize, usize, usize),
     post: PostSetting,
     checklist: bool,
+    /// worauf die Übersicht beruht: Stand der Zeichnung, Werkzeuge, das gewählte, Reihenfolge von Hand, Sprache
+    ground: (u64, Vec<Value>, Option<usize>, Vec<Value>, String),
+    /// erst gerechnet, wenn sie jemand zeigt (bei 50.000 Formen 0,3 s), und behalten, solange `ground` gilt
+    parts: OnceCell<Parts>,
+}
+
+/// Übersicht samt Werkzeugen und Formen, wie sie dafür gerechnet wurden (Klick auf eine Zeile)
+struct Parts {
     summary: Summary,
-    /// Werkzeuge und Formen wie für die Übersicht (Klick auf eine Zeile)
     tools: Vec<Value>,
     active: Option<usize>,
     bed: Vec<Value>,
@@ -159,12 +166,23 @@ impl App {
             let mut c = c.borrow_mut();
             if !c.as_ref().is_some_and(|x| x.sig == sig && x.at.elapsed() < RELOAD) {
                 let st = Settings::load();
-                let (tools, active, bed, order) = Job { project: &self.project, settings: &st, tx: &self.tx, grbl: None }.tool_library_order();
-                let summary = summary(&tools, active, &bed, &order, &self.tx);
+                let l = Job { project: &self.project, settings: &st, tx: &self.tx, grbl: None }.lists();
+                let ground = (self.project.beds.rev(), l.tools, l.tool, l.tool_order, self.tx.lang.clone());
+                let parts = c.take().filter(|x| x.sig == sig && x.ground == ground).map(|x| x.parts).unwrap_or_default();
                 let checklist = crate::run::checklist("mill", st.get(crate::run::CHECKLIST_KEY).as_deref()).is_some();
-                *c = Some(Cache { at: Instant::now(), sig, post: PostSetting::load(&st), checklist, summary, tools, active, bed });
+                *c = Some(Cache { at: Instant::now(), sig, post: PostSetting::load(&st), checklist, ground, parts });
             }
             f(c.as_ref().expect("cache"))
+        })
+    }
+
+    /// „Werkzeuge im Auftrag“
+    fn out_parts<R>(&self, f: impl FnOnce(&Parts) -> R) -> R {
+        self.out_cache(|c| {
+            f(c.parts.get_or_init(|| {
+                let (tools, active, bed, order) = Job { project: &self.project, settings: &Settings::load(), tx: &self.tx, grbl: None }.tool_library_order();
+                Parts { summary: summary(&tools, active, &bed, &order, &self.tx), tools, active, bed }
+            }))
         })
     }
 
@@ -340,7 +358,7 @@ impl App {
     }
 
     fn job_tools_body(&mut self, ui: &mut egui::Ui) {
-        let s = self.out_cache(|c| c.summary.clone());
+        let s = self.out_parts(|c| c.summary.clone());
         if s.rows.is_empty() {
             ui.label(RichText::new(&s.none).font(theme::font(9.2, W::Regular)).color(MUTED));
             return;
@@ -438,7 +456,7 @@ impl App {
 
     /// Alle Formen, die mit diesem Werkzeug gefräst werden (toolForShape), auswählen und zum Reiter „Objekt“ wechseln
     fn select_by_tool(&mut self, t: usize) {
-        let sel = self.out_cache(|c| {
+        let sel = self.out_parts(|c| {
             let lib = crate::milljob::Lib { list: &c.tools, len: c.tools.len(), active: c.active };
             c.bed.iter().enumerate().filter(|(_, s)| lib.for_shape(s) == Some(t)).map(|(i, _)| i).collect::<std::collections::BTreeSet<usize>>()
         });

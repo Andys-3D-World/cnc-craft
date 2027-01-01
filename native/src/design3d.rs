@@ -15,7 +15,7 @@
 //! sortiert statt Tiefenpuffer). Nur Anzeige und Bearbeitung der Formen – an die Maschine geht von hier nichts.
 use crate::project::{self, MM_TO_PX};
 use crate::settings::Settings;
-use crate::view2d::View;
+use crate::view2d::{paint_deep, Deep, View};
 use crate::{theme, App};
 use eframe::egui::{self, pos2, vec2, Align2, Color32, Key, Pos2, Rect, Sense, Stroke, StrokeKind, Vec2};
 use serde_json::Value;
@@ -317,9 +317,69 @@ pub struct D3 {
     /// Maus: 0 = nichts, 1 = drehen, 2 = verschieben
     pub drag: u8,
     pub scene: Scene,
-    key: String,
+    /// dieselben Wände, fertig zum Malen
+    sides: Sides,
+    /// Netz der Wände zu dieser Kamera und Fläche: bleibt, solange sich nichts bewegt
+    mesh: std::cell::RefCell<Option<(Cam, Rect, std::sync::Arc<egui::Mesh>)>>,
+    /// woraus die Szene gebaut ist
+    key: u64,
+    from: From3,
     at: Option<Instant>,
     depth: Option<DepthDrag>,
+}
+/// Was nicht in der Zeichnung steht: Rohteil, Farbe des Materials, Werkzeugreihe
+type From3 = (Option<crate::stockplate::Plate>, [u8; 3], Vec<Wall>);
+
+/// Eine Wand zwischen zwei Punkten (mm) von `z` bis `zt`
+#[derive(Clone, Copy, Debug, PartialEq)]
+struct Side {
+    a: [f64; 2],
+    b: [f64; 2],
+    z: f64,
+    zt: f64,
+    rgb: [u8; 3],
+    alpha: f32,
+}
+#[derive(Clone, Debug, Default)]
+struct Sides {
+    /// im Material (bis zur Oberseite) und darüber hinaus (Sperrzonen)
+    under: Vec<Side>,
+    above: Vec<Side>,
+    /// Kanten am Grund, dazu die senkrechten Striche der Bohrungen
+    deep: std::sync::Arc<Vec<Deep>>,
+    version: u64,
+}
+impl Sides {
+    fn of(s: &Scene) -> Sides {
+        static NEXT: std::sync::atomic::AtomicU64 = std::sync::atomic::AtomicU64::new(1);
+        let (mut under, mut above, mut deep) = (Vec::new(), Vec::new(), Vec::new());
+        let at = |q: [f64; 2], z: f64| [q[0] as f32, q[1] as f32, z as f32];
+        let mut points = 0usize;
+        'walls: for w in &s.walls {
+            let alpha = if w.ko { 0.3 } else { 0.28 };
+            let c = rgba(w.rgb, 0.95).to_srgba_unmultiplied();
+            for (pts, closed) in &w.paths {
+                points += pts.len();
+                if points > MAX_POINTS {
+                    break 'walls;
+                }
+                let n = if *closed { pts.len() } else { pts.len().saturating_sub(1) };
+                for i in 0..n {
+                    let (a, b) = (pts[i], pts[(i + 1) % pts.len()]);
+                    under.push(Side { a, b, z: w.z, zt: w.zt.min(0.0), rgb: w.rgb, alpha });
+                    deep.push(Deep { a: at(a, w.z), b: at(b, w.z), rgba: c });
+                    // Sperrzone über die Oberseite hinaus
+                    if w.zt > 0.0 {
+                        above.push(Side { a, b, z: 0.0, zt: w.zt, rgb: w.rgb, alpha });
+                    }
+                }
+            }
+            if let Some(q) = w.drill {
+                deep.push(Deep { a: at(q, 0.0), b: at(q, w.z), rgba: c });
+            }
+        }
+        Sides { under, above, deep: std::sync::Arc::new(deep), version: NEXT.fetch_add(1, std::sync::atomic::Ordering::Relaxed) }
+    }
 }
 
 impl D3 {
@@ -331,7 +391,10 @@ impl D3 {
             last_far: Cell::new(None),
             drag: 0,
             scene: Scene::default(),
-            key: String::new(),
+            sides: Sides::default(),
+            mesh: Default::default(),
+            key: 0,
+            from: Default::default(),
             at: None,
             depth: None,
         }
@@ -459,7 +522,7 @@ pub fn ui(view: &mut View, ui: &mut egui::Ui, pan: bool) -> egui::Response {
     p.rect_filled(r, 5, theme::CANVAS_BG);
     let Some(d) = view.d3.as_ref() else { return resp };
     let cam = d.cam;
-    paint_scene(&p, r, cam, &d.scene);
+    paint_scene(&p, r, d);
     let ppp = ui.ctx().pixels_per_point();
     view.paint_under(&p, r, ppp);
     let size = d.scene.bed[0].max(d.scene.bed[1]);
@@ -522,15 +585,69 @@ impl Painter3<'_> {
             self.p.line_segment([self.scr(a), self.scr(b)], st);
         }
     }
-    /// mittlere Tiefe (Kamera-z, kleiner = weiter weg)
-    fn depth(&self, pts: &[[f64; 3]]) -> f64 {
-        pts.iter().map(|q| cam_space(self.c, *q)[2]).sum::<f64>() / pts.len().max(1) as f64
+    /// Wände von hinten nach vorn in ein Netz
+    fn sides(&self, list: &[Side]) -> egui::Mesh {
+        let e = eye(self.c);
+        // Lage und Richtungen der Kamera einmal, danach nur noch zusammenzählen
+        let o = cam_space(self.c, [0.0; 3]);
+        let way = |q: [f64; 3]| {
+            let p = cam_space(self.c, q);
+            [p[0] - o[0], p[1] - o[1], p[2] - o[2]]
+        };
+        let (ux, uy, uz) = (way([1.0, 0.0, 0.0]), way([0.0, 1.0, 0.0]), way([0.0, 0.0, 1.0]));
+        let cam = |q: [f64; 2], z: f64| [0, 1, 2].map(|i| o[i] + q[0] * ux[i] + q[1] * uy[i] + z * uz[i]);
+        // (Tiefe, Ecken auf dem Bildschirm, Farbe): kleinere Tiefe = weiter weg
+        let mut quads: Vec<([Pos2; 4], Color32)> = Vec::with_capacity(list.len());
+        let mut order: Vec<(f64, u32)> = Vec::with_capacity(list.len());
+        for s in list {
+            let q = [cam(s.a, s.z), cam(s.b, s.z), cam(s.b, s.zt), cam(s.a, s.zt)];
+            let depth = (q[0][2] + q[1][2] + q[2][2] + q[3][2]) / 4.0;
+            let mut add = |p: [Pos2; 4]| {
+                // ganz neben der Fläche: nicht zu sehen
+                let out = |f: &dyn Fn(&Pos2) -> bool| p.iter().all(f);
+                if out(&|p| p.x < self.r.min.x) || out(&|p| p.x > self.r.max.x) || out(&|p| p.y < self.r.min.y) || out(&|p| p.y > self.r.max.y) {
+                    return;
+                }
+                // etwas Licht: Wände quer zum Blick heller
+                let (dx, dy) = (s.b[0] - s.a[0], s.b[1] - s.a[1]);
+                let l = dx.hypot(dy).max(1e-9);
+                let (nx, ny) = (dy / l, -dx / l);
+                let (ex, ey) = (e[0] - (s.a[0] + s.b[0]) / 2.0, e[1] - (s.a[1] + s.b[1]) / 2.0);
+                let k = 0.7 + 0.3 * ((nx * ex + ny * ey) / ex.hypot(ey).max(1e-9)).abs() as f32;
+                order.push((depth, quads.len() as u32));
+                quads.push((p, rgba(shade(s.rgb, k), s.alpha)));
+            };
+            if q.iter().all(|p| p[2] <= -self.near) {
+                add(q.map(|p| self.scr(p)));
+            } else {
+                // reicht hinter die Kamera: abschneiden, der Rest sind drei bis fünf Ecken
+                let c: Vec<Pos2> = clip_poly(&q, self.near).iter().map(|p| self.scr(*p)).collect();
+                if c.len() >= 3 {
+                    add([c[0], c[1], c[2], *c.get(3).unwrap_or(&c[2])]);
+                }
+                if c.len() > 4 {
+                    add([c[0], c[3], c[4], c[4]]);
+                }
+            }
+        }
+        order.sort_unstable_by(|a, b| a.0.total_cmp(&b.0).then(a.1.cmp(&b.1)));
+        let mut m = egui::Mesh::default();
+        m.vertices.reserve(order.len() * 4);
+        m.indices.reserve(order.len() * 6);
+        for (_, i) in order {
+            let (p, col) = quads[i as usize];
+            let i0 = m.vertices.len() as u32;
+            p.iter().for_each(|q| m.colored_vertex(*q, col));
+            m.indices.extend_from_slice(&[i0, i0 + 1, i0 + 2, i0, i0 + 2, i0 + 3]);
+        }
+        m
     }
 }
 
 /// Bett, Wände, Material und Sperrzonen (unter der Zeichnung). Ohne Tiefenpuffer: Bett zuerst, dann die Wände im Material
 /// (von hinten nach vorn), dann die sichtbaren Seiten des Materials, zuletzt was über die Oberseite ragt (Sperrzonen)
-fn paint_scene(p: &egui::Painter, r: Rect, c: Cam, s: &Scene) {
+fn paint_scene(p: &egui::Painter, r: Rect, d: &D3) {
+    let (c, s) = (d.cam, &d.scene);
     let pp = Painter3 { p, r, c, v: vw(r), near: near_of(c) };
     let t = s.t;
     let (bw, bh) = (s.bed[0], s.bed[1]);
@@ -564,56 +681,17 @@ fn paint_scene(p: &egui::Painter, r: Rect, c: Cam, s: &Scene) {
     }
     // Wände im Material (bis zur Oberseite), von hinten nach vorn
     let e = eye(c);
-    let mut quads: Vec<(f64, [[f64; 3]; 4], Color32)> = Vec::new();
-    let mut bottoms: Vec<([f64; 3], [f64; 3], Color32)> = Vec::new();
-    let mut tops: Vec<(f64, [[f64; 3]; 4], Color32)> = Vec::new();
-    let mut top_lines: Vec<([f64; 3], [f64; 3], Color32)> = Vec::new();
-    let mut points = 0usize;
-    'walls: for w in &s.walls {
-        let alpha = if w.ko { 0.3 } else { 0.28 };
-        for (pts, closed) in &w.paths {
-            points += pts.len();
-            if points > MAX_POINTS {
-                break 'walls;
-            }
-            let n = if *closed { pts.len() } else { pts.len().saturating_sub(1) };
-            for i in 0..n {
-                let (a, b) = (pts[i], pts[(i + 1) % pts.len()]);
-                // etwas Licht: Wände quer zum Blick heller
-                let (dx, dy) = (b[0] - a[0], b[1] - a[1]);
-                let l = dx.hypot(dy).max(1e-9);
-                let (nx, ny) = (dy / l, -dx / l);
-                let (ex, ey) = (e[0] - (a[0] + b[0]) / 2.0, e[1] - (a[1] + b[1]) / 2.0);
-                let k = 0.7 + 0.3 * ((nx * ex + ny * ey) / ex.hypot(ey).max(1e-9)).abs() as f32;
-                let col = rgba(shade(w.rgb, k), alpha);
-                let top = w.zt.min(0.0);
-                let q = [[a[0], a[1], w.z], [b[0], b[1], w.z], [b[0], b[1], top], [a[0], a[1], top]];
-                quads.push((pp.depth(&q), q, col));
-                bottoms.push(([a[0], a[1], w.z], [b[0], b[1], w.z], rgba(w.rgb, 0.95)));
-                // Sperrzone über die Oberseite hinaus
-                if w.zt > 0.0 {
-                    let q = [[a[0], a[1], 0.0], [b[0], b[1], 0.0], [b[0], b[1], w.zt], [a[0], a[1], w.zt]];
-                    tops.push((pp.depth(&q), q, col));
-                    top_lines.push(([a[0], a[1], w.zt], [b[0], b[1], w.zt], rgba(w.rgb, 0.95)));
-                }
-            }
+    let mut known = d.mesh.borrow_mut();
+    let walls = match &*known {
+        Some((kc, kr, m)) if (*kc, *kr) == (c, r) => m.clone(),
+        _ => {
+            let m = std::sync::Arc::new(pp.sides(&d.sides.under));
+            *known = Some((c, r, m.clone()));
+            m
         }
-        if let Some(dp) = w.drill {
-            bottoms.push(([dp[0], dp[1], 0.0], [dp[0], dp[1], w.z], rgba(w.rgb, 0.95)));
-        }
-    }
-    let draw = |list: &mut Vec<(f64, [[f64; 3]; 4], Color32)>| {
-        list.sort_by(|a, b| a.0.total_cmp(&b.0));
-        let mut m = egui::Mesh::default();
-        for (_, q, col) in list.iter() {
-            pp.poly(&mut m, q, *col);
-        }
-        p.add(egui::Shape::mesh(m));
     };
-    draw(&mut quads);
-    for (a, b, col) in &bottoms {
-        pp.line(*a, *b, Stroke::new(1.2, *col));
-    }
+    p.add(egui::Shape::Mesh(walls));
+    paint_deep(p, r, &d.sides.deep, d.sides.version);
     // Material: nur die Seiten, die zur Kamera zeigen
     if let Some([x0, y0, x1, y1]) = s.block {
         let (z0, z1) = (-t, -0.02);
@@ -638,9 +716,11 @@ fn paint_scene(p: &egui::Painter, r: Rect, c: Cam, s: &Scene) {
             pp.line([a[0], a[1], z1], [b[0], b[1], z1], est);
         }
     }
-    draw(&mut tops);
-    for (a, b, col) in &top_lines {
-        pp.line(*a, *b, Stroke::new(1.2, *col));
+    if !d.sides.above.is_empty() {
+        p.add(egui::Shape::mesh(pp.sides(&d.sides.above)));
+        for w in &d.sides.above {
+            pp.line([w.a[0], w.a[1], w.zt], [w.b[0], w.b[1], w.zt], Stroke::new(1.2, rgba(w.rgb, 0.95)));
+        }
     }
 }
 
@@ -766,7 +846,12 @@ impl App {
         }
         let Some(d) = self.view.d3.as_ref() else { return };
         let stale = d.at.is_none_or(|a| a.elapsed() >= RELOAD);
-        let key = format!("{}|{}|{:?}|{mode}", self.view.version(), self.project.active, self.ed.sel);
+        let key = {
+            use std::hash::{Hash, Hasher};
+            let mut h = std::collections::hash_map::DefaultHasher::new();
+            (self.view.version(), self.project.active, &self.ed.sel, &mode).hash(&mut h);
+            h.finish()
+        };
         if !stale && key == d.key {
             return;
         }
@@ -776,11 +861,22 @@ impl App {
             return;
         }
         let plate = if matches!(mode.as_str(), "mill" | "laser" | "plasma") { crate::stockplate::Plate::load(&st, &mode, self.project.active, self.project.bed) } else { None };
-        let mut scene = build_scene(&mode, self.project.bed, self.project.shapes(), &self.ed.sel, plate.as_ref(), block_rgb(&st));
+        let from = (plate, block_rgb(&st), self.rack_walls(0.0));
+        if stale && key == d.key && from == d.from {
+            // nur nachgesehen, nichts hat sich geändert
+            if let Some(d) = self.view.d3.as_mut() {
+                d.at = Some(Instant::now());
+            }
+            return;
+        }
+        let mut scene = build_scene(&mode, self.project.bed, self.project.shapes(), &self.ed.sel, from.0.as_ref(), from.1);
         scene.walls.extend(self.rack_walls(scene.t));
         if let Some(d) = self.view.d3.as_mut() {
+            d.sides = Sides::of(&scene);
+            d.mesh.take();
             d.scene = scene;
             d.key = key;
+            d.from = from;
             if stale {
                 d.at = Some(Instant::now());
             }
@@ -1133,5 +1229,62 @@ mod tests {
         let l = build_scene("laser", [300.0, 200.0], &shapes, &sel, None, [200, 180, 140]);
         assert_eq!((l.t, l.walls.len(), l.block_alpha), (3.0, 1, 1.0));
         assert!(can_show("mill", false) && can_show("plasma", true) && !can_show("laser", true) && !can_show("lathe", false));
+    }
+
+    /// so wie die Wände früher gemalt wurden: jede Ecke einzeln auf den Bildschirm, hinter der Kamera abgeschnitten
+    fn plain(pp: &Painter3, list: &[Side]) -> Vec<(f64, Vec<Pos2>)> {
+        let mut out: Vec<(f64, Vec<Pos2>)> = list
+            .iter()
+            .map(|s| {
+                let q = [[s.a[0], s.a[1], s.z], [s.b[0], s.b[1], s.z], [s.b[0], s.b[1], s.zt], [s.a[0], s.a[1], s.zt]].map(|p| cam_space(pp.c, p));
+                (q.iter().map(|p| p[2]).sum::<f64>() / 4.0, clip_poly(&q, pp.near).iter().map(|p| pp.scr(*p)).collect())
+            })
+            .collect();
+        out.sort_by(|a, b| a.0.total_cmp(&b.0));
+        out
+    }
+
+    #[test]
+    fn walls_look_the_same_as_drawn_one_by_one() {
+        let ctx = egui::Context::default();
+        let r = Rect::from_min_size(pos2(10.0, 20.0), vec2(V.w as f32, V.h as f32));
+        let p = egui::Painter::new(ctx, egui::LayerId::background(), r);
+        let shapes = vec![
+            serde_json::json!({"id":"a","type":"circle","x":300,"y":200,"w":80,"h":80,"millingMode":"pocket","millingDepth":-6}),
+            serde_json::json!({"id":"b","type":"rect","x":20,"y":20,"w":400,"h":300,"millingMode":"outside","millingDepth":-12}),
+            serde_json::json!({"id":"c","type":"rect","x":450,"y":100,"w":60,"h":60,"keepOut":true}),
+        ];
+        let scene = build_scene("mill", [300.0, 200.0], &shapes, &Default::default(), None, [200, 180, 140]);
+        let sides = Sides::of(&scene);
+        assert!(sides.under.len() > 20 && sides.deep.len() >= sides.under.len());
+        let area = |q: &[Pos2]| (0..q.len()).map(|i| { let (a, b) = (q[i], q[(i + 1) % q.len()]); (a.x * b.y - b.x * a.y) as f64 }).sum::<f64>().abs() / 2.0;
+        let seen = |q: &[Pos2]| {
+            let b = Rect::from_points(q);
+            q.len() >= 3 && !(b.max.x < r.min.x || b.min.x > r.max.x || b.max.y < r.min.y || b.min.y > r.max.y)
+        };
+        // dazu eine Kamera mitten in den Wänden: ein Teil liegt hinter ihr
+        for c in cams().into_iter().chain([Cam { tx: 150.0, ty: 60.0, dist: 40.0, yaw: 0.4, el: 0.3 }]) {
+            let pp = Painter3 { p: &p, r, c, v: V, near: near_of(c) };
+            let m = pp.sides(&sides.under);
+            assert!(m.is_valid());
+            let old: Vec<(f64, Vec<Pos2>)> = plain(&pp, &sides.under).into_iter().filter(|q| seen(&q.1)).collect();
+            let sum: f64 = old.iter().map(|q| area(&q.1)).sum();
+            let now: f64 = m.indices.chunks(3).map(|t| area(&[0, 1, 2].map(|k| m.vertices[t[k] as usize].pos))).sum();
+            near(now / sum.max(1.0), sum / sum.max(1.0), 1e-3);
+            if old.iter().all(|q| q.1.len() == 4) {
+                // dieselben Vierecke, von hinten nach vorn (gleich weit weg: egal, welches zuerst). clip_poly fängt bei der
+                // zweiten Ecke an: welche die erste ist, zählt nicht
+                let same = |o: &[Pos2], q: &[egui::epaint::Vertex]| (0..4).any(|k| (0..4).all(|i| (o[(i + k) % 4] - q[i].pos).length() < 0.02));
+                assert_eq!(m.vertices.len(), old.len() * 4);
+                let mut left: Vec<_> = old.iter().collect();
+                let mut last = f64::NEG_INFINITY;
+                for q in m.vertices.chunks(4) {
+                    let k = left.iter().position(|o| same(&o.1, q)).expect("unknown wall");
+                    let o = left.remove(k);
+                    assert!(o.0 > last - 1e-6, "{} after {last}", o.0);
+                    last = o.0;
+                }
+            }
+        }
     }
 }

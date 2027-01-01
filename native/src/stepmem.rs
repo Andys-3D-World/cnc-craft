@@ -4,9 +4,10 @@
 //!  - eine Form, die ein Schritt nicht ändert, teilt er sich mit den Schritten davor (`keep` mit dem letzten Stand),
 //!  - Punktlisten liegen dicht: 32 Byte je Punkt statt über 300. Zahlen bleiben genau so, wie sie waren (5 und 5.0),
 //!  - `Kept::size` sagt ungefähr, wie viel neu dazukam; edit.rs lässt damit die ältesten Schritte fallen.
+use crate::many;
 use serde_json::{Map, Number, Value};
 use std::collections::HashMap;
-use std::sync::Arc;
+use std::sync::{Arc, OnceLock};
 
 /// Ein Wert, Punktlisten dicht gepackt
 #[derive(Debug, PartialEq)]
@@ -104,6 +105,27 @@ fn value_size(v: &Value) -> usize {
     }
 }
 
+/// Stellen, an denen sich die Formen geändert haben. None: es sind andere Formen oder sie liegen in anderer Reihenfolge
+pub fn changed(a: &[Value], b: &[Value]) -> Option<Vec<usize>> {
+    if a.len() != b.len() {
+        return None;
+    }
+    let part = |at: usize, l: &[Value]| {
+        let mut out = Vec::new();
+        for (i, (x, y)) in l.iter().zip(&b[at..]).enumerate().filter(|(_, (x, y))| !same(x, y)) {
+            if x.get("id") != y.get("id") {
+                return None;
+            }
+            // nur andere Reihenfolge der Felder: dieselbe Form
+            if x != y {
+                out.push(at + i);
+            }
+        }
+        Some(out)
+    };
+    many::parts(a, part).into_iter().collect::<Option<Vec<_>>>().map(|l| l.concat())
+}
+
 /// Formen eines Betts zu einem Zeitpunkt
 #[derive(Clone, Debug, Default)]
 pub struct Kept {
@@ -122,26 +144,29 @@ impl Kept {
     pub fn of(shapes: &[Value], known: Option<&Kept>) -> Kept {
         let old = known.map(|k| k.list.as_slice()).unwrap_or_default();
         // dieselbe Stelle passt fast immer; die Suche nach der Kennung nur, wenn sich etwas verschoben hat
-        let mut ids: Option<HashMap<&str, &Arc<Pack>>> = None;
-        let mut fresh = 0;
-        let list = shapes
-            .iter()
-            .enumerate()
-            .map(|(i, s)| {
-                if let Some(a) = old.get(i).filter(|a| a.is(s)) {
-                    return a.clone();
-                }
-                let ids = ids.get_or_insert_with(|| old.iter().filter_map(|a| Some((id_of(a)?, a))).collect());
-                if let Some(a) = s.get("id").and_then(Value::as_str).and_then(|id| ids.get(id)).filter(|a| a.is(s)) {
-                    return (*a).clone();
-                }
-                let p = Pack::of(s);
-                fresh += 64 + p.size();
-                Arc::new(p)
-            })
-            .collect::<Vec<_>>();
-        fresh += 8 * list.len();
-        Kept { list, fresh }
+        let ids: OnceLock<HashMap<&str, &Arc<Pack>>> = OnceLock::new();
+        let parts = many::parts(shapes, |at, part| {
+            let mut fresh = 0;
+            let list: Vec<Arc<Pack>> = part
+                .iter()
+                .enumerate()
+                .map(|(i, s)| {
+                    if let Some(a) = old.get(at + i).filter(|a| a.is(s)) {
+                        return a.clone();
+                    }
+                    let ids = ids.get_or_init(|| old.iter().filter_map(|a| Some((id_of(a)?, a))).collect());
+                    if let Some(a) = s.get("id").and_then(Value::as_str).and_then(|id| ids.get(id)).filter(|a| a.is(s)) {
+                        return (*a).clone();
+                    }
+                    let p = Pack::of(s);
+                    fresh += 64 + p.size();
+                    Arc::new(p)
+                })
+                .collect();
+            (list, fresh)
+        });
+        let fresh = parts.iter().map(|p| p.1).sum::<usize>() + 8 * shapes.len();
+        Kept { list: parts.into_iter().flat_map(|p| p.0).collect(), fresh }
     }
 
     /// genau diese Formen?
@@ -199,6 +224,48 @@ mod tests {
             assert_eq!(p.open().to_string(), v.to_string());
             assert!(p.is(&v) && p == Pack::of(&v));
         }
+    }
+
+    #[test]
+    fn only_changed_shapes_are_looked_at() {
+        let was: Vec<Value> = (0..6).map(|i| fine(&format!("s{i}"), 5, i as f64)).collect();
+        assert_eq!(changed(&was, &was), Some(vec![]));
+        // andere Reihenfolge der Felder ist keine Änderung, eine andere Zahl schon
+        let mut now = was.clone();
+        let turned: Map<String, Value> = now[1].as_object().unwrap().iter().rev().map(|(k, v)| (k.clone(), v.clone())).collect();
+        now[1] = Value::Object(turned);
+        now[3]["x"] = json!(4);
+        now[5] = fine("s5", 5, 9.0);
+        assert_eq!(changed(&was, &now), Some(vec![3, 5]));
+        // der Name des Schritts ist derselbe wie mit allen Formen
+        let l = changed(&was, &now).unwrap();
+        let all = crate::histkind::classify(&was, &now);
+        assert_eq!(crate::histkind::classify(l.iter().map(|&i| &was[i]), l.iter().map(|&i| &now[i])), all);
+        // andere Formen, andere Reihenfolge, andere Anzahl: alles ansehen
+        now.swap(0, 1);
+        assert_eq!(changed(&was, &now), None);
+        assert_eq!(changed(&was, &was[..5]), None);
+        assert_eq!(changed(&[], &[]), Some(vec![]));
+    }
+
+    #[test]
+    fn a_large_drawing_is_kept_the_same_way() {
+        // so viele, dass mehrere Kerne daran arbeiten (many.rs)
+        let was: Vec<Value> = (0..12_000).map(|i| json!({ "id": format!("l{i}"), "type": "line", "x": i, "y": 1.5, "w": 3, "h": 4 })).collect();
+        let a = Kept::of(&was, None);
+        let mut now = was.clone();
+        now[7_777]["x"] = json!(1);
+        now.remove(20);
+        let b = Kept::of(&now, Some(&a));
+        assert!(a.is(&was) && b.is(&now));
+        assert_eq!((a.list.len(), b.list.len()), (12_000, 11_999));
+        // geteilt bis auf die eine geänderte Form
+        assert!(Arc::ptr_eq(&a.list[21], &b.list[20]) && Arc::ptr_eq(&a.list[11_999], &b.list[11_998]));
+        assert_eq!(b.size() - 8 * now.len(), 64 + Pack::of(&now[7_776]).size());
+        assert_eq!(changed(&was, &was), Some(vec![]));
+        let mut one = was.clone();
+        one[11_111]["y"] = json!(2);
+        assert_eq!(changed(&was, &one), Some(vec![11_111]));
     }
 
     #[test]

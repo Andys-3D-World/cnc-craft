@@ -157,25 +157,28 @@ pub fn selection_key(sel: &[&Value]) -> String {
 }
 
 /// Text unter der Liste: was gerade gilt (status_text in mprofw.rs). limited = bei dieser Auswahl wurde gekürzt
-pub fn status(sel: &[&Value], l: &Lists, tx: &Texts, limited: bool) -> String {
+/// `sel`: Formen mit gleichen Werten nur einmal, dazu ihre Anzahl (facts::kinds)
+pub fn status(sel: &[(&Value, usize)], l: &Lists, tx: &Texts, limited: bool) -> String {
     let mut parts: Vec<String> = Vec::new();
-    let data: Vec<(&Value, Option<Value>, Option<&Value>)> = sel.iter().map(|s| (*s, clean(s.get("cutData")), l.tool_for(s))).collect();
-    let off = data.iter().filter(|(_, cd, t)| cd.as_ref().is_some_and(|c| !fits(c, *t))).count();
-    let on: Vec<(&Value, &Value)> = data.iter().filter_map(|(s, cd, t)| cd.as_ref().filter(|c| fits(c, *t)).map(|c| (*s, c))).collect();
+    let data: Vec<(&Value, usize, Option<Value>, Option<&Value>)> = sel.iter().map(|(s, n)| (*s, *n, clean(s.get("cutData")), l.tool_for(s))).collect();
+    let all: usize = sel.iter().map(|s| s.1).sum();
+    let off: usize = data.iter().filter(|(.., cd, t)| cd.as_ref().is_some_and(|c| !fits(c, *t))).map(|d| d.1).sum();
+    let on: Vec<(&Value, usize, &Value)> = data.iter().filter_map(|(s, n, cd, t)| cd.as_ref().filter(|c| fits(c, *t)).map(|c| (*s, *n, c))).collect();
+    let n_on: usize = on.iter().map(|x| x.1).sum();
     if off > 0 {
         parts.push(tx.tv("mprof.off", &[("n", off.to_string())]));
     }
     if !on.is_empty() {
-        let sigs: BTreeSet<String> = on.iter().map(|(_, c)| ["feedrate", "rpm", "stepZ", "plungeFeed"].map(|k| jstr(c.get(k))).join("|")).collect();
+        let sigs: BTreeSet<String> = on.iter().map(|(.., c)| ["feedrate", "rpm", "stepZ", "plungeFeed"].map(|k| jstr(c.get(k))).join("|")).collect();
         if sigs.len() == 1 {
-            let c = on[0].1;
+            let c = on[0].2;
             let p = c.get("plungeFeed").filter(|v| !v.is_null()).cloned().unwrap_or(json!(0));
             parts.push(tx.tv("mprof.values", &[("f", jstr(c.get("feedrate"))), ("s", jstr(c.get("rpm"))), ("z", jstr(c.get("stepZ"))), ("p", jstr(Some(&p)))]));
         } else {
             parts.push(tx.t("mprof.valuesMixed"));
         }
-        if (on.len() as f64) < sel.len() as f64 - off as f64 {
-            parts.push(tx.tv("mprof.partly", &[("n", on.len().to_string()), ("all", sel.len().to_string())]));
+        if n_on + off < all {
+            parts.push(tx.tv("mprof.partly", &[("n", n_on.to_string()), ("all", all.to_string())]));
         }
         parts.push(tx.t("mprof.toolKept"));
     }
@@ -185,11 +188,11 @@ pub fn status(sel: &[&Value], l: &Lists, tx: &Texts, limited: bool) -> String {
     // Weitere Bearbeitungen mit anderem Werkzeug behalten ihre eigenen Werte
     let active = l.active();
     let mut other_ops = 0usize;
-    for (s, cd) in &on {
+    for (s, n, cd) in &on {
         for o in crate::opspanel::extra_ops(s) {
             let t = l.get_tool(o.get("toolId")).or(active);
             if t.and_then(|t| t.get("id")) != cd.get("toolId") {
-                other_ops += 1;
+                other_ops += n;
             }
         }
     }
@@ -348,10 +351,11 @@ impl App {
         }
         let (_, profiles, materials, tst) = st.libs.clone().unwrap_or((Instant::now(), vec![], vec![], Value::Null));
         let l = Lists { tools, def, profiles: &profiles, materials: &materials, st: &tst, inch: crate::unitfld::inch() };
-        let sel = self.ed.selected(&self.project);
-        let key = selection_key(&sel);
-        let (cur, opts) = options(&sel, &l, &self.tx);
-        let status_text = status(&sel, &l, &self.tx, st.limited_for == key);
+        let sel: Vec<(&Value, usize)> = crate::facts::kinds(&self.ed, &self.project).iter().filter_map(|&(i, n)| Some((self.project.shapes().get(i)?, n))).collect();
+        let (cur, opts) = options(&sel.iter().map(|s| s.0).collect::<Vec<_>>(), &l, &self.tx);
+        let key = |app: &App| selection_key(&app.ed.selected(&app.project));
+        let limited = !st.limited_for.is_empty() && st.limited_for == key(self);
+        let status_text = status(&sel, &l, &self.tx, limited);
         drop(sel);
         let shown = opts.iter().find(|o| o.value == cur).map(|o| o.label.clone()).unwrap_or_default();
         let mut pick: Option<String> = None;
@@ -420,7 +424,7 @@ impl App {
                 }
             }
             if let Outcome::Done { limited: true } = out {
-                st.limited_for = key;
+                st.limited_for = key(self);
             }
         }
         STATE.with(|s| *s.borrow_mut() = st);
@@ -486,7 +490,7 @@ mod tests {
                 }
                 let picked: Vec<&Value> = sel.iter().map(|&i| &shapes[i]).collect();
                 let (value, opts) = options(&picked, &l, &tx);
-                let status_text = status(&picked, &l, &tx, limited_for == selection_key(&picked));
+                let status_text = status(&picked.iter().map(|s| (*s, 1)).collect::<Vec<_>>(), &l, &tx, limited_for == selection_key(&picked));
                 let opts: Vec<Value> = opts.iter().map(|o| json!({ "value": o.value, "label": o.label, "disabled": o.disabled, "group": o.group })).collect();
                 let cut: Vec<Value> = shapes.iter().map(|s| jsn(s.get("cutData").unwrap_or(&Value::Null))).collect();
                 let got = json!({ "ask": ask, "value": value, "opts": opts, "status": status_text, "cut": cut });

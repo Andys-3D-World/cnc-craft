@@ -1046,6 +1046,8 @@ mod reimportapply;
 mod reimpwin;
 
 mod edit;
+mod facts;
+mod many;
 mod latest;
 mod stepmem;
 mod automode;
@@ -1817,7 +1819,8 @@ impl App {
         self.view.mat_fills.clear();
         self.view.set(&segs, self.project.bed, fit);
         self.view.set_fills(look.fills(self.project.shapes(), &drawlayers::Paint::of(&self.project)));
-        self.view.zones = project::keep_zones(self.project.shapes());
+        let zones = facts::of(&self.project);
+        self.view.zones = project::keep_zones(zones.zones.iter().map(|&i| &self.project.shapes()[i]));
     }
 
     /// Import: Dateien wählen (alle Formate, die das Probestück kann) und einlesen

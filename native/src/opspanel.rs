@@ -62,13 +62,14 @@ pub fn selected(shapes: &[Value], sel: &BTreeSet<usize>) -> Vec<usize> {
     sel.iter().copied().filter(|&i| shapes.get(i).is_some_and(usable)).collect()
 }
 /// Arten in der Auswahl mit Anzahl (in Reihenfolge des ersten Auftretens)
-pub fn kinds_of(shapes: &[Value], sel: &[usize]) -> Vec<(String, usize)> {
+/// `sel`: Stelle und wie viele Formen es davon gibt
+pub fn kinds_of(shapes: &[Value], sel: &[(usize, usize)]) -> Vec<(String, usize)> {
     let mut kinds: Vec<(String, usize)> = vec![];
-    for &i in sel {
+    for &(i, n) in sel {
         let m = mode_of(&shapes[i]);
         match kinds.iter_mut().find(|k| k.0 == m) {
-            Some(k) => k.1 += 1,
-            None => kinds.push((m, 1)),
+            Some(k) => k.1 += n,
+            None => kinds.push((m, n)),
         }
     }
     kinds
@@ -366,15 +367,18 @@ impl App {
             st.for_kind = "all".into();
         }
         let shapes = self.project.shapes();
-        let sel = selected(shapes, &self.ed.sel);
+        // von Formen mit gleichen Werten nur die erste und wie viele es sind (facts.rs)
+        let sel: Vec<(usize, usize)> = crate::facts::kinds(&self.ed, &self.project).iter().copied().filter(|&(i, _)| shapes.get(i).is_some_and(usable)).collect();
         let kinds = kinds_of(shapes, &sel);
         if !kinds.iter().any(|k| k.0 == st.for_kind) {
             st.for_kind = "all".into();
         }
-        let tg = targets(shapes, &self.ed.sel, &st.for_kind);
+        let all = sel.iter().map(|s| s.1).sum::<usize>();
+        let n_tg = kinds.iter().find(|k| k.0 == st.for_kind).map_or(all, |k| k.1);
+        let first = sel.iter().map(|s| s.0).find(|&i| st.for_kind == "all" || mode_of(&shapes[i]) == st.for_kind);
         let mut todo: Option<Act> = None;
         if kinds.len() > 1 {
-            let mut opts = vec![("all".to_string(), tx.tv("ops.forAll", &[("n", sel.len().to_string())]))];
+            let mut opts = vec![("all".to_string(), tx.tv("ops.forAll", &[("n", all.to_string())]))];
             for (k, n) in &kinds {
                 opts.push((k.clone(), tx.tv("ops.forKind", &[("k", kind_label(tx, k)), ("n", n.to_string())])));
             }
@@ -383,16 +387,22 @@ impl App {
                 st.sig.clear();
             }
         }
-        let Some(&t0) = tg.first() else {
+        let Some(t0) = first else {
             OPS.with(|s| *s.borrow_mut() = st);
             return;
         };
         let s0 = shapes[t0].clone();
         let prev = extra_ops(&s0);
         // neu aufbauen, wenn sich Auswahl, Liste oder Werkzeuge geändert haben – nicht, solange ein Feld den Fokus hat
+        let chosen = {
+            use std::hash::{Hash, Hasher};
+            let mut h = std::collections::hash_map::DefaultHasher::new();
+            self.ed.sel.hash(&mut h);
+            h.finish()
+        };
         let sig = format!(
-            "{:?}|{}|{}|{}|{}|{}|{}",
-            sel,
+            "{}|{}|{}|{}|{}|{}|{}",
+            chosen,
             st.for_kind,
             jstr(s0.get("millingMode")),
             jstr(s0.get("toolId")),
@@ -510,12 +520,14 @@ impl App {
         if theme::text_button(ui, &mut self.icons, Btn::Secondary, Slot::Flow(vec2(w, 24.0)), Some("plus"), &t, true).on_hover_text(tx.t("ops.addTip")).clicked() {
             todo = Some(Act::Add);
         }
-        if tg.len() > 1 {
-            ui.add(egui::Label::new(RichText::new(tx.tv("ops.scope", &[("n", tg.len().to_string())])).font(theme::font(9.2, W::Regular)).color(MUTED)).wrap());
+        if n_tg > 1 {
+            ui.add(egui::Label::new(RichText::new(tx.tv("ops.scope", &[("n", n_tg.to_string())])).font(theme::font(9.2, W::Regular)).color(MUTED)).wrap());
         }
         let rows = st.rows.clone();
+        let for_kind = st.for_kind.clone();
         OPS.with(|s| *s.borrow_mut() = st);
         if let Some(a) = todo {
+            let tg = targets(self.project.shapes(), &self.ed.sel, &for_kind);
             let new_ops = act(self.project.shapes(), &tg, &rows, &a);
             if let Some(ops) = new_ops {
                 Editor::change(&mut self.ed, &mut self.project, |shapes, _, _| {

@@ -1789,8 +1789,10 @@ impl App {
         };
         let show = self.sim.show_material;
         let section = self.sim.section;
+        let calm = self.sim.live.on;
         let m = &mut self.sim.mat;
         let Some(c) = m.carver.as_mut() else { return };
+        c.set_calm(calm);
         if m.section != section {
             m.section = section;
             c.set_section(section);

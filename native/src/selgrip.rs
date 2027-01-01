@@ -185,17 +185,19 @@ pub struct SnapSet {
     pub grid: Option<f64>,
 }
 
+/// `lock`: nur entlang der Achse, auf der die Maus weiter gekommen ist
+fn one_way(raw: [f64; 2], lock: bool) -> [f64; 2] {
+    match raw {
+        [x, y] if lock && x.abs() > y.abs() => [x, 0.0],
+        [_, y] if lock => [0.0, y],
+        r => r,
+    }
+}
+
 /// Weg beim Verschieben (do_move): `raw` = Weg der Maus; eine Achse bei Shift/Ortho, sonst rastet der Greifpunkt ein.
 /// Antwort: Weg und Fangpunkt
-pub fn move_delta(list: &[Value], exclude: &[&str], grab: [f64; 2], raw: [f64; 2], shift: bool, ortho: bool, sn: &SnapSet) -> ([f64; 2], Option<([f64; 2], &'static str)>) {
-    let [mut dx, mut dy] = raw;
-    if shift || ortho {
-        if dx.abs() > dy.abs() {
-            dy = 0.0;
-        } else {
-            dx = 0.0;
-        }
-    }
+pub fn move_delta<S: std::borrow::Borrow<Value>>(list: &[S], exclude: &[&str], grab: [f64; 2], raw: [f64; 2], shift: bool, ortho: bool, sn: &SnapSet) -> ([f64; 2], Option<([f64; 2], &'static str)>) {
+    let [mut dx, mut dy] = one_way(raw, shift || ortho);
     let (x, y, kind) = snap_point(list, grab[0] + dx, grab[1] + dy, sn.radius, sn.objects, sn.grid, exclude, &[], None);
     let on = kind != "none";
     if on && !shift {
@@ -371,9 +373,13 @@ impl App {
 
     fn grip_move(&mut self, down: [f64; 2], cur: [f64; 2], mods: Modifiers) {
         let sn = SnapSet { radius: self.screen_dist(SNAP_PX), objects: self.dt.opts.snap_objects, grid: self.st.snap_grid.then_some(self.st.grid_step) };
-        let ids: Vec<&str> = self.ed.selected(&self.project).into_iter().filter_map(|s| s.get("id")?.as_str()).collect();
         let raw = [cur[0] - down[0], cur[1] - down[1]];
-        let (mut d, mut snap) = move_delta(self.project.shapes(), &ids, self.dt.grip.grab, raw, mods.shift, self.dt.opts.ortho, &sn);
+        // nur, was nahe am Greifpunkt liegt, kann ihn fangen
+        let ([gx, gy], [wx, wy]) = (self.dt.grip.grab, one_way(raw, mods.shift || self.dt.opts.ortho));
+        let close = if sn.objects { crate::facts::near(&self.project, gx + wx, gy + wy, sn.radius) } else { Vec::new() };
+        let list: Vec<&Value> = close.iter().map(|&i| &self.project.shapes()[i]).collect();
+        let ids: Vec<&str> = close.iter().filter(|i| self.ed.sel.contains(i)).filter_map(|&i| self.project.shapes()[i].get("id")?.as_str()).collect();
+        let (mut d, mut snap) = move_delta(&list, &ids, self.dt.grip.grab, raw, mods.shift, self.dt.opts.ortho, &sn);
         // an die Hilfslinien: Kanten und Mitte der Auswahl (guides.rs); Punkte der Zeichnung gehen vor
         let lock = mods.shift || self.dt.opts.ortho;
         let mut even = crate::evenspace::Hit::default();
@@ -470,7 +476,7 @@ impl App {
     /// Farbe der Auswahl: auf einem Laser-Bett die der gemeinsamen Laser-Ebene (Issue #47), sonst grün. Dazu die Farbe der
     /// gemeinsamen Zeichen-Ebene, wenn die Zeichnung in deren Farben gezeigt wird
     pub(crate) fn select_colors(&self) -> (Color32, Option<Color32>) {
-        let Some(f) = crate::laserview::frame(self.ed.selected(&self.project).into_iter()) else { return (SELECT, None) };
+        let Some(f) = crate::laserview::frame(crate::facts::kinds(&self.ed, &self.project).iter().map(|k| &self.project.shapes()[k.0])) else { return (SELECT, None) };
         let wood = self.a2.mat_view.is_some();
         let pale = self.light() || wood;
         // mehrere Ebenen: neutral. Im hellen Thema macht lighttheme.rs die Textfarbe dunkel, auf hellem Holz muss sie es schon sein

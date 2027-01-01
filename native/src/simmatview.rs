@@ -490,7 +490,22 @@ pub struct Carver {
     busy: Arc<AtomicBool>,
     progress: Arc<Mutex<f64>>,
     stop: Arc<AtomicBool>,
+    /// folgt dem laufenden Job: zwischen zwei Netzen ruhen (`rest`)
+    calm: Arc<AtomicBool>,
+    /// Ruhe sofort beenden (andere Schnittebene)
+    hurry: Arc<AtomicBool>,
     last: Option<(usize, f64)>,
+}
+
+/// Pause nach einem Netz, das `cost` gedauert hat. Beim Abspielen kurz, damit es flüssig aussieht. Hinter dem laufenden
+/// Job her (`calm`) höchstens ein Viertel der Zeit rechnen: dort geht es langsam voran, oft stundenlang, und der Rechner
+/// soll nebenbei den Job schicken
+fn rest(cost: Duration, calm: bool) -> Duration {
+    if calm {
+        (cost * 3).clamp(Duration::from_millis(150), Duration::from_secs(1))
+    } else {
+        (cost / 2).min(Duration::from_millis(80))
+    }
 }
 
 impl Drop for Carver {
@@ -524,7 +539,9 @@ impl Carver {
         let busy = Arc::new(AtomicBool::new(false));
         let progress = Arc::new(Mutex::new(0.0));
         let stop = Arc::new(AtomicBool::new(false));
+        let (calm, hurry) = (Arc::new(AtomicBool::new(false)), Arc::new(AtomicBool::new(false)));
         let (o2, b2, p2, s2) = (out.clone(), busy.clone(), progress.clone(), stop.clone());
+        let (c2, h2) = (calm.clone(), hurry.clone());
         let section = Arc::new(Mutex::new(None::<crate::simcut::Section>));
         let sec = section.clone();
         let n = p.n;
@@ -620,12 +637,23 @@ impl Carver {
                 version += 1;
                 cost = publish(&live, field.as_ref(), cuts.as_ref(), version);
                 b2.store(false, Ordering::Relaxed);
-                // beim Abspielen nicht ohne Pause rechnen (alte Rechner)
-                std::thread::sleep((cost / 2).min(Duration::from_millis(80)));
+                // nicht ohne Pause rechnen (alte Rechner); in kleinen Stücken, damit sie gleich endet, wenn der Job fertig ist
+                let t0 = Instant::now();
+                while let Some(left) = rest(cost, c2.load(Ordering::Relaxed)).checked_sub(t0.elapsed()).filter(|d| !d.is_zero()) {
+                    if s2.load(Ordering::Relaxed) || h2.swap(false, Ordering::Relaxed) {
+                        break;
+                    }
+                    std::thread::sleep(left.min(Duration::from_millis(20)));
+                }
             }
         });
         spawned.ok()?;
-        Some(Carver { tx, section, out, busy, progress, stop, last: None })
+        Some(Carver { tx, section, out, busy, progress, stop, calm, hurry, last: None })
+    }
+
+    /// jedes Bild: folgt die Ansicht gerade dem laufenden Job?
+    pub fn set_calm(&self, on: bool) {
+        self.calm.store(on, Ordering::Relaxed);
     }
 
     /// Abtrag bis Bewegung i zum Anteil u (i = n: alles)
@@ -642,6 +670,7 @@ impl Carver {
         if let Ok(mut g) = self.section.lock() {
             *g = s;
         }
+        self.hurry.store(true, Ordering::Relaxed);
         if let Some(t) = self.last {
             let _ = self.tx.send(t);
         }
@@ -774,7 +803,8 @@ mod tests {
             assert!(t0.elapsed() < Duration::from_secs(20));
             std::thread::sleep(Duration::from_millis(5));
         }
-        // zurück an den Anfang: nichts gefräst
+        // zurück an den Anfang: nichts gefräst – auch mit langer Pause hinter dem laufenden Job
+        c.set_calm(true);
         c.set_target(0, 0.0);
         let t0 = Instant::now();
         loop {
@@ -786,6 +816,14 @@ mod tests {
             assert!(t0.elapsed() < Duration::from_secs(20));
             std::thread::sleep(Duration::from_millis(5));
         }
+    }
+
+    /// beim Abspielen wie immer, hinter dem laufenden Job höchstens ein Viertel der Zeit und nie über 1 s Pause
+    #[test]
+    fn the_material_rests_while_it_follows_a_job() {
+        let ms = Duration::from_millis;
+        assert_eq!([10, 100, 900].map(|c| rest(ms(c), false)), [ms(5), ms(50), ms(80)]);
+        assert_eq!([10, 100, 900].map(|c| rest(ms(c), true)), [ms(150), ms(300), ms(1000)]);
     }
 
     #[test]

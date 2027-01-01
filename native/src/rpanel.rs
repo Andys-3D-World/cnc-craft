@@ -864,8 +864,9 @@ pub(crate) fn combo(ui: &mut egui::Ui, name: &str, cur: &str, opts: &[(String, S
 }
 
 impl App {
-    fn rp_selected(&self) -> Vec<&Value> {
-        self.ed.selected(&self.project)
+    /// Die Auswahl für die Felder: von Formen mit gleichen Werten nur die erste (facts.rs)
+    fn rp_kinds(&self) -> Vec<&Value> {
+        crate::facts::kinds(&self.ed, &self.project).iter().filter_map(|&(i, _)| self.project.shapes().get(i)).collect()
     }
 
     /// Listen (Werkzeuge, Ebenen, Schnitte) wie nach dem Öffnen; neu gelesen nach RELOAD oder wenn sich das Projekt änderte
@@ -982,7 +983,7 @@ impl App {
         let Some(c) = &p.cache else { return };
         let tools = c.tools.clone();
         let def = c.tool.filter(|&i| i < tools.len());
-        let sel = self.rp_selected();
+        let sel = self.rp_kinds();
         let pos = |id: Option<&Value>| id.and_then(Value::as_str).and_then(|id| tools.iter().position(|t| libdata::id_of(t) == id));
         const DEFAULT: &str = "__default__";
         const MIXED: &str = "__mixed__";
@@ -1015,7 +1016,7 @@ impl App {
         for &i in &other {
             opts.push((libdata::id_of(&tools[i]).to_string(), format!("{} ({})", tool_label(&tools, i), catalogwin::ticks_text(&tools[i], &self.tx))));
         }
-        let n_sel = sel.len();
+        let n_sel = self.ed.sel.len();
         let rest_value = (!sel.is_empty()).then(|| {
             let ids: BTreeSet<Option<usize>> = sel.iter().map(|s| pos(s.get("restToolId"))).collect();
             if ids.len() > 1 {
@@ -1111,7 +1112,7 @@ impl App {
     // -------------------------------------------------------------- Bahn-Korrektur (offsetModes.ts)
 
     fn rp_path_modes(&mut self, ui: &mut egui::Ui, mill: bool) {
-        let modes: Vec<String> = self.rp_selected().iter().map(|s| s.get("millingMode").and_then(Value::as_str).unwrap_or("").to_string()).collect();
+        let modes: Vec<String> = self.rp_kinds().iter().map(|s| s.get("millingMode").and_then(Value::as_str).unwrap_or("").to_string()).collect();
         let same = modes.first().filter(|m| modes.iter().all(|x| x == *m)).cloned();
         // Plasma: nur außen, innen, Mitte, Tasche (only-mill in der App)
         let list: Vec<(&str, &str, &str, &str)> = crate::shell::PATH_MODES
@@ -1180,7 +1181,7 @@ impl App {
     // -------------------------------------------------------------- Plasma: Bearbeitung der Auswahl (plasmaw.rs)
 
     fn rp_plasma_op(&mut self, ui: &mut egui::Ui) {
-        let ops: BTreeSet<&str> = self.rp_selected().iter().map(|s| crate::plasmaspot::plasma_op_of(s)).collect();
+        let ops: BTreeSet<&str> = self.rp_kinds().iter().map(|s| crate::plasmaspot::plasma_op_of(s)).collect();
         let cur = if ops.len() == 1 { ops.into_iter().next().unwrap_or("").to_string() } else { String::new() };
         let mut opts: Vec<(String, String)> = PLASMA_OPS.iter().map(|o| (o.to_string(), self.tx.t(&format!("pop.{o}")))).collect();
         if cur.is_empty() {
@@ -1202,14 +1203,14 @@ impl App {
             }
         }
         {
-            let sel = self.rp_selected();
+            let sel = self.rp_kinds();
             let foc = |n: &str| focused(ui, n);
             update(&mut p.f, &sel, &foc);
         }
         let mut todo: Vec<Edit> = vec![];
         // mitlaufende Formel der Frästiefe (livevars.rs)
         let vars = crate::livevars::Vars::of(&self.project);
-        let depth_now = self.rp_selected().first().and_then(|s| crate::livevars::get(s, "depth")).map(str::to_string);
+        let depth_now = self.rp_kinds().first().and_then(|s| crate::livevars::get(s, "depth")).map(str::to_string);
         let mut depth_fx = None;
         let f = &mut p.f;
         let tx = &self.tx;
@@ -1225,11 +1226,11 @@ impl App {
         let mut steps = vec![];
         if let Some(c) = p.cache.as_ref().filter(|_| has_sel) {
             let lib = crate::milljob::Lib { list: &c.tools, len: c.tools.len(), active: c.tool };
-            steps = crate::stepcut::rows(ui, tx, &mut p.step, &self.rp_selected(), &lib);
+            steps = crate::stepcut::rows(ui, tx, &mut p.step, &self.rp_kinds(), &lib);
         }
         // T-Nut: Einfahren und was der Fräser daraus macht
         let mut slot_in = None;
-        let slots: Vec<Value> = self.rp_selected().into_iter().filter(|s| s.get("millingMode").and_then(Value::as_str) == Some("tslot")).cloned().collect();
+        let slots: Vec<Value> = self.rp_kinds().into_iter().filter(|s| s.get("millingMode").and_then(Value::as_str) == Some("tslot")).cloned().collect();
         if let (Some(s), Some(c)) = (slots.first(), p.cache.as_ref().filter(|_| has_sel)) {
             let now = crate::tslot::Way::read(s.get("slotIn"));
             let now = if slots.iter().all(|s| crate::tslot::Way::read(s.get("slotIn")) == now) { now } else { "" };
@@ -1247,7 +1248,7 @@ impl App {
         }
         if has_sel {
             rpsect::more(ui, "rp-adv-mill", &tx.t("rp.advanced"), |ui| {
-                Self::rp_advanced(ui, tx, f, &mut todo, &self.rp_selected());
+                Self::rp_advanced(ui, tx, f, &mut todo, &self.rp_kinds());
             });
         }
         if let Some(c) = p.cache.as_ref() {
@@ -1387,7 +1388,7 @@ impl App {
         };
         let known = p.used.as_ref().filter(|(s, k, ..)| *s == sig && self.ed.is_key(&self.project, k)).map(|(.., u, c)| (u.clone(), c.clone()));
         let (sel_used, counts) = known.unwrap_or_else(|| {
-            let used: BTreeSet<Option<usize>> = self.rp_selected().iter().map(|s| of(s)).collect();
+            let used: BTreeSet<Option<usize>> = self.rp_kinds().iter().map(|s| of(s)).collect();
             let mut counts = vec![0usize; items.len()];
             // Schritt 2 „Lasern“ einer Fräse: die gefrästen Formen gehören zu keiner Laser-Ebene
             for s in self.project.shapes().iter().filter(|s| crate::laserstep::here(&self.project, s)) {
@@ -1676,11 +1677,11 @@ impl App {
         }
         let mut p = take();
         {
-            let sel = self.rp_selected();
+            let sel = self.rp_kinds();
             let foc = |n: &str| focused(ui, n);
             update(&mut p.f, &sel, &foc);
         }
-        let sel_owned: Vec<Value> = self.rp_selected().into_iter().cloned().collect();
+        let sel_owned: Vec<Value> = self.rp_kinds().into_iter().cloned().collect();
         let sel: Vec<&Value> = sel_owned.iter().collect();
         let mut todo: Vec<Edit> = vec![];
         let tx = &self.tx;

@@ -479,7 +479,10 @@ pub fn owner(list: &[Value], sel: &BTreeSet<usize>) -> Option<(usize, bool)> {
 
 /// Formel eines Maß-Felds der Auswahl; bei x und y nur, wenn sie für den Bezugspunkt `at` gilt
 pub fn of_sel(list: &[Value], sel: &BTreeSet<usize>, at: [f64; 2], key: &str) -> Option<String> {
-    let (i, grp) = owner(list, sel)?;
+    of_owner(list, owner(list, sel)?, at, key)
+}
+/// dasselbe, wenn `owner` schon bekannt ist (facts.rs merkt es sich für die vier Felder)
+pub fn of_owner(list: &[Value], (i, grp): (usize, bool), at: [f64; 2], key: &str) -> Option<String> {
     if grp != flag(&list[i], "grp") {
         return None;
     }

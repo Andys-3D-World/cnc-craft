@@ -11,7 +11,7 @@ use crate::livevars::{self, Vars};
 use crate::project::{not_shown, Project};
 use crate::drawlayers;
 use crate::shapes::{self, Bounds, Pt};
-use crate::stepmem::Kept;
+use crate::stepmem::{self, Kept};
 use serde_json::{json, Value};
 use std::collections::BTreeSet;
 
@@ -207,6 +207,8 @@ pub struct Editor {
     pub keep: usize,
     /// Rahmen der Auswahl: wird bei jedem Bild mehrmals gefragt, gerechnet wird nur nach einer Änderung (Beds::rev)
     frame: std::cell::RefCell<Option<(SelKey, Option<Bounds>)>>,
+    /// bei diesem Stand war in der Auswahl nichts Ausgeblendetes oder Gesperrtes mehr (prune)
+    pruned: Option<(SelKey, u64)>,
 }
 
 /// Woraus sich alles zur Auswahl ergibt: Inhalt der Betten, aktives Bett, ausgewählte Stellen
@@ -215,7 +217,7 @@ pub struct SelKey(u64, usize, BTreeSet<usize>);
 
 impl Editor {
     pub fn new(seed: u64) -> Self {
-        Editor { tool: Tool::Select, sel: BTreeSet::new(), steps: Vec::new(), pos: 0, clip: Vec::new(), line: Vec::new(), moving: None, seed: seed | 1, notes: Vec::new(), stuck: Vec::new(), keep: 0, frame: Default::default() }
+        Editor { tool: Tool::Select, sel: BTreeSet::new(), steps: Vec::new(), pos: 0, clip: Vec::new(), line: Vec::new(), moving: None, seed: seed | 1, notes: Vec::new(), stuck: Vec::new(), keep: 0, frame: Default::default(), pruned: None }
     }
 
     /// neue Datei: Verlauf und Auswahl leeren
@@ -254,7 +256,7 @@ impl Editor {
     }
 
     fn record(&mut self, p: &mut Project, before: Vec<Value>) {
-        if p.shapes() == before.as_slice() {
+        if stepmem::changed(&before, p.shapes()).is_some_and(|l| l.is_empty()) {
             return;
         }
         // Formeln, deren Wert von Hand geändert wurde, lösen
@@ -264,8 +266,13 @@ impl Editor {
         self.sync_patterns(p, p.active, &before);
         drawlayers::settle(p, p.active, &before);
         let opened = self.open_laser_view(p, &before);
-        let ch = histkind::classify(&before, p.shapes());
-        let (before, after) = self.keep(p.active, &before, p.shapes());
+        // gleich gebliebene Formen sagen nichts darüber, was der Schritt war
+        let now = p.shapes();
+        let ch = match stepmem::changed(&before, now) {
+            Some(l) => histkind::classify(l.iter().map(|&i| &before[i]), l.iter().map(|&i| &now[i])),
+            None => histkind::classify(&before, now),
+        };
+        let (before, after) = self.keep(p.active, &before, now);
         self.push(Step { bed: p.active, back: p.back_shown(p.active), before, after, kind: ch.kind, n: ch.n, data: opened, ..Step::default() });
     }
 
@@ -609,7 +616,12 @@ impl Editor {
 
     /// Ausgeblendetes und Gesperrtes aus der Auswahl nehmen (auch jedes Bild, für Befehle, die selbst auswählen)
     pub fn prune(&mut self, p: &Project) {
+        let turn = crate::laserview::turn();
+        if self.sel.is_empty() || self.pruned.as_ref().is_some_and(|(k, t)| *t == turn && self.is_key(p, k)) {
+            return;
+        }
         self.sel.retain(|&i| p.shapes().get(i).is_none_or(drawlayers::free));
+        self.pruned = Some((self.key(p), turn));
     }
 
     /// Zeichen-Ebenen des Projekts ersetzen. Ein Schritt
@@ -1346,12 +1358,9 @@ pub fn line_shape(seed: &mut u64, pts: &[[f64; 2]], closed: bool) -> Option<Valu
 pub fn hit(p: &Project, x: f64, y: f64, tol: f64) -> Option<usize> {
     let mut best = None;
     let mut best_d = tol;
-    for (i, s) in p.shapes().iter().enumerate() {
+    for i in crate::facts::near(p, x, y, tol) {
+        let s = &p.shapes()[i];
         if untouchable(s) {
-            continue;
-        }
-        let Some(b) = shapes::shape_bounds(s) else { continue };
-        if x < b.min_x - tol || x > b.max_x + tol || y < b.min_y - tol || y > b.max_y + tol {
             continue;
         }
         let d = shapes::distance_to_shape(x, y, s);

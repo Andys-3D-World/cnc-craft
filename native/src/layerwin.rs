@@ -459,7 +459,7 @@ impl App {
     fn layers_chip(&mut self, ui: &mut egui::Ui, at: &mut egui::Pos2) {
         let list = dl::of(&self.project);
         let Some(now) = dl::target(&self.project, &list) else { return };
-        let left = dl::left_out(self.project.shapes());
+        let left = crate::facts::of(&self.project).left_out;
         let mut text = self.tx.tv("nat.dl.chip", &[("name", now.name.clone())]);
         if left > 0 {
             text += &format!("  ·  {}", self.tx.tv("nat.dl.chipLeft", &[("n", left.to_string())]));

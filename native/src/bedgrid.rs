@@ -4,13 +4,13 @@
 //! liegt) wechselt dorthin; liegt eine gezogene Auswahl mit ihrer Mitte auf einem anderen Bett, kommt sie dorthin (ganze
 //! Gruppen, ein Rückgängig-Schritt). Ein geteiltes Bett (`split`) zeigt nur sich selbst. Im Entwurf in 3D keine anderen
 //! Betten (wie die App). Die Linien der anderen Betten werden nur neu gebaut, wenn sich dort etwas geändert hat.
+use crate::many;
 use crate::project::{self, not_shown, Project, Seg, MM_TO_PX};
 use crate::theme::{self, W};
 use crate::view2d::OtherBed;
 use crate::App;
 use eframe::egui::{self, pos2, Align2, Color32, Rect, Vec2};
 use serde_json::Value;
-use std::collections::HashSet;
 use std::hash::{DefaultHasher, Hash, Hasher};
 
 /// so viele Betten je Reihe (PER_ROW)
@@ -55,16 +55,21 @@ pub fn all_bounds(n: usize, active: usize, bed: [f64; 2], active_split: bool) ->
 
 /// Teile zählen: eine Gruppe = ein Teil (parts: `groupId || id`); nur die gezeigte Seite
 pub fn parts(shapes: &[Value]) -> usize {
-    let mut seen: HashSet<String> = HashSet::new();
-    for s in shapes.iter().filter(|s| !not_shown(s)) {
-        let g = s.get("groupId").filter(|g| truthy(g)).or_else(|| s.get("id"));
-        seen.insert(match g {
-            Some(Value::String(t)) => t.clone(),
-            Some(v) if !v.is_null() => v.to_string(),
-            _ => "\u{0}undefined".into(),
-        });
+    // nur die Prüfsummen der Namen: wird bei jedem Schritt der Maus gebraucht, auch mit 50.000 Formen
+    let part = |_: usize, l: &[Value]| l.iter().filter(|s| !not_shown(s)).map(part_of).collect::<Vec<u64>>();
+    let mut all = many::parts(shapes, part).concat();
+    all.sort_unstable();
+    all.dedup();
+    all.len()
+}
+fn part_of(s: &Value) -> u64 {
+    let mut h = std::collections::hash_map::DefaultHasher::new();
+    match s.get("groupId").filter(|g| truthy(g)).or_else(|| s.get("id")) {
+        Some(Value::String(t)) => t.hash(&mut h),
+        Some(v) if !v.is_null() => v.to_string().hash(&mut h),
+        _ => "\u{0}undefined".hash(&mut h),
     }
-    seen.len()
+    h.finish()
 }
 
 /// Wahrheitswert wie in JS (für groupId)
@@ -512,6 +517,9 @@ mod tests {
         ];
         assert_eq!(parts(&l), 3);
         assert_eq!(parts(&[]), 0);
+        // viele Formen, auf mehrere Kerne verteilt: je drei eine Gruppe, jede fünfte auf der Rückseite
+        let l: Vec<Value> = (0..12_000).map(|i| json!({"id": format!("s{i}"), "groupId": format!("g{}", i / 3), "side": if i / 3 % 5 == 0 { "back" } else { "front" }})).collect();
+        assert_eq!(parts(&l), 4_000 - 800);
     }
 
     #[test]

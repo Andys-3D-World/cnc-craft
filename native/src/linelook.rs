@@ -193,17 +193,30 @@ impl LineLook {
     pub fn fills(&self, shapes: &[Value], paint: &crate::drawlayers::Paint) -> Fills {
         let mut out = Fills::default();
         let Self::Laser(l) = self else { return out };
-        let mut per: BTreeMap<(usize, u8), Vec<[f32; 2]>> = BTreeMap::new();
-        for s in shapes {
-            let skip = !crate::drawlayers::made(s) || is_keep_out(s) || crate::laserstep::not_here(l.step2, "laser", s) || s.get("type").and_then(Value::as_str) == Some("image") || l.flags(s).hidden;
-            let Some(i) = l.of(s).filter(|&i| !skip && l.list[i].1 && !l.off.contains(&i)) else { continue };
-            let fade = faded(255, f64::from(l.flags(s).fade) / 100.0 * f64::from(paint.fade(s)));
-            for p in shape_to_paths(s).iter().filter(|p| p.closed) {
-                let pts: Vec<[f32; 2]> = p.pts.iter().filter(|q| q.x.is_finite() && q.y.is_finite()).map(|q| [q.x as f32, q.y as f32]).collect();
-                for w in pts.windows(2).skip(1) {
-                    per.entry((i, fade)).or_default().extend([pts[0], w[0], w[1]]);
+        if !l.list.iter().any(|x| x.1) {
+            return out;
+        }
+        let part = |_: usize, shapes: &[Value]| {
+            let mut per: BTreeMap<(usize, u8), Vec<[f32; 2]>> = BTreeMap::new();
+            for s in shapes {
+                let Some(i) = l.of(s).filter(|&i| l.list[i].1 && !l.off.contains(&i)) else { continue };
+                let skip = !crate::drawlayers::made(s) || is_keep_out(s) || crate::laserstep::not_here(l.step2, "laser", s) || s.get("type").and_then(Value::as_str) == Some("image") || l.flags(s).hidden;
+                if skip {
+                    continue;
+                }
+                let fade = faded(255, f64::from(l.flags(s).fade) / 100.0 * f64::from(paint.fade(s)));
+                for p in shape_to_paths(s).iter().filter(|p| p.closed) {
+                    let pts: Vec<[f32; 2]> = p.pts.iter().filter(|q| q.x.is_finite() && q.y.is_finite()).map(|q| [q.x as f32, q.y as f32]).collect();
+                    for w in pts.windows(2).skip(1) {
+                        per.entry((i, fade)).or_default().extend([pts[0], w[0], w[1]]);
+                    }
                 }
             }
+            per
+        };
+        let mut per: BTreeMap<(usize, u8), Vec<[f32; 2]>> = BTreeMap::new();
+        for (k, tris) in crate::many::parts(shapes, part).into_iter().flatten() {
+            per.entry(k).or_default().extend(tris);
         }
         for ((i, fade), tris) in per {
             let c = l.list[i].0;
@@ -378,6 +391,18 @@ mod tests {
         let f = laser(1).fills(&[rect("outside", Some("L1")), rect("outside", Some("L3")), rect("outside", None), line.clone()], &Default::default());
         assert_eq!(f.groups, vec![(6, [0xff, 0xb0, 0x20, 71])]);
         assert_eq!(f.pts.len(), 6);
+        // viele Formen auf mehreren Kernen (many.rs): dieselben Dreiecke in derselben Reihenfolge
+        let many: Vec<Value> = (0..12_000)
+            .map(|i| {
+                let mut s = rect("outside", Some(if i % 2 == 0 { "L1" } else { "L3" }));
+                s["x"] = json!(i);
+                s
+            })
+            .collect();
+        let f = laser(1).fills(&many, &Default::default());
+        let one: Vec<[f32; 2]> = many.iter().flat_map(|s| laser(1).fills(std::slice::from_ref(s), &Default::default()).pts).collect();
+        assert_eq!((f.groups.len(), f.pts.len()), (1, 6 * 6_000));
+        assert_eq!(f.pts, one);
         assert_eq!(laser(1).fills(&[line], &Default::default()), Fills::default());
         assert_eq!(LineLook::Mode.fills(&[rect("pocket", Some("L1"))], &Default::default()), Fills::default());
     }

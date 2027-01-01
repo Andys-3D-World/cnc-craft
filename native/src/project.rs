@@ -208,11 +208,12 @@ impl Project {
     }
 
     pub fn infos(&self) -> Vec<BedInfo> {
+        let facts = crate::facts::of(self);
         (0..self.beds.len())
             .map(|i| {
                 let e = self.bed_entry(i);
                 let name = e.and_then(|b| b.get("name")).and_then(|v| v.as_str()).unwrap_or("").chars().take(40).collect();
-                let n = self.beds[i].iter().filter(|s| !on_back(s)).count();
+                let n = facts.front[i];
                 let done = e.and_then(|b| b.get("done")).and_then(|v| v.as_bool()) == Some(true);
                 BedInfo { name, n, mode: self.machine_mode(i).to_string(), done }
             })
@@ -630,6 +631,11 @@ pub fn shape_segments(s: &Value, rgba: [u8; 4], out: &mut Vec<Seg>) -> bool {
 }
 
 fn to_segments(shapes: &[Value], look: &crate::linelook::LineLook, paint: &crate::drawlayers::Paint) -> (Vec<Seg>, usize) {
+    let parts = crate::many::parts(shapes, |_, l| segments_of(l, look, paint));
+    let boxes = parts.iter().map(|p| p.1).sum();
+    (if parts.len() == 1 { parts.into_iter().flat_map(|p| p.0).collect() } else { parts.into_iter().map(|p| p.0).collect::<Vec<_>>().concat() }, boxes)
+}
+fn segments_of(shapes: &[Value], look: &crate::linelook::LineLook, paint: &crate::drawlayers::Paint) -> (Vec<Seg>, usize) {
     let mut out = Vec::new();
     let mut boxes = 0;
     for s in shapes {
@@ -676,9 +682,9 @@ pub struct Zone {
 /// Sperrzonen der gezeigten Formen (nicht die Rückseite): Umriss wie die App ihn strichelt (alle Pfade, geschlossene mit
 /// dem Schlussstück) und die Füllung jedes Pfads mit mindestens drei Punkten (earcut wie im Fenster; jede Form hat
 /// einen Pfad, die Schablone der App mit Gerade/Ungerade gibt dann dieselbe Fläche)
-pub fn keep_zones(shapes: &[Value]) -> Vec<Zone> {
+pub fn keep_zones<'a>(shapes: impl IntoIterator<Item = &'a Value>) -> Vec<Zone> {
     let mut out = Vec::new();
-    for s in shapes.iter().filter(|s| is_keep_out(s) && !not_shown(s)) {
+    for s in shapes.into_iter().filter(|s| is_keep_out(s) && !not_shown(s)) {
         let (mut lines, mut tris) = (Vec::new(), Vec::new());
         for p in shape_to_paths(s) {
             let pts: Vec<[f64; 2]> = p.pts.iter().filter(|q| q.x.is_finite() && q.y.is_finite()).map(|q| [q.x, q.y]).collect();
@@ -822,6 +828,27 @@ mod tests {
         assert_eq!(segs.iter().filter(|s| s.rgba == mode_color("outside")).count(), 4);
         assert_eq!(segs.iter().filter(|s| s.rgba == mode_color("on-line")).count(), 1);
         assert!(segs.iter().filter(|s| s.rgba == mode_color("inside")).count() > 8);
+    }
+
+    /// viele Formen gehen auf mehrere Kerne (many.rs): dieselben Linien in derselben Reihenfolge
+    #[test]
+    fn many_shapes_give_the_same_lines() {
+        let three = Project::parse(&proj("")).ok().unwrap().shapes().to_vec();
+        let list: Vec<Value> = (0..4_000)
+            .flat_map(|i| {
+                let mut l = three.clone();
+                l[0]["x"] = serde_json::json!(i);
+                if i % 7 == 0 {
+                    l[1]["side"] = serde_json::json!("back");
+                }
+                l
+            })
+            .collect();
+        let (look, paint) = Default::default();
+        let (segs, boxes) = to_segments(&list, &look, &paint);
+        let (one, n) = segments_of(&list, &look, &paint);
+        assert!(segs.len() > 20_000 && boxes == n);
+        assert!(segs.iter().zip(&one).all(|(a, b)| (a.a, a.b, a.rgba) == (b.a, b.b, b.rgba)) && segs.len() == one.len());
     }
 
     #[test]

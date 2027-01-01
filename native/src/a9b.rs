@@ -122,7 +122,7 @@ impl App {
     /// Ketten-Abzeichen an Kopien (hohl) und Originalen mit Kopien (gefüllt); gestrichelter Umriss der Familie (lk_draw)
     pub(crate) fn link_overlay(&self, p: &egui::Painter, vr: Rect) {
         let list = self.project.shapes();
-        if list.is_empty() {
+        if !crate::facts::of(&self.project).linked {
             return;
         }
         let refs = linked::referenced(&self.project);

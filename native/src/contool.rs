@@ -1265,7 +1265,7 @@ impl App {
         let list = self.project.shapes();
         let mut glyphs = self.con.glyphs.borrow_mut();
         glyphs.clear();
-        let mut entries = all_cons(list);
+        let mut entries = if crate::facts::of(&self.project).tied.is_empty() { vec![] } else { all_cons(list) };
         entries.retain(|e| !crate::laserview::unseen(&list[e.owner]));
         let inch = crate::unitfld::inch();
         if !entries.is_empty() {

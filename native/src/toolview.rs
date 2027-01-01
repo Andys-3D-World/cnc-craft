@@ -5,6 +5,7 @@
 //! Fräse: Fräser der Form (toolId → aktives → erstes); Plasma: Schnitt der Form (Fuge, mindestens 0,3 mm). Laser und
 //! Plotter: nichts. Taschen sind ganz gefüllt (die Fläche wird abgetragen); wo der Fräser nicht hineinpasst, liegt der
 //! Umriss rot gestrichelt darüber (Style::Normal mit too_big in src-ui/lib.rs).
+use crate::many;
 use crate::natstore::Store;
 use crate::polyoffset;
 use crate::project::MM_TO_PX;
@@ -78,13 +79,17 @@ fn plain(s: &Value) -> bool {
 /// so viele Marken T1, T2 … im Bild; mehr wären ein Brei (und das Verteilen dauert bei Tausenden zu lange)
 const MOST_BADGES: usize = 300;
 
+/// Gibt es bei dieser Maschinen-Art Bänder?
+fn has_bands(mode: &str) -> bool {
+    !matches!(mode, "laser" | "plotter" | "lathe")
+}
+
 /// Band einer Form: Durchmesser (mm) und Farbe
 pub fn band(tools: &Tools, mode: &str, s: &Value) -> Option<(f64, Color32)> {
-    if plain(s) {
+    if !has_bands(mode) || plain(s) {
         return None;
     }
     match mode {
-        "laser" | "plotter" | "lathe" => None,
         "plasma" => {
             let c = tools.cut_for(s)?;
             let kerf = c.get("kerf").and_then(Value::as_f64).unwrap_or(0.0).max(0.3);
@@ -178,16 +183,19 @@ fn too_big_with(s: &Value, d: f64, paths: &[(Vec<[f64; 2]>, bool)]) -> bool {
 
 /// Marken T1, T2 … je Gruppe und Werkzeug (toolBadges): Text, Farbe, linke Kante, obere Kante (Welt-Pixel)
 pub fn badges(tools: &Tools, shapes_: &[Value]) -> Vec<(String, Color32, f64, f64)> {
-    let shapes_ = || shapes_.iter().filter(|s| !plain(s) && !crate::project::on_back(s));
-    let mut used: Vec<usize> = shapes_().filter_map(|s| tools.tool_for(s).map(|t| t.0)).collect();
-    used.sort_unstable();
-    used.dedup();
-    if used.len() < 2 {
+    // Formen mit Werkzeug (Stelle in der Liste, Nummer des Werkzeugs)
+    let part = |at: usize, l: &[Value]| {
+        let shown = l.iter().enumerate().filter(|(_, s)| !plain(s) && !crate::project::on_back(s));
+        shown.filter_map(|(i, s)| Some((at + i, tools.tool_for(s)?.0))).collect::<Vec<_>>()
+    };
+    let with = many::parts(shapes_, part).concat();
+    if with.iter().all(|w| w.1 == with[0].1) {
         return Vec::new();
     }
     let mut groups: Vec<(String, usize, f64, f64)> = Vec::new();
     let mut known: std::collections::HashMap<String, usize> = Default::default();
-    for s in shapes_() {
+    for (at, _) in with {
+        let s = &shapes_[at];
         let Some((i, t)) = tools.tool_for(s) else { continue };
         let (min_x, max_y) = if s.get("type").and_then(Value::as_str) == Some("polyline") && s.get("points").and_then(Value::as_array).is_some_and(|a| !a.is_empty()) {
             let pts = s["points"].as_array().unwrap();
@@ -353,6 +361,8 @@ pub struct BandCache {
     job: Option<std::sync::mpsc::Receiver<Vec<(u64, BandArea)>>>,
     /// beim letzten Zusammenstellen fehlte noch etwas
     missing: bool,
+    /// Nummern der Fräser an den Formen, mit dem Schlüssel, zu dem sie gehören
+    badges: (u64, Vec<(String, Color32, f64, f64)>),
 }
 
 fn cache_key(version: u64, mode: &str, shapes_: &[Value], tools: &Tools) -> u64 {
@@ -409,10 +419,17 @@ impl BandCache {
         let mut todo: Vec<(u64, Value, f64, Color32)> = Vec::new();
         let mut segs = 0usize;
         let mut used = std::collections::HashSet::new();
-        for s in shapes_ {
-            let Some((d, col)) = band(tools, mode, s) else { continue };
-            let col = col.gamma_multiply(BAND_ALPHA);
-            let k = shape_key(s, d, col, tabs);
+        let keyed = |at: usize, l: &[Value]| {
+            let one = |(i, s): (usize, &Value)| {
+                let (d, col) = band(tools, mode, s)?;
+                let col = col.gamma_multiply(BAND_ALPHA);
+                Some((at + i, shape_key(s, d, col, tabs), d, col))
+            };
+            l.iter().enumerate().filter_map(one).collect::<Vec<_>>()
+        };
+        let list = if has_bands(mode) { shapes_ } else { &[] };
+        for (i, k, d, col) in many::parts(list, keyed).into_iter().flatten() {
+            let s = &list[i];
             used.insert(k);
             match self.known.get(&k) {
                 Some(a) => {
@@ -495,8 +512,11 @@ pub fn paint(p: &egui::Painter, view: &View, vr: Rect, mode: &str, shapes_: &[Va
     }
     let mut placed: Vec<(f32, f32)> = Vec::new();
     let f = crate::theme::font(10.0, crate::theme::W::Bold);
-    for (t, c, x, y) in badges(tools, shapes_) {
-        let at = scr([x, y]);
+    if cache.badges.0 != key {
+        cache.badges = (key, badges(tools, shapes_));
+    }
+    for (t, c, x, y) in &cache.badges.1 {
+        let (t, c, at) = (t.clone(), *c, scr([*x, *y]));
         if !vr.expand(20.0).contains(at) {
             continue;
         }

@@ -250,7 +250,7 @@ impl ImgCache {
     /// Bilder der gezeigten Formen für dieses Bild; startet Rechnungen, wo nötig
     /// `layers` = Laser-Ebenen des Projekts: Ein Bild kann ihren Linienabstand nehmen. Gezeigt wird immer das gerade Raster,
     /// Winkel und „über Kreuz“ sieht man in der Simulation
-    pub fn frame(&mut self, ctx: &egui::Context, shapes: &[Value], layers: &[Value], active: Option<&str>) -> Vec<Draw> {
+    pub fn frame<'a>(&mut self, ctx: &egui::Context, shapes: impl IntoIterator<Item = &'a Value>, layers: &[Value], active: Option<&str>) -> Vec<Draw> {
         self.receive(ctx);
         let now = self.t0.elapsed().as_secs_f64();
         let max_side = ctx.input(|i| i.max_texture_side).clamp(256, 8192);

@@ -15,6 +15,7 @@ use crate::view2d::fix;
 use crate::App;
 use eframe::egui::{self, pos2, vec2, Color32, Pos2, Rect, Response, Stroke, StrokeKind, UiBuilder, Vec2};
 use serde_json::{json, Map, Value};
+use std::borrow::Borrow;
 use std::f64::consts::PI;
 
 /// Schlüssel der Werkzeug-Werte (editorState.ts OPTIONS_KEY)
@@ -420,10 +421,11 @@ pub fn center_arc(c: [f64; 2], s: [f64; 2], mouse: [f64; 2], ctrl_alt: bool, shi
 // ------------------------------------------------------------------ Fang (snapPoint in snapw.rs)
 
 /// Bausteine nahe der Maus (primsNear in src/editor/snapGeom.ts)
-pub fn prims_near(list: &[Value], at: [f64; 2], radius: f64, exclude: &[&str], max_pts: usize) -> Vec<snapgeom::Prim> {
+pub fn prims_near<S: Borrow<Value>>(list: &[S], at: [f64; 2], radius: f64, exclude: &[&str], max_pts: usize) -> Vec<snapgeom::Prim> {
     let mut out = Vec::new();
     let sp = |p: Pt| snapgeom::Pt { x: p.x, y: p.y };
     for s in list {
+        let s: &Value = s.borrow();
         let id = s.get("id").and_then(Value::as_str).unwrap_or("").to_string();
         if exclude.contains(&id.as_str()) || crate::laserview::unseen(s) {
             continue;
@@ -496,13 +498,14 @@ impl Best {
 /// Fangpunkt (snap_point in src-ui/snapw.rs): Endpunkte, Mitten, Kreismitten, Viertelpunkte, Schnittpunkte, Lot und
 /// Tangente (nur mit `from`), sonst das Raster. `radius` in Welt-Pixeln. Gibt (x, y, Art) zurück, Art "none" = frei.
 #[allow(clippy::too_many_arguments)]
-pub fn snap_point(list: &[Value], wx: f64, wy: f64, radius: f64, snap_objects: bool, grid: Option<f64>, exclude: &[&str], extra: &[[f64; 2]], from: Option<[f64; 2]>) -> (f64, f64, &'static str) {
+pub fn snap_point<S: Borrow<Value>>(list: &[S], wx: f64, wy: f64, radius: f64, snap_objects: bool, grid: Option<f64>, exclude: &[&str], extra: &[[f64; 2]], from: Option<[f64; 2]>) -> (f64, f64, &'static str) {
     let mut b = Best { x: wx, y: wy, kind: "none", d: radius, wx, wy };
     if snap_objects {
         for p in extra {
             b.consider(p[0], p[1], "point");
         }
         for s in list {
+            let s: &Value = s.borrow();
             let id = s.get("id").and_then(Value::as_str).unwrap_or("");
             if exclude.contains(&id) || crate::laserview::unseen(s) {
                 continue;
@@ -653,7 +656,9 @@ impl App {
         };
         let extra: &[[f64; 2]] = if tool == Tool::Line { &self.ed.line } else { &[] };
         let grid = self.st.snap_grid.then_some(self.st.grid_step);
-        let (x, y, kind) = snap_point(self.project.shapes(), raw[0], raw[1], self.screen_dist(SNAP_PX), self.dt.opts.snap_objects, grid, &[], extra, from);
+        let (reach, objects) = (self.screen_dist(SNAP_PX), self.dt.opts.snap_objects);
+        let list: Vec<&Value> = if objects { crate::facts::near(&self.project, raw[0], raw[1], reach).into_iter().map(|i| &self.project.shapes()[i]).collect() } else { Vec::new() };
+        let (x, y, kind) = snap_point(&list, raw[0], raw[1], reach, objects, grid, &[], extra, from);
         let mut w = [x, y];
         let mut kind = (kind != "none").then_some(kind);
         // Hilfslinien: Punkte der Zeichnung gehen vor, das Raster nicht (guides.rs)

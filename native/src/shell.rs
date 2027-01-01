@@ -990,7 +990,8 @@ impl App {
         // Farben der Laser-Ebenen, Maschinen-Art oder Thema geändert (linelook.rs)
         self.line_frame();
         let layers = self.project.data.get("laserLayers").and_then(serde_json::Value::as_array).map_or(&[][..], Vec::as_slice);
-        self.view.images = self.imgs.frame(ui.ctx(), self.project.shapes(), layers, crate::picture::active_layer().as_deref());
+        let images = crate::facts::of(&self.project);
+        self.view.images = self.imgs.frame(ui.ctx(), images.images.iter().map(|&i| &self.project.shapes()[i]), layers, crate::picture::active_layer().as_deref());
         // Kamerabild unter der Zeichnung (camunder.rs)
         self.view.camera = self.cam_under(ui.ctx());
         // Entwurf in 3D (design3d.rs): Szene auf Stand bringen; danach Leiste/Tiefen-Griff, und solange gedreht,
@@ -1544,7 +1545,7 @@ impl App {
     /// Felder 0–3 (Bezugspunkt X/Y, Breite, Höhe) mit mitlaufender Formel: zeigen den Wert, beim Anklicken die Formel (livevars.rs)
     fn size_field(&mut self, ui: &mut egui::Ui, k: usize, current: f64, vars: &crate::livevars::Vars) -> Option<Typed> {
         use crate::livevars::{self, KEYS};
-        let fx = livevars::of_sel(self.project.shapes(), &self.ed.sel, crate::refpoint::at(self.dt.opts.ref_point), KEYS[k]);
+        let fx = crate::facts::owner(&self.ed, &self.project).and_then(|o| livevars::of_owner(self.project.shapes(), o, crate::refpoint::at(self.dt.opts.ref_point), KEYS[k]));
         let id = egui::Id::unique(("rp-field", k));
         let mm_text = fix(current, 2);
         let shown = crate::unitfld::to_field(&mm_text);

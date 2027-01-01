@@ -696,7 +696,7 @@ impl App {
             p.line_segment([pa, pb], st);
             arrows(pa, pb, col);
         };
-        for s in list.iter().filter(|s| !crate::drawlayers::hidden(s) && !crate::laserview::hidden(s)) {
+        for s in crate::facts::of(&self.project).measured.iter().map(|&i| &list[i]).filter(|s| !crate::drawlayers::hidden(s) && !crate::laserview::hidden(s)) {
             let sid = s_str(s, "id").to_string();
             for (i, d) in arr(s, "lineDims").iter().enumerate() {
                 if !points_ok(s, d) {

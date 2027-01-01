@@ -52,7 +52,7 @@ impl App {
     pub(crate) fn step_now(&self) -> u8 {
         if self.project.laser_step() {
             2
-        } else if self.mill_bed() && laserstep::counts(self.project.shapes()).1 > 0 {
+        } else if self.mill_bed() && crate::facts::of(&self.project).steps.1 > 0 {
             1
         } else {
             0
@@ -91,7 +91,7 @@ impl App {
         if !self.mill_bed() {
             return 0.0;
         }
-        let (mill, laser) = laserstep::counts(self.project.shapes());
+        let (mill, laser) = crate::facts::of(&self.project).steps;
         let two = self.project.laser_step();
         if laser == 0 && !two {
             return 0.0;
@@ -126,7 +126,7 @@ impl App {
             return false;
         }
         let shapes = self.project.shapes();
-        let can: Vec<bool> = self.ed.sel.iter().filter_map(|&i| shapes.get(i)).filter(|s| laserstep::can(s)).map(laserstep::flag).collect();
+        let can: Vec<bool> = crate::facts::kinds(&self.ed, &self.project).iter().filter_map(|&(i, _)| shapes.get(i)).filter(|s| laserstep::can(s)).map(laserstep::flag).collect();
         if can.is_empty() {
             return false;
         }

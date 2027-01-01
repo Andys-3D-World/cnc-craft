@@ -22,6 +22,15 @@ pub struct Inst {
     w: [f32; 2],
 }
 
+/// Linie irgendwo im Raum (mm, z nach oben), nur schräg: der Grund der Fräsungen im Entwurf in 3D (design3d.rs)
+#[repr(C)]
+#[derive(Clone, Copy, Debug, PartialEq, bytemuck::Pod, bytemuck::Zeroable)]
+pub struct Deep {
+    pub a: [f32; 3],
+    pub b: [f32; 3],
+    pub rgba: [u8; 4],
+}
+
 #[repr(C)]
 #[derive(Clone, Copy, bytemuck::Pod, bytemuck::Zeroable)]
 struct Uniforms {
@@ -62,16 +71,34 @@ fn scr(p: vec2<f32>) -> vec3<f32> {
 fn vs(@builtin(vertex_index) vi: u32, @location(0) p0: vec2<f32>, @location(1) p1: vec2<f32>, @location(2) col: vec4<f32>, @location(3) w: vec2<f32>) -> VOut {
   let q0 = scr(p0);
   let q1 = scr(p1);
-  if (q0.z < 0.5 || q1.z < 0.5) {
-    var z: VOut;
-    z.pos = vec4<f32>(2.0, 2.0, 2.0, 1.0);
-    z.col = vec4<f32>(0.0, 0.0, 0.0, 0.0);
-    z.side = 0.0;
-    z.hw = 0.0;
-    return z;
-  }
-  let s0 = q0.xy;
-  let s1 = q1.xy;
+  if (q0.z < 0.5 || q1.z < 0.5) { return nothing(); }
+  return strip(vi, q0.xy, q1.xy, col, w);
+}
+fn nothing() -> VOut {
+  var z: VOut;
+  z.pos = vec4<f32>(2.0, 2.0, 2.0, 1.0);
+  z.col = vec4<f32>(0.0, 0.0, 0.0, 0.0);
+  z.side = 0.0;
+  z.hw = 0.0;
+  return z;
+}
+// Linie im Raum: was hinter der Kamera liegt, wird abgeschnitten
+@vertex
+fn vs_deep(@builtin(vertex_index) vi: u32, @location(0) p0: vec3<f32>, @location(1) p1: vec3<f32>, @location(2) col: vec4<f32>) -> VOut {
+  let near = 0.5;
+  var c0 = u.m * vec4<f32>(p0, 1.0);
+  var c1 = u.m * vec4<f32>(p1, 1.0);
+  if (c0.w < near && c1.w < near) { return nothing(); }
+  if (c0.w < near) { c0 = mix(c0, c1, (near - c0.w) / (c1.w - c0.w)); }
+  if (c1.w < near) { c1 = mix(c1, c0, (near - c1.w) / (c0.w - c1.w)); }
+  let n0 = c0.xy / c0.w;
+  let n1 = c1.xy / c1.w;
+  let s0 = vec2<f32>((n0.x + 1.0) * 0.5 * u.canvas.x, (1.0 - n0.y) * 0.5 * u.canvas.y);
+  let s1 = vec2<f32>((n1.x + 1.0) * 0.5 * u.canvas.x, (1.0 - n1.y) * 0.5 * u.canvas.y);
+  return strip(vi, s0, s1, col, vec2<f32>(0.0, 0.0));
+}
+// ein schmales Viereck mit weicher Kante zwischen zwei Punkten des Bildschirms
+fn strip(vi: u32, s0: vec2<f32>, s1: vec2<f32>, col: vec4<f32>, w: vec2<f32>) -> VOut {
   let d = s1 - s0;
   let l = length(d);
   var t = vec2<f32>(1.0, 0.0);
@@ -145,6 +172,10 @@ struct Gpu {
     sinst: Option<wgpu::Buffer>,
     scount: u32,
     sversion: u64,
+    /// Linien in der Tiefe (Entwurf in 3D)
+    deep_pipe: wgpu::RenderPipeline,
+    deep: Option<wgpu::Buffer>,
+    dversion: u64,
     /// Füllung der Laser-Ebenen: Dreiecke, Farben je Ebene (Zahl der Punkte je Ebene kommt mit dem Bild)
     fan_pipe: wgpu::RenderPipeline,
     cover_pipe: wgpu::RenderPipeline,
@@ -168,18 +199,15 @@ pub fn init(rs: &egui_wgpu::RenderState) {
     });
     let layout = device.create_pipeline_layout(&wgpu::PipelineLayoutDescriptor { label: Some("view2d"), bind_group_layouts: &[Some(&bgl)], immediate_size: 0 });
     let attrs = wgpu::vertex_attr_array![0 => Float32x2, 1 => Float32x2, 2 => Unorm8x4, 3 => Float32x2];
-    let pipeline = device.create_render_pipeline(&wgpu::RenderPipelineDescriptor {
+    let deep_attrs = wgpu::vertex_attr_array![0 => Float32x3, 1 => Float32x3, 2 => Unorm8x4];
+    let strips = |vs: &str, size: usize, attributes: &[wgpu::VertexAttribute]| device.create_render_pipeline(&wgpu::RenderPipelineDescriptor {
         label: Some("view2d"),
         layout: Some(&layout),
         vertex: wgpu::VertexState {
             module: &shader,
-            entry_point: Some("vs"),
+            entry_point: Some(vs),
             compilation_options: Default::default(),
-            buffers: &[Some(wgpu::VertexBufferLayout {
-                array_stride: std::mem::size_of::<Inst>() as u64,
-                step_mode: wgpu::VertexStepMode::Instance,
-                attributes: &attrs,
-            })],
+            buffers: &[Some(wgpu::VertexBufferLayout { array_stride: size as u64, step_mode: wgpu::VertexStepMode::Instance, attributes })],
         },
         primitive: wgpu::PrimitiveState::default(),
         depth_stencil: crate::gpu::stencil_off(),
@@ -197,6 +225,8 @@ pub fn init(rs: &egui_wgpu::RenderState) {
         multiview_mask: None,
         cache: None,
     });
+    let pipeline = strips("vs", std::mem::size_of::<Inst>(), &attrs);
+    let deep_pipe = strips("vs_deep", std::mem::size_of::<Deep>(), &deep_attrs);
     // Füllung gerade/ungerade über die Schablone (wie View2d in src-ui/lib.rs): erst umdrehen, dann färben und löschen
     let flat = |label: &str, vs: &str, buf: wgpu::VertexBufferLayout<'_>, topo: wgpu::PrimitiveTopology, face: wgpu::StencilFaceState, mask: wgpu::ColorWrites| {
         device.create_render_pipeline(&wgpu::RenderPipelineDescriptor {
@@ -234,7 +264,7 @@ pub fn init(rs: &egui_wgpu::RenderState) {
         layout: &bgl,
         entries: &[wgpu::BindGroupEntry { binding: 0, resource: ubuf.as_entire_binding() }],
     });
-    rs.renderer.write().callback_resources.insert(Gpu { pipeline, ubuf, bind, inst: None, count: 0, version: u64::MAX, oinst: None, ocount: 0, oversion: u64::MAX, sinst: None, scount: 0, sversion: u64::MAX, fan_pipe, cover_pipe, fan: None, cover: None, fversion: u64::MAX });
+    rs.renderer.write().callback_resources.insert(Gpu { pipeline, ubuf, bind, inst: None, count: 0, version: u64::MAX, oinst: None, ocount: 0, oversion: u64::MAX, sinst: None, scount: 0, sversion: u64::MAX, deep_pipe, deep: None, dversion: u64::MAX, fan_pipe, cover_pipe, fan: None, cover: None, fversion: u64::MAX });
 }
 
 /// Ein Bild: neue Linien (nur wenn sich die Zeichnung geändert hat) und die Lage
@@ -345,6 +375,35 @@ impl egui_wgpu::CallbackTrait for PaintSel {
         pass.set_pipeline(&g.pipeline);
         pass.set_vertex_buffer(0, inst.slice(..));
         pass.draw(0..6, 0..g.scount);
+    }
+}
+
+/// Linien in der Tiefe unter der Zeichnung; die Lage schreibt `Paint` im selben Bild (`paint_lines` mit Matrix)
+struct PaintDeep {
+    lines: Arc<Vec<Deep>>,
+    version: u64,
+}
+impl egui_wgpu::CallbackTrait for PaintDeep {
+    fn prepare(&self, device: &wgpu::Device, queue: &wgpu::Queue, _sd: &egui_wgpu::ScreenDescriptor, _enc: &mut wgpu::CommandEncoder, res: &mut egui_wgpu::CallbackResources) -> Vec<wgpu::CommandBuffer> {
+        let Some(g) = res.get_mut::<Gpu>() else { return Vec::new() };
+        if g.dversion != self.version {
+            g.deep = upload(device, queue, &self.lines);
+            g.dversion = self.version;
+        }
+        Vec::new()
+    }
+    fn paint(&self, _info: egui::PaintCallbackInfo, pass: &mut wgpu::RenderPass<'static>, res: &egui_wgpu::CallbackResources) {
+        let Some(g) = res.get::<Gpu>() else { return };
+        let Some(inst) = &g.deep else { return };
+        pass.set_bind_group(0, &g.bind, &[]);
+        pass.set_pipeline(&g.deep_pipe);
+        pass.set_vertex_buffer(0, inst.slice(..));
+        pass.draw(0..6, 0..self.lines.len() as u32);
+    }
+}
+pub(crate) fn paint_deep(p: &egui::Painter, r: Rect, lines: &Arc<Vec<Deep>>, version: u64) {
+    if !lines.is_empty() {
+        p.add(egui_wgpu::Callback::new_paint_callback(r, PaintDeep { lines: lines.clone(), version }));
     }
 }
 

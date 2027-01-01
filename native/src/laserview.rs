@@ -113,11 +113,17 @@ struct Now {
 }
 thread_local! {
     static NOW: RefCell<Now> = RefCell::default();
+    static TURN: std::cell::Cell<u64> = const { std::cell::Cell::new(0) };
+}
+/// Zählt weiter, sobald ein neuer Stand gemerkt ist: wer sich eine Antwort von hier aufhebt, fragt danach
+pub fn turn() -> u64 {
+    TURN.get()
 }
 
 /// Stand des aktiven Bettes merken (App::line_look, bei jedem Neuzeichnen)
 pub fn set_now(p: &Project, look: &LineLook, default: Option<String>) {
     NOW.with(|n| *n.borrow_mut() = Now { look: look.clone(), paint: Paint::of(p), default });
+    TURN.set(TURN.get() + 1);
 }
 
 /// Was auf einem anderen Bett wegen seiner Laser-Ebene nicht zu sehen ist. Dort fehlt `LineLook`, Kennungen reichen
