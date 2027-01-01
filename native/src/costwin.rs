@@ -634,26 +634,32 @@ pub struct CostWin {
     last: Option<CostO>,
 }
 
+/// Laufzeit, Fläche und Startwerte des Fensters; Err = Meldung für die Konsole
+fn cost_of(snap: &crate::bgjob::Snap) -> Result<CostWin, String> {
+    let (p, st, tx) = (&snap.project, &snap.settings, &snap.tx);
+    let made = snap.job().make().map_err(|r| tx.tv("nat.gc.refuse", &[("what", r.what(tx))]))?;
+    let Some(gc) = made.gcode else { return Err(plain(&made.none)) };
+    let machine = snap.grbl.as_ref().map(|g| (g, snap.firmware.as_deref()));
+    let (opts, _) = motion(st, machine);
+    let time_s = gcodesim::parse(&gc, &opts).total_time;
+    let parts_m2 = parts_m2(&front_made(p, st, tx));
+    let g = guess(p, st, tx);
+    let (w, h, _) = stock(st, p.machine_mode(p.active), p.active, p.bed);
+    let o = window_init(st.get(KEY).as_deref(), &g);
+    Ok(CostWin { f: Fields::of(&o, &g), prices: o.prices.clone(), time_s, parts_m2, sheet_wh: (w, h), out: None, last: None })
+}
+
 impl App {
     /// „Kosten berechnen“ (cost_open): G-Code machen, Laufzeit lesen, Fenster öffnen
     pub(crate) fn cost_open(&mut self) {
-        let st = Settings::load();
-        let made = Job { project: &self.project, settings: &st, tx: &self.tx, grbl: self.link.connected().then_some(&self.link.settings) }.make();
-        let made = match made {
-            Ok(m) => m,
-            Err(r) => return self.log(self.tx.tv("nat.gc.refuse", &[("what", r.what(&self.tx))])),
-        };
-        let Some(gc) = made.gcode else { return self.log(plain(&made.none)) };
-        let machine = self.link.connected().then_some((&self.link.settings, self.link.firmware.as_deref()));
-        let (opts, _) = motion(&st, machine);
-        let time_s = gcodesim::parse(&gc, &opts).total_time;
-        let list = front_made(&self.project, &st, &self.tx);
-        let pm = parts_m2(&list);
-        let g = guess(&self.project, &st, &self.tx);
-        let mode = self.project.machine_mode(self.project.active).to_string();
-        let (w, h, _) = stock(&st, &mode, self.project.active, self.project.bed);
-        let o = window_init(st.get(KEY).as_deref(), &g);
-        self.jw.cost = Some(CostWin { f: Fields::of(&o, &g), prices: o.prices.clone(), time_s, parts_m2: pm, sheet_wh: (w, h), out: None, last: None });
+        let snap = self.work_snap();
+        self.work(self.tx.t("cost.button"), false, move || {
+            let r = cost_of(&snap);
+            Box::new(move |app| match r {
+                Ok(w) => app.jw.cost = Some(w),
+                Err(msg) => app.log(msg),
+            })
+        });
     }
 
     pub(crate) fn cost_window(&mut self, ctx: &egui::Context) {

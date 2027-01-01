@@ -119,9 +119,7 @@ impl App {
                 "simulate" => self.job_act(ctx, "simulate"),
                 "saveGcode" => self.job_act(ctx, "gcodeSave"),
                 "jobcheck" => {
-                    for (_, l) in self.check_design() {
-                        self.log(l);
-                    }
+                    self.check_design(true);
                 }
                 "cost" => self.cost_open(),
                 "loadGcode" => self.load_gcode_file(),

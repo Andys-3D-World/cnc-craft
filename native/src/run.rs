@@ -192,6 +192,59 @@ pub struct LoadIn<'a> {
     pub step: u8,
 }
 
+/// Ein Job, fertig zum Laden: geprüft, Bohrzyklen umgewandelt, Sprungziele gesucht
+pub struct Ready {
+    /// Hinweis der Prüfung, er steht auch dann da, wenn nicht geladen werden darf
+    lint: Option<String>,
+    says: Vec<String>,
+    /// samt Text, wie er geladen wird; None = geht nicht (Meldung in `says`)
+    job: Option<(Loaded, String)>,
+}
+impl Ready {
+    pub fn of(inp: LoadIn, tx: &Texts) -> Ready {
+        let lint = if inp.rotary { None } else { lint_warning(inp.text, inp.mode, inp.s_max, tx) };
+        let mut says = vec![];
+        // Fräse mit Umrichter am Kühlmittel-Ausgang: M8/M9 und Wartezeit auch hier (zweimal angewendet ändert nichts)
+        let mut text = inp.text.to_string();
+        if inp.mode == "mill" && !inp.spin.is_default() {
+            let g = spindlestart::apply(&text, &inp.spin, &tx.gc("gc.vfdOn"), &tx.gc("gc.vfdOff"), &tx.gc("gc.spinUp"));
+            if g != text {
+                text = g;
+                says.push(tx.t("sp.loadAdded"));
+            }
+        }
+        let lines = job_lines(&text);
+        let (send, notes) = match expand_cycles(&lines, tx) {
+            Ok(x) => x,
+            Err(msg) => {
+                says.push(msg);
+                return Ready { lint, says, job: None };
+            }
+        };
+        let lines = Arc::new(lines);
+        let send = send.map_or_else(|| lines.clone(), Arc::new);
+        says.push(tx.tv("stream.loaded", &[("n", lines.len().to_string())]));
+        says.extend(notes);
+        let origin = cycles::expand(&lines).ok().filter(|e| e.changed).map(|e| e.origin);
+        let mut marks: Vec<(usize, String)> = jobresume::resume_marks(&text)
+            .as_array()
+            .map(|a| {
+                a.iter()
+                    .filter_map(|m| Some((m["line"].as_u64()? as usize, m["label"].as_str()?.to_string())))
+                    .filter(|(l, _)| *l < lines.len())
+                    .collect()
+            })
+            .unwrap_or_default();
+        // auch die Werkzeugwechsel sind Sprungziele (Issue #26)
+        marks.extend(lines.iter().enumerate().filter_map(|(i, l)| Some((i, tool_stop(l)?))));
+        marks.sort_by_key(|m| m.0);
+        let first_tool = first_tool_of(&text);
+        let tools = if inp.mode == "mill" { crate::upkeepwin::tool_notes(&text) } else { vec![] };
+        let job = Loaded { tools, id: 0, name: inp.name.to_string(), mode: inp.mode.to_string(), lines, send, print: inp.print, spin: inp.spin, origin, marks, first_tool, s_max: inp.s_max, step: inp.step, rotary: inp.rotary, about: crate::laserstep::note_of(&text).map(|v| 0.0 - v), at: Default::default() };
+        Ready { lint, says, job: Some((job, text)) }
+    }
+}
+
 /// Der Kommentar vor einem Schleppmesser, wie er im G-Code steht: dort ist die Spindel mit Absicht aus (gcodelint.rs)
 pub fn knife_text(tx: &Texts) -> String {
     crate::jobtext::ascii(&tx.gc_raw("gc.knife"))
@@ -1023,10 +1076,12 @@ impl Runner {
 
     /// G-Code als Job bereitlegen (jr_load_text). Schickt nichts an die Maschine. Some(Text) = geladen
     pub fn load(&mut self, link: &mut Link, inp: LoadIn, tx: &Texts) -> (Vec<String>, Option<String>) {
-        let mut out = vec![];
-        if !inp.rotary {
-            out.extend(lint_warning(inp.text, inp.mode, inp.s_max, tx));
-        }
+        self.put(link, Ready::of(inp, tx), tx)
+    }
+
+    /// Ein vorbereiteter Job (`Ready::of`, geht auch im Hintergrund) wird der geladene
+    pub fn put(&mut self, link: &mut Link, ready: Ready, tx: &Texts) -> (Vec<String>, Option<String>) {
+        let mut out: Vec<String> = ready.lint.into_iter().collect();
         if link.has_job() || link.job.is_some() {
             out.push(tx.t("stream.alreadyRunning"));
             return (out, None);
@@ -1034,46 +1089,13 @@ impl Runner {
         if self.drop_pending(link) {
             out.push(tx.t("scl.cancelled"));
         }
-        // Fräse mit Umrichter am Kühlmittel-Ausgang: M8/M9 und Wartezeit auch hier (zweimal angewendet ändert nichts)
-        let mut text = inp.text.to_string();
-        if inp.mode == "mill" && !inp.spin.is_default() {
-            let g = spindlestart::apply(&text, &inp.spin, &tx.gc("gc.vfdOn"), &tx.gc("gc.vfdOff"), &tx.gc("gc.spinUp"));
-            if g != text {
-                text = g;
-                out.push(tx.t("sp.loadAdded"));
-            }
-        }
-        let lines = job_lines(&text);
-        let (send, notes) = match expand_cycles(&lines, tx) {
-            Ok(x) => x,
-            Err(msg) => {
-                // nichts geladen – auch der alte Job nicht mehr (Start nähme sonst ihn)
-                self.job = None;
-                out.push(msg);
-                return (out, None);
-            }
-        };
-        let lines = Arc::new(lines);
-        let send = send.map_or_else(|| lines.clone(), Arc::new);
+        out.extend(ready.says);
+        // None: nichts geladen – auch der alte Job nicht mehr (Start nähme sonst ihn)
+        self.job = None;
+        let Some((mut job, text)) = ready.job else { return (out, None) };
         self.next += 1;
-        out.push(tx.tv("stream.loaded", &[("n", lines.len().to_string())]));
-        out.extend(notes);
-        let origin = cycles::expand(&lines).ok().filter(|e| e.changed).map(|e| e.origin);
-        let mut marks: Vec<(usize, String)> = jobresume::resume_marks(&text)
-            .as_array()
-            .map(|a| {
-                a.iter()
-                    .filter_map(|m| Some((m["line"].as_u64()? as usize, m["label"].as_str()?.to_string())))
-                    .filter(|(l, _)| *l < lines.len())
-                    .collect()
-            })
-            .unwrap_or_default();
-        // auch die Werkzeugwechsel sind Sprungziele (Issue #26)
-        marks.extend(lines.iter().enumerate().filter_map(|(i, l)| Some((i, tool_stop(l)?))));
-        marks.sort_by_key(|m| m.0);
-        let first_tool = first_tool_of(&text);
-        let tools = if inp.mode == "mill" { crate::upkeepwin::tool_notes(&text) } else { vec![] };
-        self.job = Some(Loaded { tools, id: self.next, name: inp.name.to_string(), mode: inp.mode.to_string(), lines, send, print: inp.print, spin: inp.spin, origin, marks, first_tool, s_max: inp.s_max, step: inp.step, rotary: inp.rotary, about: crate::laserstep::note_of(&text).map(|v| 0.0 - v), at: Default::default() });
+        job.id = self.next;
+        self.job = Some(job);
         (out, Some(text))
     }
 

@@ -5,8 +5,8 @@
 //!   gewöhnliches Fenster, kein sperrendes: Stopp und Trennen bleiben erreichbar und beenden den Start.
 //! Nicht an einer echten Maschine ausprobiert.
 use crate::checkwin::Gate;
-use crate::gcode::{self, Job};
-use crate::run::{self, LoadIn, Pending, Phase};
+use crate::gcode;
+use crate::run::{self, LoadIn, Pending, Phase, Ready};
 use crate::settings::Settings;
 use crate::spindlestart;
 use crate::texts::plain;
@@ -24,13 +24,48 @@ impl App {
     /// „Zur Maschine“: G-Code des aktiven Betts machen und als Job laden (build_job in src-ui/jobflow.rs), dann ihn in der
     /// Simulation zeigen wie das alte Programm (Issue #26). Ohne Job bleibt die Seite. Schickt nichts an die Maschine
     pub fn to_machine(&mut self) {
+        self.to_machine_then(true);
+    }
+
+    /// `show`: danach die Simulation zeigen. Gerechnet wird im Hintergrund (bgjob.rs); bis das Ergebnis da ist, startet nichts
+    pub(crate) fn to_machine_then(&mut self, show: bool) {
         // Zweiseitig, Rückseite: erst fragen, ob das Rohteil gewendet ist (ohne Ja kein Job)
         // geteiltes Teil: vorher fragen, ob es das richtige Bett ist (splitask.rs)
         if self.split_ask_first() || self.two_ask_first() {
             return;
         }
-        let st = Settings::load();
-        let made = Job { project: &self.project, settings: &st, tx: &self.tx, grbl: self.link.connected().then_some(&self.link.settings) }.make();
+        // ein vorbereiteter Start galt dem alten Job: seine Liste darf nicht offen bleiben, während der neue entsteht
+        if !self.link.has_job() && self.link.job.is_none() {
+            let out = self.runner.cancel(&mut self.link, &self.tx);
+            self.log_all(out);
+        }
+        let (snap, page) = (self.work_snap(), self.st.page);
+        let (name, step) = (self.step_label(self.two_design_label()), self.step_now());
+        self.work(self.tx.t("rp.toMachine"), true, move || {
+            let mut made = snap.job().make();
+            let print = crate::jobstale::print_of(&snap.project, &snap.settings);
+            let text = made.as_mut().ok().and_then(|m| m.gcode.take());
+            // Kennung des Werkzeugs, mit dem der Job anfängt
+            let first = made.as_ref().ok().and_then(|m| Some(m.section_tools.first()?.as_ref()?.0 as usize)).and_then(|n| snap.job().tools_now().get(n.checked_sub(1)?)?["id"].as_str().map(String::from));
+            let ready = text.map(|text| {
+                let (st, mode) = (&snap.settings, snap.project.bed_mode(snap.project.active));
+                let spin = if mode == "mill" { spindlestart::stored(st.get(spindlestart::KEY).as_deref()) } else { spindlestart::Setting::default() };
+                let s_max = gcode::s_max_now(&snap.project, st, &snap.tx, snap.grbl.as_ref());
+                let inp = LoadIn { text: &text, name: &name, mode, print: print.clone(), s_max, spin, rotary: crate::gcodesteps::Rotary::load(st).on, step };
+                (Ready::of(inp, &snap.tx), std::sync::Arc::new(text))
+            });
+            Box::new(move |app| {
+                let loaded = app.job_made(&name, made, ready, print, first);
+                // wer inzwischen auf einer anderen Seite ist, bleibt dort
+                if loaded && show && app.st.page == page {
+                    app.st.page = crate::shell::Page::Sim;
+                }
+            })
+        });
+    }
+
+    /// Der gerechnete G-Code (`ready`, samt Text) wird der geladene Job. false = nicht geladen
+    fn job_made(&mut self, name: &str, made: Result<gcode::Made, gcode::Refusal>, ready: Option<(Ready, std::sync::Arc<String>)>, print: String, first: Option<String>) -> bool {
         let made = match made {
             Ok(m) => m,
             Err(r) => {
@@ -38,14 +73,14 @@ impl App {
                 self.log(msg);
                 let out = self.runner.unload(&mut self.link, &self.tx);
                 self.log_all(out);
-                return;
+                return false;
             }
         };
-        let Some(text) = made.gcode else {
+        let Some((ready, text)) = ready else {
             self.log(plain(&made.none));
             let out = self.runner.unload(&mut self.link, &self.tx);
             self.log_all(out);
-            return;
+            return false;
         };
         for w in &made.warnings {
             let l = format!("{} {}", self.tx.t("log.warning"), plain(w));
@@ -54,25 +89,18 @@ impl App {
         for n in &made.notes {
             self.log(plain(n));
         }
-        let mode = self.project.bed_mode(self.project.active).to_string();
-        let spin = if mode == "mill" { spindlestart::stored(st.get(spindlestart::KEY).as_deref()) } else { spindlestart::Setting::default() };
-        let name = self.step_label(self.two_design_label());
-        let print = crate::jobstale::print_of(&self.project, &st);
-        let first = made.section_tools.first().and_then(|t| t.as_ref()).map(|t| t.0);
-        let inp = LoadIn { text: &text, name: &name, mode: &mode, print: print.clone(), s_max: gcode::s_max_now(&self.project, &st, &self.tx, self.link.connected().then_some(&self.link.settings)), spin, rotary: crate::gcodesteps::Rotary::load(&st).on, step: self.step_now() };
-        let (out, loaded) = self.runner.load(&mut self.link, inp, &self.tx);
+        let (out, loaded) = self.runner.put(&mut self.link, ready, &self.tx);
         self.log_all(out);
-        if let Some(t) = loaded {
-            // fast immer derselbe Text (nur mit Umrichter über M8 nicht): dann genügt er einmal
-            let t = std::sync::Arc::new(t);
-            let made_text = if *t == text { t.clone() } else { std::sync::Arc::new(text) };
-            self.built_now(print, made_text, first);
-            self.sg.nut = self.runner.job.as_ref().map(|j| (j.id, made.nut.clone()));
-            self.check_job(&name, t.clone(), true, made.warnings, made.nut);
-            self.two_job_loaded();
-            self.on_job_loaded(&name, t);
-            self.st.page = crate::shell::Page::Sim;
-        }
+        let Some(t) = loaded else { return false };
+        // fast immer derselbe Text (nur mit Umrichter über M8 nicht): dann genügt er einmal
+        let t = std::sync::Arc::new(t);
+        let made_text = if t == text { t.clone() } else { text };
+        self.built_now(print, made_text, first);
+        self.sg.nut = self.runner.job.as_ref().map(|j| (j.id, made.nut.clone()));
+        self.check_job(name, t.clone(), true, made.warnings, made.nut);
+        self.two_job_loaded();
+        self.on_job_loaded(name, t);
+        true
     }
 
     /// Nach jedem Laden (Name, G-Code wie geladen): die Simulation zeigt ihn (wie in der App), ohne die Seite zu wechseln.
@@ -85,6 +113,9 @@ impl App {
     pub fn start_blocked(&self) -> Option<String> {
         if self.sg.demo.is_some() {
             return Some(self.tx.t("stream.alreadyRunning"));
+        }
+        if let Some(t) = self.work_start_wait() {
+            return Some(t);
         }
         // ohne Maschine: Start zeigt die Vorführung (startgate.rs), sie sendet nichts
         if !self.link.connected() && !self.link.connecting() && self.runner.job.is_some() {

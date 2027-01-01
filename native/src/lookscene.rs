@@ -23,6 +23,7 @@
 //!  - `{"byLaser": [2, 3], "step": 2, "panel": [1, 1], "sim": true}` Fräsen + Laser: Formen für den Laser, gezeigter Schritt,
 //!    Reiter rechts (Seite, Unter-Reiter), Simulation
 //!  - `{"laserView": [[1, {"hidden": true}], [2, {"locked": true, "opacity": 40}]]}` Auge, Schloss und Deckkraft der Laser-Ebenen (Nummer ab 0)
+//!  - `{"act": "x:toMachine", "wait": false}` ein Befehl der Suche; `wait`: false = nicht auf lange Rechnungen warten
 //!  - `{"panel": [2, 2], "scroll": 900}` nur der Reiter rechts, 900 nach unten gerollt
 //!  - `{"tab": "Schild", "new": true, "dirty": true}` Name des offenen Projekts, `new` = in einem weiteren Reiter
 //!  - `{"cut": [true, 0.5]}` Schnittansicht der Simulation (quer zu X?, Stelle 0 … 1), `{"camera": true}` Kamera-Feld,
@@ -70,6 +71,10 @@ impl App {
                     if let Err(e) = self.look_step(ctx, &s) {
                         eprintln!("scene {s}: {e}");
                     }
+                    // „wait“: false zeigt das Wartefenster einer langen Rechnung (bgjob.rs)
+                    if s["wait"] != false {
+                        self.look_wait();
+                    }
                 }
             }
             Err(e) => eprintln!("scene: {e}"),
@@ -90,6 +95,8 @@ impl App {
             self.project.data.insert(crate::laserview::KEY.into(), list.into());
         } else if let Some(t) = text("tool") {
             self.mcp_call(t, &s["args"])?;
+        } else if let Some(a) = text("act") {
+            self.run_action(ctx, a);
         } else if let Some(g) = text("gen") {
             self.mcp_call("run_generator", &json!({ "generator": g, "settings": s["set"] }))?;
             let ids: Vec<Value> = self.ed.selected(&self.project).iter().map(|x| x["id"].clone()).collect();
@@ -135,7 +142,7 @@ impl App {
         } else if text("window") == Some("cost") {
             self.cost_open();
         } else if text("window") == Some("jobcheck") {
-            self.check_design();
+            self.check_design(false);
         } else if text("window") == Some("sdcard") {
             self.sd_scene(s["set"].as_str().unwrap_or("list"));
         } else if text("window") == Some("layers") {
@@ -206,7 +213,7 @@ impl App {
                 self.st.rp_sub[self.st.rp_tab] = (b as usize).min(2);
             }
             if s["sim"] == true {
-                self.simulate_gcode();
+                self.look_simulate();
             }
         } else if let (Some(a), Some(b)) = (s["panel"][0].as_u64(), s["panel"][1].as_u64()) {
             self.st.rp_tab = (a as usize).min(2);

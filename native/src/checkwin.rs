@@ -1,9 +1,7 @@
 //! FENSTER „AUFTRAG PRÜFEN“ und was der Start davon wissen will. Gerechnet wird in jobcheck.rs in einem eigenen Faden.
 //! Geprüft wird von selbst, sobald ein Auftrag zur Maschine geht (Fräse, Laser, Plasma), oder auf Knopfdruck im Reiter
 //! „Auftrag“. Das Fenster sperrt nichts und startet nichts: Stopp bleibt erreichbar, Start ist immer ein eigener Klick.
-use crate::gcode::Job;
 use crate::jobcheck::{self, Item, Note, Report, Say, State};
-use crate::settings::Settings;
 use crate::texts::{plain, Texts};
 use crate::theme::{self, Btn, Slot, DANGER, DIM, MUTED, SUCCESS, TEXT, WARNING, W};
 use crate::App;
@@ -158,31 +156,32 @@ impl App {
         if !checked(&mode) || text.len() as u64 > crate::simtab::MAX_TEXT {
             return None;
         }
-        let st = Settings::load();
-        let carve = self.carve_in(&st);
-        let libs = crate::libdata::Libs::load(&st, &self.tx);
-        let ts = &libs.tools.settings;
-        let num = |k: &str| ts[k].as_f64().unwrap_or(0.0);
-        let material = ts["material"].as_str().unwrap_or("softwood").to_string();
-        let rec = carve.tools.iter().filter_map(|t| Some((t["id"].as_str()?.to_string(), libs.calc_cut(t, &material)))).collect();
-        let input = jobcheck::Input {
-            text: text.clone(),
-            carve,
-            rot: crate::simmatview::rot_plan(&crate::rpjob::rotary_load(&st), &mode, true),
-            bed: self.project.bed,
-            own,
-            knife: crate::run::knife_text(&self.tx),
-            deep: self.tx.raw("stock.tooDeep").split('{').next().unwrap_or("").to_string(),
-            warnings,
-            nut,
-            cutting: jobcheck::Cutting { material, rec, spindle_w: num("spindleW"), max_rpm: num("maxRpm") },
-        };
-        let ask = if own { self.draw_ask(&st, input.carve.thickness(&text)) } else { None };
+        let snap = self.work_snap();
         let (dtx, draw_rx) = mpsc::channel();
         let (tx, rx) = mpsc::channel();
         let (stop, done) = (Arc::new(AtomicBool::new(false)), Arc::new(AtomicU32::new(0)));
         let (s, d, ctx) = (stop.clone(), done.clone(), self.sim.ctx.clone());
+        let text2 = text.clone();
         let ok = std::thread::Builder::new().name("job-check".into()).spawn(move || {
+            let (st, t, carve) = (&snap.settings, &snap.tx, snap.carve_in());
+            let libs = crate::libdata::Libs::load(st, t);
+            let ts = &libs.tools.settings;
+            let num = |k: &str| ts[k].as_f64().unwrap_or(0.0);
+            let material = ts["material"].as_str().unwrap_or("softwood").to_string();
+            let rec = carve.tools.iter().filter_map(|t| Some((t["id"].as_str()?.to_string(), libs.calc_cut(t, &material)))).collect();
+            let input = jobcheck::Input {
+                text: text2.clone(),
+                carve,
+                rot: crate::simmatview::rot_plan(&crate::rpjob::rotary_load(st), &mode, true),
+                bed: snap.project.bed,
+                own,
+                knife: crate::run::knife_text(t),
+                deep: t.raw("stock.tooDeep").split('{').next().unwrap_or("").to_string(),
+                warnings,
+                nut,
+                cutting: jobcheck::Cutting { material, rec, spindle_w: num("spindleW"), max_rpm: num("maxRpm") },
+            };
+            let ask = if own { snap.draw_ask(input.carve.thickness(&text2)) } else { None };
             // die Zeichnung zuerst: das geht schnell, der Materialabtrag dauert
             if let Some(a) = &ask {
                 let _ = dtx.send(crate::drawlook::run(a));
@@ -222,9 +221,21 @@ impl App {
     }
 
     /// Knopf „Auftrag prüfen“: G-Code der Zeichnung machen und prüfen. Lädt nichts und schickt nichts
-    pub(crate) fn check_design(&mut self) -> Vec<(bool, String)> {
-        let st = Settings::load();
-        let made = Job { project: &self.project, settings: &st, tx: &self.tx, grbl: self.link.connected().then_some(&self.link.settings) }.make();
+    /// (im Hintergrund, bgjob.rs). Zurück kommt, was gleich zu sagen ist; `log`: auch in die Konsole
+    pub(crate) fn check_design(&mut self, log: bool) -> Vec<(bool, String)> {
+        let snap = self.work_snap();
+        self.shown_later("jc.btn", snap, |snap| snap.job().make(), move |app, _, made, shown| {
+            shown.lines = app.check_made(made);
+            if log {
+                for (_, l) in shown.lines.clone() {
+                    app.log(l);
+                }
+            }
+        })
+        .lines
+    }
+
+    fn check_made(&mut self, made: Result<crate::gcode::Made, crate::gcode::Refusal>) -> Vec<(bool, String)> {
         let (text, warnings, nut) = match made {
             Ok(m) => match m.gcode {
                 Some(t) => (t, m.warnings, m.nut),
@@ -442,7 +453,7 @@ mod tests {
         assert!(t.app.st.log.iter().any(|l| format!("{l:?}").contains(&said)));
         assert!(!sent(&b));
         // die Zeichnung zu prüfen, ändert nichts am Ergebnis des geladenen Jobs
-        t.app.check_design();
+        t.app.check_design(false);
         assert!(t.app.check_gate().stops());
         // bestätigt: der Start geht weiter (liest $$)
         t.app.sg.check.as_mut().unwrap().ack = true;

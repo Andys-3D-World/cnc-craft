@@ -82,6 +82,16 @@ impl<K: Clone + PartialEq, R: Send + 'static> Latest<K, R> {
         self.done.as_ref().map(|d| &d.1)
     }
 
+    /// das letzte fertige Ergebnis herausnehmen, auch ein älteres
+    pub fn take_last(&mut self) -> Option<R> {
+        self.done.take().map(|d| d.1)
+    }
+    /// Ergebnis genau zu diesen Eingaben herausnehmen
+    pub fn take(&mut self, k: &K) -> Option<R> {
+        self.at(k)?;
+        self.done.take().map(|d| d.1)
+    }
+
     /// rechnet schon so lange, dass es im Fenster stehen soll
     pub fn slow(&self) -> bool {
         self.run.as_ref().is_some_and(|r| r.1.elapsed() >= SHOW)

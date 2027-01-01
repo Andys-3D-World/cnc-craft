@@ -299,7 +299,7 @@ impl App {
     pub(crate) fn ok_look(&mut self, what: &str) {
         if what.starts_with("okask") {
             if what == "okasksim" {
-                self.simulate_gcode();
+                self.look_simulate();
                 self.st.page = crate::shell::Page::Sim;
             }
             self.rest.ok_ask = Some(Ask { mode: "mill".into(), at: Instant::now(), counted: true });

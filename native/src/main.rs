@@ -572,6 +572,7 @@ mod stlwin;
 /// STEP-Dateien: OpenCascade (public/occt, WebAssembly) ohne Web-Ansicht, Auftrag im Hintergrund
 mod stepjob;
 mod readjob;
+mod bgjob;
 mod stepocct;
 mod wasmeh;
 #[path = "../../core/src/undercut.rs"]

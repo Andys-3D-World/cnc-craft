@@ -760,17 +760,20 @@ fn long_ui(ctx: &egui::Context, tx: &Texts, w: &mut LongWin) -> (Vec<Act>, bool)
 impl App {
     /// „Lange Platte“ öffnen (long_board_open)
     pub(crate) fn long_open(&mut self) {
-        let st = Settings::load();
-        match Long::open(&self.project, &st, &self.tx) {
-            Ok(l) => {
-                self.edw.long.l = Some(l);
-                self.edw.long.fill_vals();
-            }
-            Err(m) => {
-                self.edw.long.l = None;
-                self.log(plain(&m));
-            }
-        }
+        let snap = self.work_snap();
+        self.work(self.tx.t("long.title"), false, move || {
+            let r = Long::open(&snap.project, &snap.settings, &snap.tx);
+            Box::new(move |app| match r {
+                Ok(l) => {
+                    app.edw.long.l = Some(l);
+                    app.edw.long.fill_vals();
+                }
+                Err(m) => {
+                    app.edw.long.l = None;
+                    app.log(plain(&m));
+                }
+            })
+        });
     }
 
     /// das offene Fenster zeichnen und ausführen

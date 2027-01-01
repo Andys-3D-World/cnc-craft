@@ -332,10 +332,12 @@ impl App {
             let bed = self.project.bed;
             let mode = self.project.bed_mode(self.project.active).to_string();
             let stock_margin = st.json("cnc_craft_stock_options").and_then(|v| v.get("margin").and_then(Value::as_f64)).filter(|m| m.is_finite() && *m >= 0.0).unwrap_or(2.0);
-            let clear = |mem: &[&Value]| 2.0 * mem.iter().map(|s| tool_radius(&st, &mode, s)).fold(0.0, f64::max) + stock_margin;
-            let env = nestwin::Env { bed, plate: nestwin::plate(&st, &mode, self.project.active), clearance: &clear };
-            let nest_with = nest.then_some((&o, &env));
-            self.edit_run(|s, sel, seed| duplicate_many(s, sel, seed, fill, count, bed, gap, margin, linked, nest_with));
+            let plate = nestwin::plate(&st, &mode, self.project.active);
+            self.edit_later_as(self.tx.t("dup.title"), move |s, sel, seed| {
+                let clear = |mem: &[&Value]| 2.0 * mem.iter().map(|s| tool_radius(&st, &mode, s)).fold(0.0, f64::max) + stock_margin;
+                let env = nestwin::Env { bed, plate, clearance: &clear };
+                duplicate_many(s, sel, seed, fill, count, bed, gap, margin, linked, nest.then_some((&o, &env)))
+            });
         }
         if !open || run || cancel || ctx.input(|i| i.key_pressed(egui::Key::Escape)) {
             self.a2.dup.open = false;
@@ -349,7 +351,19 @@ impl App {
             return;
         }
         let mode = self.project.bed_mode(self.project.active).to_string();
-        let spot = free_spot(&Settings::load(), &mode, self.project.active, self.project.bed, self.project.shapes(), &self.ed.sel);
+        let (p, sel) = (self.project.clone(), self.ed.sel.clone());
+        let label = crate::cmdsearch::label_of(&self.tx.t("stock.placeTip")).0;
+        self.work(label, false, move || {
+            let spot = free_spot(&Settings::load(), &mode, p.active, p.bed, p.shapes(), &sel);
+            Box::new(move |app| {
+                // was jetzt gewählt ist, hat vielleicht niemand mehr gemeint
+                app.ed.sel = sel;
+                app.place_at(spot);
+            })
+        });
+    }
+
+    fn place_at(&mut self, spot: Option<(f64, f64)>) {
         let Some((dx, dy)) = spot else {
             self.log(self.tx.t("stock.placeNoRoom"));
             return;

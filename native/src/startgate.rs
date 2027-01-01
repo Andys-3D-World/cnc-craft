@@ -142,13 +142,8 @@ impl App {
     }
 
     /// Nach „Zur Maschine“: merken, woraus der Job gebaut wurde
-    pub(crate) fn built_now(&mut self, print: String, text: std::sync::Arc<String>, first: Option<u32>) {
+    pub(crate) fn built_now(&mut self, print: String, text: std::sync::Arc<String>, first_tool: Option<String>) {
         let Some(id) = self.job_id() else { return };
-        let st = Settings::load();
-        let first_tool = first.and_then(|n| {
-            let tools = crate::gcode::Job { project: &self.project, settings: &st, tx: &self.tx, grbl: None }.tools_now();
-            tools.get((n as usize).checked_sub(1)?)?["id"].as_str().map(String::from)
-        });
         let back = self.two_active().map(|_| self.project.back_shown(self.project.active));
         self.sg.built = Some(Built { id, print, text, accepted: None, back, step2: self.project.laser_step(), first_tool });
     }
@@ -185,6 +180,11 @@ impl App {
             return;
         }
         if self.runner.busy() || self.sg.ask.is_some() {
+            return;
+        }
+        // „Zur Maschine“ rechnet noch: geladen ist der alte Job, und den hat niemand gemeint
+        if let Some(t) = self.work_start_wait() {
+            self.log(t);
             return;
         }
         if let Some(t) = self.busy_text() {
@@ -387,9 +387,7 @@ impl App {
                     self.go_from(go, false);
                 } else {
                     // baut nur neu; Start ist danach wieder ein eigener Klick, auf der Seite, auf der man gerade ist
-                    let page = self.st.page;
-                    self.to_machine();
-                    self.st.page = page;
+                    self.to_machine_then(false);
                 }
             }
             What::Hand { go, sure, .. } => {

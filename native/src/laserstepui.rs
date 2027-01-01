@@ -351,7 +351,14 @@ mod tests {
         assert!(b.lines()[before..].iter().all(|l| l.starts_with('$')), "nothing before the list is confirmed: {:?}", &b.lines()[before..]);
         let print = t.app.print_now();
         let out = t.app.runner.confirm(&mut t.app.link, &print, &t.app.tx);
+        // a new job being calculated blocks Start, but never the buttons of the one that runs
+        let hang = t.app.work_hang();
+        assert!(t.app.link.has_job() || t.app.link.job.is_some());
+        assert!(t.app.work_start_wait().is_none());
         t.until("job done", |a| a.link.last_done.is_some() && !a.link.has_job() && a.link.job.is_none() && a.link.state == "Idle");
+        assert!(t.app.work_start_wait().is_some());
+        t.app.work_stop();
+        drop(hang);
         let l = b.lines()[before..].to_vec();
         assert!(l.iter().any(|x| x.contains("M5")), "{out:?} {l:?}");
         l
@@ -385,6 +392,14 @@ mod tests {
         // Schritt 1: gewöhnliches Fräsen, der Laser kommt darin nicht vor
         t.app.to_machine();
         assert_eq!(t.app.runner.job.as_ref().unwrap().step, 1);
+        // the list before the start belongs to the old job: a new one closes it, and nothing has started
+        t.app.start_click();
+        visible(&mut t, "list", |a| matches!(&a.runner.pending, Some(crate::run::Pending { phase: crate::run::Phase::Checklist { .. }, .. })) || !a.runner.busy());
+        let (old, n) = (t.app.runner.job.as_ref().unwrap().id, b.lines().len());
+        assert!(t.app.runner.busy());
+        t.app.to_machine();
+        assert!(!t.app.runner.busy() && t.app.link.job.is_none() && !t.app.link.has_job());
+        assert!(t.app.runner.job.as_ref().unwrap().id > old && b.lines().len() == n);
         let mill = run_with_list(&mut t, &b, "millStep");
         assert!(mill.iter().any(|l| l.starts_with("M3 ")) && !mill.iter().any(|l| l.starts_with("M4")), "{mill:?}");
 

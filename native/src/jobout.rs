@@ -225,7 +225,7 @@ impl App {
         self.saved_proto() == "ruida"
     }
 
-    /// „.rd-Datei speichern“ (save_rd in jobtoolw.rs); gibt die Zeilen für den Reiter zurück (Warnung?, Text)
+    /// „.rd-Datei speichern“ (save_rd in jobtoolw.rs); die Zeilen stehen in der Konsole und im Reiter (Warnung?, Text)
     pub(crate) fn save_rd(&mut self) -> Vec<(bool, String)> {
         let mut out: Vec<(bool, String)> = vec![];
         // currentLines: der geladene Job, sonst der G-Code der Zeichnung
@@ -238,32 +238,44 @@ impl App {
                 j.lines.to_vec()
             }
             None => {
-                let settings = Settings::load();
-                let made = match (Job { project: &self.project, settings: &settings, tx: &self.tx, grbl: self.link.connected().then_some(&self.link.settings) }.make()) {
-                    Ok(m) => m,
-                    Err(r) => {
-                        out.push((true, self.tx.tv("nat.gc.refuse", &[("what", r.what(&self.tx))])));
-                        return out;
-                    }
-                };
-                let Some(text) = made.gcode else {
-                    out.push((true, plain(&made.none)));
-                    return out;
-                };
-                for w in &made.warnings {
-                    out.push((true, format!("{} {}", self.tx.t("log.warning"), plain(w))));
-                }
-                for n in &made.notes {
-                    out.push((false, plain(n)));
-                }
-                text.split('\n').map(str::to_string).collect()
+                let snap = self.work_snap();
+                let shown = self.shown_later("rd.save", snap, |snap| snap.job().make(), |app, _, made, shown| {
+                    let made = match made {
+                        Ok(m) => m,
+                        Err(r) => {
+                            shown.lines = vec![(true, app.tx.tv("nat.gc.refuse", &[("what", r.what(&app.tx))]))];
+                            return app.log_lines(&shown.lines);
+                        }
+                    };
+                    let Some(text) = made.gcode else {
+                        shown.lines = vec![(true, plain(&made.none))];
+                        return app.log_lines(&shown.lines);
+                    };
+                    let mut out: Vec<(bool, String)> = made.warnings.iter().map(|w| (true, format!("{} {}", app.tx.t("log.warning"), plain(w)))).collect();
+                    out.extend(made.notes.iter().map(|n| (false, plain(n))));
+                    shown.lines = app.write_rd(&text.split('\n').map(str::to_string).collect::<Vec<_>>(), out);
+                    app.log_lines(&shown.lines);
+                });
+                return shown.lines;
             }
         };
+        let out = self.write_rd(&lines, out);
+        self.log_lines(&out);
+        out
+    }
+
+    fn log_lines(&mut self, lines: &[(bool, String)]) {
+        for (_, l) in lines {
+            self.log(l.clone());
+        }
+    }
+
+    fn write_rd(&mut self, lines: &[String], mut out: Vec<(bool, String)>) -> Vec<(bool, String)> {
         let Some(o) = self.conn_opts_now() else { return out };
         let Some(path) = crate::filedlg::FileDialog::new().set_title(self.tx.t("rd.save")).add_filter("Ruida (.rd)", &["rd"]).set_file_name("cnc-craft.rd").save_file() else { return out };
         let r = (|| -> Result<crate::ruida::RdJob, String> {
             let opt = crate::protos::rd_options(&o);
-            let segs = crate::ruida::parse_gcode(&lines, opt.s_max);
+            let segs = crate::ruida::parse_gcode(lines, opt.s_max);
             let job = crate::ruida::build_rd(&segs, &opt)?;
             if job.outside {
                 return Err("outside".into());

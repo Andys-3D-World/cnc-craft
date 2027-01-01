@@ -502,6 +502,11 @@ impl App {
 
     /// Darf die Maschine jetzt den Rahmen fahren, und welchen? None = nein, der Grund steht in der Konsole
     pub(crate) fn frame_ready(&mut self) -> Option<Frame> {
+        // der neue Job wird noch gerechnet: der Rahmen ginge um den alten
+        if let Some(t) = self.work_start_wait() {
+            self.log(t);
+            return None;
+        }
         let mode = self.jt_mode();
         if mode == "lathe" {
             self.log(self.tx.t("lathe.noMove"));

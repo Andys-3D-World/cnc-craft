@@ -701,6 +701,7 @@ impl App {
             // Fenster „Job fortsetzen“ für den Entwurf, ab Zeile „resume.120“ (lädt nur, schickt nichts)
             "resume" => {
                 self.to_machine();
+                self.look_wait();
                 self.resume_click();
                 if let Some(d) = self.runner.resume.as_mut().filter(|_| n > 0) {
                     (d.line, d.buf) = (n - 1, n.to_string());
@@ -717,9 +718,7 @@ impl App {
             // „sim.iso“/„sim.top“: Blickrichtung; CNC_NATIVE_MACHINE=0: ohne Maschine; CNC_NATIVE_MATERIAL=0: nur Bahnen; CNC_NATIVE_TIME=Sekunden: Stelle des Ablaufs
             "sim" => {
                 if !self.project.shapes().is_empty() {
-                    for (_, l) in self.simulate_gcode().lines {
-                        eprintln!("{l}");
-                    }
+                    self.look_simulate();
                 }
                 self.st.page = crate::shell::Page::Sim;
                 self.sim.look_start(b);
@@ -760,9 +759,7 @@ impl App {
                 if let Some(e) = crate::examples::get(id) {
                     self.open_example(e.id);
                     if !sim.is_empty() {
-                        for (_, l) in self.simulate_gcode().lines {
-                            eprintln!("{l}");
-                        }
+                        self.look_simulate();
                         self.st.page = crate::shell::Page::Sim;
                         self.sim.look_start(sim);
                     }

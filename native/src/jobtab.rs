@@ -3,7 +3,8 @@
 //! Speichern wie exportGcodeToFile in src/cam.ts (Hinweise in die Konsole, Dialog, Meldung gcw.saved).
 //! „Simulation“ zeigt den G-Code auf der Simulations-Seite (schickt nichts). Kosten (costwin.rs), eigene Zeilen
 //! (glineswin.rs), G-Code laden und Einrichteblatt (jobwins.rs, sheetwin.rs) öffnen ihre Fenster bzw. Dialoge.
-use crate::gcode::{self, Job};
+use crate::bgjob::Snap;
+use crate::gcode;
 use crate::settings::{Settings, Source};
 use crate::texts::plain;
 use crate::theme::{self, Btn, Slot, W};
@@ -57,6 +58,10 @@ impl App {
     fn gcode_section(&mut self, ui: &mut egui::Ui, mode: &str) {
         let id = egui::Id::unique("nat-job-tab");
         let mut shown: Shown = ui.ctx().data(|d| d.get_temp(id)).unwrap_or_default();
+        // eine lange Rechnung ist inzwischen fertig
+        if let Some(s) = self.st.models.works.shown.take() {
+            shown = s;
+        }
         if shown.source.is_empty() {
             shown.source = source_line(self, &Settings::load().source);
         }
@@ -74,7 +79,7 @@ impl App {
         if crate::checkwin::checked(mode) {
             let t = self.tx.t("jc.btn");
             if row(ui, &mut self.icons, "check", &t, true).on_hover_text(self.tx.t("jc.btnTip")).clicked() {
-                shown.lines = self.check_design();
+                shown.lines = self.check_design(false);
             }
         }
         let t = self.tx.t("cost.button");
@@ -112,11 +117,7 @@ impl App {
         if self.rd_shown() {
             let t = self.tx.t("rd.save");
             if row(ui, &mut self.icons, "save", &t, true).on_hover_text(self.tx.t("rd.saveTip")).clicked() {
-                let out = self.save_rd();
-                for (_, l) in &out {
-                    self.log(l.clone());
-                }
-                shown.lines = out;
+                shown.lines = self.save_rd();
             }
         }
         // „G-Code für Maschine laden“ und daneben 🎬 (den geladenen Job in der Simulation zeigen)
@@ -158,22 +159,47 @@ impl App {
     /// „Simulation“: G-Code wie beim Speichern machen und auf der Simulations-Seite zeigen. Schickt nichts an die Maschine
     /// und lädt keinen Job (wie rp.simulate in der App).
     pub(crate) fn simulate_gcode(&mut self) -> Shown {
-        let settings = Settings::load();
-        let mut shown = Shown { source: source_line(self, &settings.source), lines: vec![] };
-        let made = match (Job { project: &self.project, settings: &settings, tx: &self.tx, grbl: self.link.connected().then_some(&self.link.settings) }.make()) {
+        let snap = self.work_snap();
+        self.shown_later("rp.simulate", snap, |snap| snap.job().make(), |app, snap, made, shown| app.simulate_made(&snap.settings, made, shown))
+    }
+
+    /// Im Hintergrund rechnen (bgjob.rs), danach im Fenster `then`; es schreibt seine Hinweise in `shown`. Zurück kommt,
+    /// was gleich fertig war – sonst holt sich der Reiter die Hinweise, sobald es so weit ist
+    pub(crate) fn shown_later<R: Send + 'static>(
+        &mut self,
+        label: &str,
+        snap: Snap,
+        calc: impl FnOnce(&Snap) -> R + Send + 'static,
+        then: impl FnOnce(&mut App, &Snap, R, &mut Shown) + Send + 'static,
+    ) -> Shown {
+        let mut shown = Shown { source: source_line(self, &snap.settings.source), lines: vec![] };
+        let first = shown.clone();
+        self.st.models.works.shown = None;
+        self.work(self.tx.t(label), false, move || {
+            let r = calc(&snap);
+            Box::new(move |app| {
+                then(app, &snap, r, &mut shown);
+                app.st.models.works.shown = Some(shown);
+            })
+        });
+        self.st.models.works.shown.take().unwrap_or(first)
+    }
+
+    fn simulate_made(&mut self, settings: &Settings, made: Result<gcode::Made, gcode::Refusal>, shown: &mut Shown) {
+        let made = match made {
             Ok(m) => m,
             Err(r) => {
                 let msg = self.tx.tv("nat.gc.refuse", &[("what", r.what(&self.tx))]);
                 shown.lines.push((true, msg.clone()));
                 self.log(msg);
-                return shown;
+                return;
             }
         };
         let Some(text) = made.gcode else {
             let msg = plain(&made.none);
             shown.lines.push((true, msg.clone()));
             self.log(msg);
-            return shown;
+            return;
         };
         for w in &made.warnings {
             let l = format!("{} {}", self.tx.t("log.warning"), plain(w));
@@ -183,25 +209,25 @@ impl App {
         for n in &made.notes {
             self.log(plain(n));
         }
-        self.sim_rotary_note(&settings);
+        self.sim_rotary_note(settings);
         let name = self.tx.t("sim.currentDesign");
         self.sim_load_text(&name, text);
         self.st.page = crate::shell::Page::Sim;
-        shown
     }
 
     fn save_gcode(&mut self) -> Shown {
-        let settings = Settings::load();
-        let mut shown = Shown { source: source_line(self, &settings.source), lines: vec![] };
-        let name = gcode::file_name(&self.project, &self.tx);
-        let out = Job { project: &self.project, settings: &settings, tx: &self.tx, grbl: self.link.connected().then_some(&self.link.settings) }.file(&name);
+        let (snap, name) = (self.work_snap(), gcode::file_name(&self.project, &self.tx));
+        self.shown_later("rp.saveGcode", snap, move |snap| snap.job().file(&name), |app, _, out, shown| app.save_made(out, shown))
+    }
+
+    fn save_made(&mut self, out: Result<gcode::FileOut, gcode::Refusal>, shown: &mut Shown) {
         let out = match out {
             Ok(m) => m,
             Err(r) => {
                 let msg = self.tx.tv("nat.gc.refuse", &[("what", r.what(&self.tx))]);
                 shown.lines.push((true, msg.clone()));
                 self.log(msg);
-                return shown;
+                return;
             }
         };
         let made = &out.made;
@@ -209,7 +235,7 @@ impl App {
             let msg = plain(&made.none);
             shown.lines.push((true, msg.clone()));
             self.log(msg);
-            return shown;
+            return;
         }
         for w in &made.warnings {
             let l = format!("{} {}", self.tx.t("log.warning"), plain(w));
@@ -227,23 +253,22 @@ impl App {
             self.log(plain(l));
         }
         if let Some(parts) = out.parts {
-            self.save_tool_files(parts, &mut shown);
-            return shown;
+            self.save_tool_files(parts, shown);
+            return;
         }
-        let Some(text) = out.text else { return shown };
+        let Some(text) = out.text else { return };
         let exts: Vec<&str> = out.exts.iter().map(String::as_str).collect();
         let mut d = crate::filedlg::FileDialog::new().set_title(self.tx.t("rp.saveGcode")).add_filter(self.tx.t("stream.dlgFilter"), &exts).set_file_name(&out.name);
         if let Some(dir) = self.path.as_ref().and_then(|p| p.parent()) {
             d = d.set_directory(dir);
         }
-        let Some(p) = d.save_file() else { return shown };
+        let Some(p) = d.save_file() else { return };
         let msg = match std::fs::write(&p, text.as_bytes()) {
             Ok(()) => self.tx.tv("gcw.saved", &[("p", p.display().to_string())]),
             Err(e) => self.tx.tv("gcw.saveError", &[("e", e.to_string())]),
         };
         shown.lines.push((false, msg.clone()));
         self.log(msg);
-        shown
     }
 
     /// Eine Datei je Werkzeug (saveToolFiles in cam.ts): einen Ordner wählen, alle Teile hinein, Namen ins Protokoll.

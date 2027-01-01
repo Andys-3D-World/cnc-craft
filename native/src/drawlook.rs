@@ -173,17 +173,6 @@ pub fn rows(ui: &mut egui::Ui, l: &Look, tx: &Texts) -> Option<usize> {
 }
 
 impl App {
-    pub(crate) fn draw_ask(&self, st: &crate::settings::Settings, plate: Option<f64>) -> Option<Ask> {
-        let mode = match self.project.bed_mode(self.project.active) {
-            "mill" => Mode::Mill,
-            "laser" => Mode::Laser,
-            "plasma" => Mode::Plasma,
-            _ => return None,
-        };
-        let lib = crate::gcode::Job { project: &self.project, settings: st, tx: &self.tx, grbl: None }.libraries();
-        Some(Ask { mode, lib, plate, step2: self.project.laser_step() })
-    }
-
     /// Formen auswählen und die Stelle groß zeigen
     pub(crate) fn draw_show(&mut self, f: &Find, ids: &[Value]) {
         self.st.page = crate::shell::Page::Design;
@@ -192,6 +181,19 @@ impl App {
             self.view.look_at(f.at, 40f64.max(f.want * 12.0));
         }
         self.refresh(false);
+    }
+}
+
+impl crate::bgjob::Snap {
+    pub(crate) fn draw_ask(&self, plate: Option<f64>) -> Option<Ask> {
+        let mode = match self.project.bed_mode(self.project.active) {
+            "mill" => Mode::Mill,
+            "laser" => Mode::Laser,
+            "plasma" => Mode::Plasma,
+            _ => return None,
+        };
+        let lib = crate::gcode::Job { grbl: None, ..self.job() }.libraries();
+        Some(Ask { mode, lib, plate, step2: self.project.laser_step() })
     }
 }
 

@@ -1,6 +1,7 @@
 //! TEXTE: dieselben Sprachdateien wie die App (src/i18n/lang/*.json, gleiche Schlüssel). Platzhalter `{name}` wie dort;
 //! die erlaubten Auszeichnungen (`<b>`, `<br>`) werden zu einfachem Text.
 use serde_json::{Map, Value};
+use std::sync::Arc;
 
 pub const LANGS: [(&str, &str); 11] = [
     ("de", "Deutsch"),
@@ -85,35 +86,37 @@ pub fn system_lang() -> String {
     "en".into()
 }
 
+/// eine Kopie kostet nichts: die Texte selbst gibt es nur einmal
+#[derive(Clone)]
 pub struct Texts {
     pub lang: String,
-    map: Map<String, Value>,
-    en: Map<String, Value>,
+    map: Arc<Map<String, Value>>,
+    en: Arc<Map<String, Value>>,
 }
 
 impl Texts {
     pub fn new(lang: &str) -> Self {
         // eigenes Sprachpaket (langpack.rs), seine Texte sind schon bereinigt
         if let Some(map) = crate::langpack::get(lang) {
-            return Texts { lang: lang.into(), map, en: parse("en") };
+            return Texts { lang: lang.into(), map: map.into(), en: parse("en").into() };
         }
         let lang = if LANGS.iter().any(|(c, _)| *c == lang) { lang } else { "en" };
-        Texts { lang: lang.into(), map: parse(lang), en: if lang == "en" { Map::new() } else { parse("en") } }
+        Texts { lang: lang.into(), map: parse(lang).into(), en: if lang == "en" { Map::new() } else { parse("en") }.into() }
     }
 
     /// nur ein Teil der Texte einer eingebauten Sprache (shipnames.rs)
     pub(crate) fn some(lang: &str, want: &dyn Fn(&str) -> bool) -> Self {
-        Texts { lang: lang.into(), map: pick(file(lang), want), en: Map::new() }
+        Texts { lang: lang.into(), map: pick(file(lang), want).into(), en: Arc::default() }
     }
     /// dasselbe für ein eigenes Sprachpaket; was ihm fehlt, kommt aus `en`
     pub(crate) fn some_of_pack(code: &str, want: &dyn Fn(&str) -> bool, en: &Texts) -> Option<Self> {
-        let map = crate::langpack::get(code)?.into_iter().filter(|(k, _)| want(k)).collect();
-        Some(Texts { lang: code.into(), map, en: en.map.clone() })
+        let map: Map<String, Value> = crate::langpack::get(code)?.into_iter().filter(|(k, _)| want(k)).collect();
+        Some(Texts { lang: code.into(), map: map.into(), en: en.map.clone() })
     }
 
     /// ohne Texte (kurz ausgeliehen, z. B. während ein Fenster `self` braucht)
     pub fn empty() -> Self {
-        Texts { lang: String::new(), map: Map::new(), en: Map::new() }
+        Texts { lang: String::new(), map: Arc::default(), en: Arc::default() }
     }
 
     /// gibt es den Schlüssel (in der Sprache oder auf Englisch)?

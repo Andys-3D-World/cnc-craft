@@ -198,22 +198,22 @@ impl App {
         self.edw.pick = None;
         self.edw.more.open = None;
         match name {
-            "boolUnion" => self.edit_run(|s, sel, seed| ec::combine(s, sel, seed, "union")),
-            "boolSubtract" => self.edit_run(|s, sel, seed| ec::combine(s, sel, seed, "subtract")),
-            "boolIntersect" => self.edit_run(|s, sel, seed| ec::combine(s, sel, seed, "intersect")),
-            "splitByLine" => self.edit_run(ec::split_by_line),
-            "weldScore" => self.edit_run(|s, sel, seed| ec::weld_score(s, sel, seed, &ctx)),
-            "joinLines" => self.edit_run(ec::join_lines),
-            "explode" => self.edit_run(ec::explode),
+            "boolUnion" => self.edit_later(name, move |s, sel, seed| ec::combine(s, sel, seed, "union")),
+            "boolSubtract" => self.edit_later(name, move |s, sel, seed| ec::combine(s, sel, seed, "subtract")),
+            "boolIntersect" => self.edit_later(name, move |s, sel, seed| ec::combine(s, sel, seed, "intersect")),
+            "splitByLine" => self.edit_later(name, ec::split_by_line),
+            "weldScore" => self.edit_later(name, move |s, sel, seed| ec::weld_score(s, sel, seed, &ctx)),
+            "joinLines" => self.edit_later(name, ec::join_lines),
+            "explode" => self.edit_later(name, ec::explode),
             "reverseDir" => self.edit_run(|s, sel, _| ec::reverse_dir(s, sel, &ctx)),
             "distributeH" => self.edit_run(|s, sel, _| ec::distribute(s, sel, true)),
             "distributeV" => self.edit_run(|s, sel, _| ec::distribute(s, sel, false)),
             "selectOpen" => self.edit_run(|s, sel, _| ec::select_open(s, sel)),
             "autoModes" => self.edit_run(|s, sel, _| crate::automode::apply(s, sel)),
-            "centreLine" => self.edit_run(crate::centrecmd::apply),
+            "centreLine" => self.edit_later(name, crate::centrecmd::apply),
             "selectSameLayer" => self.edit_run(|s, sel, _| ec::select_same_layer(s, sel, &ctx)),
             "selectSameSize" => self.edit_run(|s, sel, _| ec::select_same_size(s, sel)),
-            "splitParts" => self.edit_run(|s, sel, seed| ec::split_parts(s, sel, seed)),
+            "splitParts" => self.edit_later(name, move |s, sel, seed| ec::split_parts(s, sel, seed)),
             "centerFix" => self.edit_run(|s, sel, _| ec::center_fix(s, sel)),
             // Relief aus den gewählten geschlossenen Formen (reliefwin.rs)
             "relief" => {
@@ -344,11 +344,11 @@ impl App {
         match name {
             "simplify" => {
                 let tol = w.simplify_tol;
-                self.edit_run(|s, sel, _| ec::simplify(s, sel, tol));
+                self.edit_later(name, move |s, sel, _| ec::simplify(s, sel, tol));
             }
             "dedupe" => {
                 let tol = w.dedupe_tol;
-                self.edit_run(|s, sel, seed| ec::dedupe(s, sel, seed, tol));
+                self.edit_later(name, move |s, sel, seed| ec::dedupe(s, sel, seed, tol));
             }
             "cutStart" => {
                 let set = w.cut.clone();
@@ -379,39 +379,39 @@ impl App {
             }
             "fillet" => {
                 let (r, chamfer) = (w.fil_r, w.fil_kind == "Chamfer");
-                self.edit_run(|s, sel, _| ec::fillet(s, sel, r, chamfer));
+                self.edit_later(name, move |s, sel, _| ec::fillet(s, sel, r, chamfer));
             }
             "dogbone" => {
                 let o = w.bone.clone();
-                self.edit_run(|s, sel, _| ec::dogbone(s, sel, &o));
+                self.edit_later(name, move |s, sel, _| ec::dogbone(s, sel, &o));
             }
             "thickness" => {
                 let o = w.thick.clone();
-                self.edit_run(|s, sel, _| ec::thickness(s, sel, &o));
+                self.edit_later(name, move |s, sel, _| ec::thickness(s, sel, &o));
             }
             "array" => {
                 let o = w.arr.clone();
                 if w.arr_live {
-                    self.edit_run(|s, sel, seed| crate::patterns::create(s, sel, seed, &o));
+                    self.edit_later(name, move |s, sel, seed| crate::patterns::create(s, sel, seed, &o));
                 } else {
-                    self.edit_run(|s, sel, seed| ec::array(s, sel, seed, &o));
+                    self.edit_later(name, move |s, sel, seed| ec::array(s, sel, seed, &o));
                 }
             }
             "copiesOnPath" => {
                 let (n, rot, rem) = w.pc;
                 if w.pc_live {
-                    self.edit_run(|s, sel, seed| crate::patterns::create_path(s, sel, seed, n, rot, rem));
+                    self.edit_later(name, move |s, sel, seed| crate::patterns::create_path(s, sel, seed, n, rot, rem));
                 } else {
-                    self.edit_run(|s, sel, seed| ec::copies_on_path(s, sel, seed, n, rot, rem));
+                    self.edit_later(name, move |s, sel, seed| ec::copies_on_path(s, sel, seed, n, rot, rem));
                 }
             }
             "patternFill" => {
                 let (gx, gy, brick, clip) = w.pat;
-                self.edit_run(|s, sel, seed| ec::pattern(s, sel, seed, gx, gy, brick, clip));
+                self.edit_later(name, move |s, sel, seed| ec::pattern(s, sel, seed, gx, gy, brick, clip));
             }
             "perforate" => {
                 let (cut, gap) = w.perf;
-                self.edit_run(|s, sel, seed| ec::perforate(s, sel, seed, cut, gap));
+                self.edit_later(name, move |s, sel, seed| ec::perforate(s, sel, seed, cut, gap));
             }
             "shear" => {
                 let (x, y) = w.shear;

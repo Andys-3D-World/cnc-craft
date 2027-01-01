@@ -769,11 +769,11 @@ impl App {
         let mode = self.project.bed_mode(self.project.active).to_string();
         let rot = crate::rpjob::rotary_load(&crate::settings::Settings::load());
         let plan = simmatview::rot_plan(&rot, &mode, source == Source::Job);
-        let carve = self.carve_in(&crate::settings::Settings::load());
+        let snap = self.work_snap();
         // eine eingetippte Dicke gilt nur nach dem Bearbeiten weiter
         let over = if keep { parse_thick(&self.sim.thick_text) } else { None };
         let spawned = std::thread::Builder::new().name("sim-parse".into()).spawn(move || {
-            let _ = tx.send(ready(build(text, plan.as_ref()), &carve, over, ctx.clone()));
+            let _ = tx.send(ready(build(text, plan.as_ref()), &snap.carve_in(), over, ctx.clone()));
             if let Some(c) = ctx {
                 c.request_repaint();
             }
@@ -1771,51 +1771,12 @@ impl CarveIn {
 }
 
 impl App {
-    /// Was der Materialabtrag aus Einstellungen und Projekt braucht (Simulation und Prüfung vor dem Start, jobcheck.rs)
-    pub(crate) fn carve_in(&self, st: &crate::settings::Settings) -> CarveIn {
-        let mode = self.project.bed_mode(self.project.active).to_string();
-        let job = crate::gcode::Job { project: &self.project, settings: st, tx: &self.tx, grbl: None };
-        let lib = job.lists();
-        let bed = self.project.active;
-        let raw_plate = st.get(&crate::stockplate::key(self.project.machine_mode(bed), bed));
-        let plate = match raw_plate.map(|r| crate::stockgrid::plate_read(&r, 20)) {
-            Some(v) if v.get("w").and_then(Value::as_f64).is_some() => {
-                let n = |k: &str| v.get(k).and_then(Value::as_f64).unwrap_or(0.0);
-                plate_for_sim([n("x"), n("y"), n("w"), n("h"), n("thick")], v.get("own") == Some(&Value::Bool(true)), self.project.bed)
-            }
-            _ => [0.0, 0.0, self.project.bed[0], self.project.bed[1], 0.0],
-        };
-        let two = if mode == "mill" {
-            self.project.bed_entry(bed).and_then(|b| b.get("twoSided")).and_then(crate::twosided::clean_setup).filter(|s| s.on).map(|s| s.thickness)
-        } else {
-            None
-        };
-        let num = |v: Option<&Value>| v.map(|v| crate::jobtext::js_number(Some(v)));
-        let layer = lib.layer.and_then(|i| lib.layers.get(i));
-        let cut = lib.cut.and_then(|i| lib.cuts.get(i));
-        CarveIn {
-            nut: crate::stickout::load(st),
-            tpls: ["gc.tool", "gc.toolChange"].iter().flat_map(|k| all_builtin(k)).map(|s| crate::jobtext::ascii(&s).to_lowercase()).collect(),
-            skin_texts: [all_texts(&self.tx, "gc.skin"), all_texts(&self.tx, "gc.skinCut")],
-            plate,
-            two_sided: two,
-            layer_thick: num(layer.and_then(|l| l.get("thickness"))),
-            cut_thick: num(cut.and_then(|c| c.get("thickness"))),
-            cut_kerf: num(cut.and_then(|c| c.get("kerf"))),
-            s_max: if mode == "laser" { Some(crate::gcode::s_max_now(&self.project, st, &self.tx, self.link.connected().then_some(&self.link.settings))) } else { num(lib.laser.get("sMax")) },
-            look: simmatview::look(st.get("cnc_craft_material_view").as_deref(), mode == "plasma"),
-            tool_active: lib.tool,
-            tools: lib.tools,
-            mode,
-        }
-    }
-
     /// Materialabtrag für das aktuelle Programm neu aufsetzen (Fräse, Laser, Plasma – auch um die Drehachse)
     pub(crate) fn sim_rebuild_carve(&mut self) {
         self.sim.mat = Mat::default();
         let Some(d) = self.sim.data.as_ref() else { return };
         let Some(cp) = d.cp.clone() else { return };
-        let carve = self.carve_in(&crate::settings::Settings::load());
+        let carve = self.work_snap().carve_in();
         self.sim.mat = mat_start(&carve, cp, &d.prog, d.rot.as_ref(), &d.text, parse_thick(&self.sim.thick_text), self.sim.ctx.clone());
     }
 
@@ -1944,6 +1905,48 @@ fn all_texts(tx: &crate::texts::Texts, key: &str) -> Vec<String> {
 }
 fn all_builtin(key: &str) -> Vec<String> {
     crate::texts::everywhere(key)
+}
+
+impl crate::bgjob::Snap {
+    /// Was der Materialabtrag aus Einstellungen und Projekt braucht (Simulation und Prüfung vor dem Start, jobcheck.rs)
+    pub(crate) fn carve_in(&self) -> CarveIn {
+        let st = &self.settings;
+        let mode = self.project.bed_mode(self.project.active).to_string();
+        let job = crate::gcode::Job { grbl: None, ..self.job() };
+        let lib = job.lists();
+        let bed = self.project.active;
+        let raw_plate = st.get(&crate::stockplate::key(self.project.machine_mode(bed), bed));
+        let plate = match raw_plate.map(|r| crate::stockgrid::plate_read(&r, 20)) {
+            Some(v) if v.get("w").and_then(Value::as_f64).is_some() => {
+                let n = |k: &str| v.get(k).and_then(Value::as_f64).unwrap_or(0.0);
+                plate_for_sim([n("x"), n("y"), n("w"), n("h"), n("thick")], v.get("own") == Some(&Value::Bool(true)), self.project.bed)
+            }
+            _ => [0.0, 0.0, self.project.bed[0], self.project.bed[1], 0.0],
+        };
+        let two = if mode == "mill" {
+            self.project.bed_entry(bed).and_then(|b| b.get("twoSided")).and_then(crate::twosided::clean_setup).filter(|s| s.on).map(|s| s.thickness)
+        } else {
+            None
+        };
+        let num = |v: Option<&Value>| v.map(|v| crate::jobtext::js_number(Some(v)));
+        let layer = lib.layer.and_then(|i| lib.layers.get(i));
+        let cut = lib.cut.and_then(|i| lib.cuts.get(i));
+        CarveIn {
+            nut: crate::stickout::load(st),
+            tpls: ["gc.tool", "gc.toolChange"].iter().flat_map(|k| all_builtin(k)).map(|s| crate::jobtext::ascii(&s).to_lowercase()).collect(),
+            skin_texts: [all_texts(&self.tx, "gc.skin"), all_texts(&self.tx, "gc.skinCut")],
+            plate,
+            two_sided: two,
+            layer_thick: num(layer.and_then(|l| l.get("thickness"))),
+            cut_thick: num(cut.and_then(|c| c.get("thickness"))),
+            cut_kerf: num(cut.and_then(|c| c.get("kerf"))),
+            s_max: if mode == "laser" { Some(crate::gcode::s_max_now(&self.project, st, &self.tx, self.grbl.as_ref())) } else { num(lib.laser.get("sMax")) },
+            look: simmatview::look(st.get("cnc_craft_material_view").as_deref(), mode == "plasma"),
+            tool_active: lib.tool,
+            tools: lib.tools,
+            mode,
+        }
+    }
 }
 
 #[cfg(test)]

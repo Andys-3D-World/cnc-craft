@@ -11,8 +11,10 @@ use crate::seamcore::{self as sc, Kit, Split, JOINTS, MAX_SEAMS, PX};
 use crate::settings::Settings;
 use crate::texts::Texts;
 use crate::{jsmath, theme, App};
+use crate::latest::Latest;
 use eframe::egui::{self, Color32, Pos2, RichText, Stroke};
 use serde_json::{json, Value};
+use std::sync::Arc;
 
 /// Frage vor dem Ausführen
 #[derive(Clone, Debug, PartialEq)]
@@ -46,6 +48,20 @@ pub enum Act {
     No,
 }
 
+/// Ein Stück zum Zeichnen: Flächen aus Ringen (der erste außen) in mm und die Mitte für den Namen
+struct Look {
+    faces: Vec<Vec<Vec<[f64; 2]>>>,
+    mid: Option<(f64, f64)>,
+}
+impl Look {
+    fn of(pc: &sc::Piece) -> Look {
+        let list = |v: &Value| v.as_array().cloned().unwrap_or_default();
+        let at = |q: &Value| [q[0].as_f64().unwrap_or(0.0), q[1].as_f64().unwrap_or(0.0)];
+        let faces = list(&pc.region).iter().map(|f| list(f).iter().map(|r| r.as_array().into_iter().flatten().map(at).collect()).collect()).collect();
+        Look { faces, mid: centre(&pc.region) }
+    }
+}
+
 #[derive(Default)]
 pub struct SeamWin {
     pub open: bool,
@@ -57,6 +73,8 @@ pub struct SeamWin {
     pub draft: Value,
     pub sel: usize,
     pub res: Option<Split>,
+    /// die Stücke aus `res`, fertig zum Zeichnen
+    looks: Vec<Look>,
     err: Option<String>,
     stored: bool,
     remake: bool,
@@ -69,6 +87,15 @@ pub struct SeamWin {
     drag: Option<usize>,
     /// beim nächsten Bild auf die Zeichnung legen: Ergebnis veraltet, neu rechnen
     pub(crate) dirty: bool,
+    /// große Zeichnungen rechnen im Hintergrund, `goal` = worauf noch gewartet wird (Nummer der Rechnung)
+    live: Latest<u64, (Result<Split, String>, u64)>,
+    goal: Option<u64>,
+    round: u64,
+    /// Zeichnung fürs Teilen aufbereitet: beim Ziehen einer Fuge bleibt sie gleich
+    kit: Option<(u64, Arc<Kit>)>,
+    /// „Stücke erzeugen“ ist gedrückt und wartet auf die Rechnung
+    making: bool,
+    ctx: egui::Context,
 }
 
 impl SeamWin {
@@ -87,11 +114,56 @@ impl SeamWin {
     fn kit(&self, p: &Project, tx: &Texts) -> Kit {
         Kit::of(p, self.settings(), tx)
     }
-    /// neu teilen (recompute)
+    /// neu teilen (recompute); bei einer großen Zeichnung kommt das Ergebnis erst mit einem der nächsten Bilder (`poll`)
     pub fn recompute(&mut self, p: &Project, tx: &Texts, seed: &mut u64) {
-        let kit = self.kit(p, tx);
-        match kit.compute(&self.draft, seed) {
+        self.kit = None;
+        self.again(p, tx, seed);
+    }
+    /// dasselbe, wenn sich nur die Fugen geändert haben
+    fn again(&mut self, p: &Project, tx: &Texts, seed: &mut u64) {
+        self.dirty = false;
+        self.round += 1;
+        self.goal = Some(self.round);
+        self.poll(p, tx, seed);
+    }
+    /// fertiges Ergebnis übernehmen, sonst das neueste rechnen lassen
+    fn poll(&mut self, p: &Project, tx: &Texts, seed: &mut u64) {
+        let Some(goal) = self.goal else { return };
+        let (rev, was, mut started) = (p.beds.rev(), *seed, false);
+        let SeamWin { live, kit, st, draft, ctx, .. } = self;
+        let there = live.ask(ctx, &goal, || {
+            started = true;
+            let kit = match kit {
+                Some((r, k)) if *r == rev => k.clone(),
+                _ => kit.insert((rev, Arc::new(Kit::of(p, st.as_ref().expect("settings"), tx)))).1.clone(),
+            };
+            let (draft, mut seed) = (draft.clone(), was);
+            Box::new(move || (kit.compute(&draft, &mut seed), seed))
+        });
+        if started {
+            *seed = crate::bgjob::other_row(was);
+        }
+        if let Some((r, after)) = live.take(&goal).filter(|_| there) {
+            if started {
+                *seed = after;
+            }
+            self.goal = None;
+            self.put(r);
+        } else if let Some((r, _)) = self.live.take_last() {
+            // beim Ziehen: ein Zwischenstand ist besser als ein stehendes Bild
+            self.put(r);
+        }
+    }
+    /// gleich hier rechnen und warten
+    fn recompute_now(&mut self, p: &Project, tx: &Texts, seed: &mut u64) {
+        let r = self.kit(p, tx).compute(&self.draft, seed);
+        (self.goal, self.dirty) = (None, false);
+        self.put(r);
+    }
+    fn put(&mut self, r: Result<Split, String>) {
+        match r {
             Ok(r) => {
+                self.looks = r.pieces.iter().map(Look::of).collect();
                 self.res = Some(r);
                 self.err = None;
             }
@@ -100,7 +172,6 @@ impl SeamWin {
                 self.err = Some(e);
             }
         }
-        self.dirty = false;
     }
     /// Rahmen der Zeichnung in mm (für neue Fugen und die Grenzen beim Ziehen)
     fn drawing_box(&self, p: &Project) -> Option<[f64; 4]> {
@@ -150,7 +221,8 @@ impl SeamWin {
         self.note = None;
         self.ask = None;
         self.drag = None;
-        self.recompute(p, tx, seed);
+        self.making = false;
+        self.recompute_now(p, tx, seed);
         if self.res.as_ref().is_none_or(|r| r.bounds().is_none()) {
             let err = self.res.as_ref().and_then(|r| r.issues().iter().find(|i| i["level"] == "error").cloned());
             let err = err.unwrap_or_else(|| json!({ "code": "noOutline", "level": "error" }));
@@ -164,7 +236,7 @@ impl SeamWin {
             if let Some(g) = kit.fit_grid(&self.template(), &self.draft) {
                 self.draft["seams"] = g["seams"].clone();
             }
-            self.recompute(p, tx, seed);
+            self.recompute_now(p, tx, seed);
         }
         let b = self.drawing_box(p).unwrap_or([0.0; 4]);
         let short = |v: f64| short1(v);
@@ -187,6 +259,8 @@ impl SeamWin {
         let Some(bx) = self.drawing_box(p) else { return (log, false) };
         let like = self.cur().cloned().unwrap_or_else(|| self.template());
         self.note = None;
+        // jede andere Eingabe: erst wieder neu drücken
+        self.making = false;
         match a {
             Act::Fit => {
                 let kit = self.kit(p, tx);
@@ -281,7 +355,16 @@ impl SeamWin {
                 }
                 return (self.remove(p, tx), false);
             }
-            Act::Make => return self.check_make(p, tx, seed),
+            Act::Make => {
+                self.recompute(p, tx, seed);
+                self.making = true;
+                return self.making_on(p, tx);
+            }
+            Act::Yes if self.goal.is_some() || self.dirty => {
+                // die Zeichnung hat sich unter der Frage geändert
+                self.ask = None;
+                return (log, false);
+            }
             Act::Yes => match self.ask.take() {
                 Some(Ask::Remove(_)) => return (self.remove(p, tx), false),
                 Some(Ask::NoFit(_)) => return self.check_remake(p, tx),
@@ -320,8 +403,10 @@ impl SeamWin {
     }
 
     /// OK gedrückt: prüfen (create in splitpw.rs) – Fragen stellt das Fenster, ja führt weiter
-    fn check_make(&mut self, p: &mut Project, tx: &Texts, seed: &mut u64) -> (Vec<String>, bool) {
-        self.recompute(p, tx, seed);
+    fn making_on(&mut self, p: &mut Project, tx: &Texts) -> (Vec<String>, bool) {
+        if self.goal.is_some() || !std::mem::take(&mut self.making) {
+            return (vec![], false);
+        }
         let Some(r) = &self.res else { return (vec![], false) };
         if !r.ok() {
             self.note = Some((tx.t("seam.fixFirst"), true));
@@ -546,6 +631,12 @@ pub fn seam_ui(ctx: &egui::Context, tx: &Texts, w: &SeamWin, p: &Project) -> (Ve
             }
         });
         ui.separator();
+        if w.live.slow() {
+            ui.horizontal(|ui| {
+                ui.spinner();
+                ui.label(RichText::new(tx.t("rlf.building")).color(theme::MUTED));
+            });
+        }
         let (text, warn) = info_text(tx, w);
         if !text.is_empty() {
             ui.label(RichText::new(text).color(if warn { theme::WARNING } else { theme::MUTED }));
@@ -683,17 +774,30 @@ fn color_of(hex: &str) -> Color32 {
 impl App {
     /// Befehl „Großes Teil teilen“
     pub(crate) fn seam_open(&mut self) {
-        let before = self.project.active;
-        let mut w = std::mem::take(&mut self.edw.seam);
-        let log = w.open(&mut self.project, Settings::load(), &self.tx, &mut self.ed.seed);
-        self.edw.seam = w;
-        if self.project.active != before {
-            self.ed.sel.clear();
-            self.ed.line.clear();
-            self.refresh(true);
-        }
-        for m in log {
-            self.log(m);
+        let (mut snap, mut seed, was) = (self.work_snap(), self.ed.seed, self.ed.seed);
+        self.edw.seam.open = false;
+        let slow = self.work(self.tx.t("seam.title"), false, move || {
+            let mut w = SeamWin::default();
+            let log = w.open(&mut snap.project, snap.settings, &snap.tx, &mut seed);
+            let bed = snap.project.active;
+            Box::new(move |app| {
+                app.edw.seam = w;
+                if app.ed.seed == was {
+                    app.ed.seed = seed;
+                }
+                if app.project.active != bed {
+                    app.project.set_active(bed);
+                    app.ed.sel.clear();
+                    app.ed.line.clear();
+                    app.refresh(true);
+                }
+                for m in log {
+                    app.log(m);
+                }
+            })
+        });
+        if slow {
+            self.ed.seed = crate::bgjob::other_row(self.ed.seed);
         }
     }
 
@@ -705,8 +809,18 @@ impl App {
             self.edw.seam.open = false;
             return;
         }
+        self.edw.seam.ctx = ctx.clone();
         if self.edw.seam.dirty {
-            self.edw.seam.recompute(&self.project, &self.tx, &mut self.ed.seed);
+            self.edw.seam.again(&self.project, &self.tx, &mut self.ed.seed);
+        } else {
+            self.edw.seam.poll(&self.project, &self.tx, &mut self.ed.seed);
+        }
+        let (log, make) = self.edw.seam.making_on(&mut self.project, &self.tx);
+        for m in log {
+            self.log(m);
+        }
+        if make {
+            return self.seam_make();
         }
         let (acts, close) = seam_ui(ctx, &self.tx, &self.edw.seam, &self.project);
         for a in acts {
@@ -849,16 +963,16 @@ impl App {
         let orange = Color32::from_rgb(0xff, 0xb4, 0x54);
         if let Some(r) = w.res.as_ref().filter(|r| live && r.bounds().is_some()) {
             // Stücke einfärben: grün passt, rot passt nicht
-            for pc in &r.pieces {
+            for (pc, look) in r.pieces.iter().zip(&w.looks) {
                 let (fill, line) = if pc.fits {
                     (Color32::from_rgba_unmultiplied(52, 209, 123, 26), Color32::from_rgba_unmultiplied(52, 209, 123, 230))
                 } else {
                     (Color32::from_rgba_unmultiplied(255, 90, 90, 51), Color32::from_rgba_unmultiplied(255, 90, 90, 242))
                 };
-                for poly in pc.region.as_array().into_iter().flatten() {
-                    fill_poly(p, poly, &pt, fill);
-                    for ring in poly.as_array().into_iter().flatten() {
-                        let l: Vec<Pos2> = ring.as_array().into_iter().flatten().map(pt).collect();
+                for face in &look.faces {
+                    let rings: Vec<Vec<Pos2>> = face.iter().map(|r| on_screen(r, &scr, vr)).collect();
+                    fill_poly(p, &rings, fill);
+                    for l in rings {
                         if l.len() > 2 {
                             p.add(egui::Shape::closed_line(l, Stroke::new(1.3, line)));
                         }
@@ -877,8 +991,8 @@ impl App {
                     p.extend(egui::Shape::dashed_line(&line, Stroke::new(1.2, orange), 7.0, 4.0));
                 }
             }
-            for pc in &r.pieces {
-                if let Some(c) = centre(&pc.region) {
+            for (pc, look) in r.pieces.iter().zip(&w.looks) {
+                if let Some(c) = look.mid {
                     label(p, &pc.name, scr(c.0, c.1), pc.fits);
                 }
             }
@@ -915,15 +1029,32 @@ impl App {
     }
 }
 
+/// Ring auf dem Bildschirm. Sehr feine Ränder (nachgezeichnete Bilder) nur so genau, wie man es sieht: Punkte näher als ein
+/// halbes Pixel fallen weg, neben der Zeichenfläche darf es gröber sein
+fn on_screen(ring: &[[f64; 2]], scr: &dyn Fn(f64, f64) -> Pos2, vr: egui::Rect) -> Vec<Pos2> {
+    let all = ring.iter().map(|q| scr(q[0], q[1]));
+    if ring.len() <= 1000 {
+        return all.collect();
+    }
+    let near = vr.expand(60.0);
+    let mut out: Vec<Pos2> = vec![];
+    for s in all {
+        let gap = if near.contains(s) { 0.5 } else { 40.0 };
+        if out.last().is_none_or(|l| l.distance(s) >= gap) {
+            out.push(s);
+        }
+    }
+    out
+}
+
 /// Fläche mit Löchern füllen (earcut wie im Fenster)
-fn fill_poly(p: &egui::Painter, poly: &Value, pt: &dyn Fn(&Value) -> Pos2, col: Color32) {
+fn fill_poly(p: &egui::Painter, rings: &[Vec<Pos2>], col: Color32) {
     let (mut data, mut holes, mut pts) = (Vec::new(), Vec::new(), Vec::new());
-    for (k, ring) in poly.as_array().into_iter().flatten().enumerate() {
+    for (k, ring) in rings.iter().enumerate() {
         if k > 0 {
             holes.push(pts.len());
         }
-        for q in ring.as_array().into_iter().flatten() {
-            let s = pt(q);
+        for &s in ring {
             data.push(s.x as f64);
             data.push(s.y as f64);
             pts.push(s);
@@ -1057,6 +1188,48 @@ mod tests {
         assert_eq!(log, vec![tx.t("seam.removed")]);
         assert!(sc::bed_split(&p, 0).is_none() && sc::bed_piece(&p, 1).is_none());
         assert_eq!(p.beds.len(), 3);
+    }
+
+    /// very fine outlines: as exact as one can see, and few points, also when zoomed in
+    #[test]
+    fn fine_outlines_are_drawn_as_exact_as_the_screen() {
+        let n = 200_000;
+        let ring: Vec<[f64; 2]> = (0..n).map(|i| i as f64 / n as f64 * std::f64::consts::TAU).map(|a| [500.0 * a.cos(), 500.0 * a.sin()]).collect();
+        let vr = egui::Rect::from_min_size(Pos2::ZERO, egui::vec2(800.0, 600.0));
+        for (scale, x0) in [(0.5, 400.0), (20.0, -9600.0)] {
+            let scr = |x: f64, y: f64| egui::pos2((x * scale + x0) as f32, (300.0 - y * scale) as f32);
+            let l = on_screen(&ring, &scr, vr);
+            assert!(l.len() > 400 && l.len() < 8000, "{scale}: {}", l.len());
+            // every point one can see lies on the drawn line
+            for s in ring.iter().map(|q| scr(q[0], q[1])).filter(|s| vr.contains(*s)).step_by(19) {
+                let off = l.iter().map(|q| q.distance(s)).fold(f32::MAX, f32::min);
+                assert!(off < 0.6, "{scale}: {s:?} {off}");
+            }
+        }
+        // ordinary outlines stay as they are
+        assert_eq!(on_screen(&ring[..900], &|x, y| egui::pos2(x as f32, y as f32), vr).len(), 900);
+    }
+
+    /// "make the pieces" pressed while a large drawing is still being calculated: it goes on by itself, unless something else was done
+    #[test]
+    fn making_waits_for_the_calculation() {
+        let (mut p, st, tx) = setup("mill-board");
+        let mut seed = 5u64;
+        let mut w = SeamWin::default();
+        w.open(&mut p, st, &tx, &mut seed);
+        (w.goal, w.making) = (Some(99), true);
+        assert!(!w.making_on(&mut p, &tx).1 && w.making && w.ask.is_none());
+        w.goal = None;
+        assert!(w.making_on(&mut p, &tx).1 && !w.making);
+        assert!(!w.making_on(&mut p, &tx).1, "only once");
+        // another input in between takes it back
+        (w.goal, w.making) = (Some(99), true);
+        w.act(Act::AddY, &mut p, &tx, &mut seed);
+        assert!(!w.making && !w.making_on(&mut p, &tx).1);
+        // a question about pieces that are no longer true is not answered with yes
+        w.ask = Some(Ask::Remake(2));
+        w.dirty = true;
+        assert!(!w.act(Act::Yes, &mut p, &tx, &mut seed).1 && w.ask.is_none());
     }
 
     #[test]
