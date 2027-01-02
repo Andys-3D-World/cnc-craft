@@ -87,7 +87,7 @@ impl Data {
 #[derive(Clone, Debug)]
 pub struct Size {
     pub label: String,
-    geo: Value,
+    pub geo: Value,
 }
 
 pub struct Line {

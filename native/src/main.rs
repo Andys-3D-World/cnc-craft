@@ -1022,6 +1022,7 @@ mod pcbiso;
 mod pcbjob;
 mod pcbcore;
 mod pcbwin;
+mod pcbsample;
 mod imgtools;
 // Werkstatt-Geräte mit dem Job schalten (workshopwin.rs) – Rechnung und Senden der App
 #[path = "../../core/src/camfetch.rs"]

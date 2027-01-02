@@ -582,7 +582,13 @@ impl Core {
     /// zu enge Stellen, bei zwei Seiten mit dem Namen der Seite davor
     pub fn bridges(&self, tx: &crate::texts::Texts) -> Vec<String> {
         let some = |iso: &&Value| iso["bridges"].as_array().is_some_and(|a| !a.is_empty());
-        let side = |i: usize| if self.both() { format!("{}: ", tx.t(["pcb.side.top", "pcb.show.bottom"][i])) } else { String::new() };
+        // Doppelpunkt, wie ihn die Sprache schreibt
+        let colon = match tx.lang.as_str() {
+            "fr" => " : ",
+            "zh" => "：",
+            _ => ": ",
+        };
+        let side = |i: usize| if self.both() { format!("{}{colon}", tx.t(["pcb.side.top", "pcb.show.bottom"][i])) } else { String::new() };
         (0..2).filter_map(|i| Some(side(i) + &bridges_text(self.made[i].iso.as_ref().filter(some)?, tx))).collect()
     }
 

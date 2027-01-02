@@ -147,7 +147,7 @@ fn draw_examples(ids: Vec<&'static str>, lang: String, bed: [f64; 2], wake: impl
         let texts = crate::texts::Texts::new(&lang);
         let libs = crate::libdata::Libs::load(&Settings::load(), &texts);
         for id in ids {
-            let Some(p) = crate::examples::project(id, &texts, &libs, bed, &mut 1) else { continue };
+            let Some(p) = crate::examples::picture(id, &texts, &libs, bed) else { continue };
             let lines = p.segments(&crate::linelook::LineLook::of_file(&p)).0;
             if tx.send((id, crate::examples::size(&p), lines)).is_err() {
                 return;
@@ -324,10 +324,16 @@ impl App {
                 }
             });
             let cols = (((inner_w + 10.0) / 190.0).floor() as usize).max(1);
-            let cw = (inner_w - 10.0 * (cols - 1) as f32) / cols as f32;
-            let img_h = (cw - 16.0) * 5.0 / 8.0;
-            let ch = 8.0 + img_h + 4.0 + 17.0 + 2.0 + 13.0 + 2.0 + 13.0 + 8.0;
             let max_h = (scr.height() * 0.58).min(520.0);
+            // Karte: Breite, Höhe des Bildes, Höhe; muss man rollen, bleibt rechts Platz für den Balken
+            let card = |bar: f32| {
+                let cw = (inner_w - bar - 10.0 * (cols - 1) as f32) / cols as f32;
+                let img_h = (cw - 16.0) * 5.0 / 8.0;
+                (cw, img_h, 8.0 + img_h + 4.0 + 17.0 + 2.0 + 13.0 + 2.0 + 13.0 + 8.0)
+            };
+            let rows = (if sp.examples { &sp.ex } else { &sp.cards }).len().div_ceil(cols) as f32;
+            let rolls = rows * (card(0.0).2 + 10.0) - 10.0 > max_h;
+            let (cw, img_h, ch) = card(if rolls { 12.0 } else { 0.0 });
             egui::ScrollArea::vertical().id_salt(sp.examples).max_height(max_h).auto_shrink([false, true]).show(ui, |ui| {
                 ui.spacing_mut().item_spacing = vec2(10.0, 10.0);
                 for row in (if sp.examples { &sp.ex } else { &sp.cards }).chunks(cols).enumerate() {

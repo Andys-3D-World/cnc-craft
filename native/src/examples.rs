@@ -1,4 +1,4 @@
-//! BEISPIELPROJEKTE zum Öffnen: acht kleine, fertige Zeichnungen für Laser, Fräse und Plasma (Startseite, „Datei →
+//! BEISPIELPROJEKTE zum Öffnen: neun kleine, fertige Zeichnungen für Laser, Fräse und Plasma (Startseite, „Datei →
 //! Beispiele“). Sie liegen nicht als Dateien bei, sondern werden beim Öffnen gebaut: aus den Generatoren und einfachen
 //! Formen, in der Sprache des Programms und mit den Laser-Ebenen und Werkzeugen des Nutzers. So passen sie immer zum
 //! Programm, und kein fremder Wert für Leistung oder Vorschub kommt in die Bibliothek.
@@ -14,11 +14,12 @@ pub struct Example {
     pub mode: &'static str,
     /// Generator und seine Werte, oder „shapes“ und Formen wie beim KI-Zugriff (mcptools.rs). `@name` = Text
     /// `ex.<id>.<name>`; bei Werkzeugen: `@bit` = kleiner Schaftfräser, `@v` = V-Fräser. `tool`, `tabs` (Haltestege)
-    /// und `cut` (Frästiefe) gelten auch für die Teile eines Generators
+    /// und `cut` (Frästiefe) gelten auch für die Teile eines Generators. „pcb“: ein leeres Bett, darüber öffnet sich
+    /// „Platine fräsen“ mit den Dateien aus pcbsample.rs
     make: (&'static str, &'static str),
 }
 
-pub const LIST: [Example; 8] = [
+pub const LIST: [Example; 9] = [
     Example { id: "tag", mode: "laser", make: ("keychain", r#"{"text":"@text"}"#) },
     Example { id: "box", mode: "laser", make: ("boxgen", r#"{"type":"open","w":85,"d":60,"h":40,"t":3}"#) },
     Example { id: "heart", mode: "laser", make: ("wordArt", r#"{"words":"@words","w":170,"h":155,"min":6}"#) },
@@ -42,6 +43,7 @@ pub const LIST: [Example; 8] = [
         ]"#),
     },
     Example { id: "corner", mode: "mill", make: ("joint", r#"{"kind":"finger","width":80,"thickness":10,"lengthA":70,"lengthB":70,"tool":"@bit","tabs":4,"cut":10}"#) },
+    Example { id: "board", mode: "mill", make: ("pcb", "") },
     Example {
         id: "bracket",
         mode: "plasma",
@@ -54,6 +56,12 @@ pub const LIST: [Example; 8] = [
         ]"#),
     },
 ];
+
+impl Example {
+    pub fn is_board(&self) -> bool {
+        self.make.0 == "pcb"
+    }
+}
 
 pub fn get(id: &str) -> Option<&'static Example> {
     LIST.iter().find(|e| e.id == id)
@@ -94,6 +102,9 @@ pub fn project(id: &str, tx: &Texts, libs: &Libs, bed: [f64; 2], seed: &mut u64)
     p.data.insert("bed".into(), json!({ "w": bed[0], "h": bed[1] }));
     p.data.insert("machineMode".into(), e.mode.into());
     p.data.insert("laserLayers".into(), Value::Array(libs.lib(Kind::Laser).items.clone()));
+    if e.is_board() {
+        return Some(p);
+    }
     let mut v: Value = serde_json::from_str(e.make.1).ok()?;
     fill(&mut v, e, tx, libs);
     let mut made = if e.make.0 == "shapes" { drawn(v.as_array()?, &tool(libs, false).map_or(Value::Null, |t| id_of(t).into()), tx, bed, seed) } else { generated(e.make.0, &v, tool(libs, false).map_or(3.0, |t| num(t, "diameter")), &mut p, tx, seed)? };
@@ -104,6 +115,15 @@ pub fn project(id: &str, tx: &Texts, libs: &Libs, bed: [f64; 2], seed: &mut u64)
     let edge = 10.0 * MM_TO_PX;
     made.iter_mut().for_each(|s| shapes::translate_shape(s, edge - b.min_x, edge - b.min_y));
     *p.shapes_mut() = made;
+    Some(p)
+}
+
+/// Was die Karte auf der Startseite zeigt: das Projekt, bei der Platine ihr Kupfer
+pub fn picture(id: &str, tx: &Texts, libs: &Libs, bed: [f64; 2]) -> Option<Project> {
+    let mut p = project(id, tx, libs, bed, &mut 1)?;
+    if get(id)?.is_board() {
+        crate::pcbsample::draw(&mut p)?;
+    }
     Some(p)
 }
 
@@ -204,7 +224,8 @@ mod tests {
         let mut bad: Vec<String> = vec![];
         for (lang, _) in crate::texts::LANGS {
             let (tx, st, list) = all(lang, &[]);
-            for (e, p) in &list {
+            // die Platine: eigener Test in pcbwin.rs
+            for (e, p) in list.iter().filter(|q| !q.0.is_board()) {
                 let what = format!("{lang} {}", e.id);
                 let b = shapes::group_bounds(p.shapes()).unwrap();
                 let at = [b.min_x, b.min_y, b.max_x, b.max_y].map(|v| v / MM_TO_PX);
@@ -260,7 +281,7 @@ mod tests {
         }
         for (e, p) in &list {
             let run = p.shapes().iter().all(|s| s.pointer("/gen/type").is_some());
-            assert_eq!(run, e.make.0 != "shapes", "{}", e.id);
+            assert!(e.is_board() || run == (e.make.0 != "shapes"), "{}", e.id);
             for k in ["name", "what", "how"] {
                 let key = format!("ex.{}.{k}", e.id);
                 assert_ne!(tx.t(&key), key);

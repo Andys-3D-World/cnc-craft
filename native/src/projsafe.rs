@@ -456,6 +456,9 @@ impl App {
         self.log(self.tx.tv("ex.opened", &[("name", name)]));
         self.log(self.tx.t(&format!("ex.{id}.how")));
         self.log(self.tx.t("ex.note"));
+        if crate::examples::get(id).is_some_and(|e| e.is_board()) {
+            self.pcb_sample();
+        }
     }
     pub(crate) fn open_dialog(&mut self) {
         if let Some(p) = crate::filedlg::FileDialog::new().set_title(self.tx.t("proj.openTitle")).add_filter(self.tx.t("lb.projects"), &["cncc", "lbrn2", "lbrn"]).pick_file() {

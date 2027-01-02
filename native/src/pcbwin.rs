@@ -148,6 +148,10 @@ enum Act {
     More,
     /// dieses Bett zum Fräs-Bett machen
     ToMill,
+    /// die Beispiel-Platine laden
+    Sample,
+    /// einen V-Stichel in die Bibliothek legen
+    AddV,
 }
 
 impl App {
@@ -193,6 +197,28 @@ impl App {
     pub(crate) fn pcb_open(&mut self) {
         if self.a9.pcb.is_none() {
             self.a9.pcb = Some(PcbWin::new(vec![], &self.tx));
+        }
+    }
+
+    /// das Fenster mit der Beispiel-Platine (pcbsample.rs), beide Seiten; die übrigen Werte bleiben die gemerkten
+    pub(crate) fn pcb_sample(&mut self) {
+        let mut w = PcbWin::new(crate::pcbsample::files(), &self.tx);
+        w.core.o.insert("side".into(), json!("both"));
+        self.a9.pcb = Some(w);
+    }
+
+    /// V-Stichel für die Leiterbahnen anlegen; das Fenster nimmt ihn gleich (fresh_tools)
+    fn pcb_add_v(&mut self) {
+        let mut libs = Libs::load(&Settings::load(), &self.tx);
+        let Some(t) = crate::catalogwin::engraver(&libs, &self.tx) else { return };
+        if libs.add(Kind::Tools, &t).is_none() {
+            return;
+        }
+        let mut own = Store::load();
+        libs.store(Kind::Tools, &mut own);
+        match own.save() {
+            Ok(_) => self.log(format!("{} {}", self.tx.t("pcb.addV"), "✓")),
+            Err(e) => self.log(self.tx.tv("nat.errSave", &[("e", e)])),
         }
     }
 
@@ -243,6 +269,8 @@ impl App {
                 return;
             }
             Some(Act::ToMill) => self.pcb_to_mill(),
+            Some(Act::Sample) => return self.pcb_sample(),
+            Some(Act::AddV) => self.pcb_add_v(),
             Some(Act::Insert) => {
                 if mill && self.pcb_insert(&w) {
                     return;
@@ -407,7 +435,7 @@ fn tool_label(x: &Value) -> String {
 fn tool_combo(ui: &mut egui::Ui, salt: &str, list: &[&Value], now: &Value) -> Option<Value> {
     let shown = list.iter().find(|x| x.get("id") == Some(now)).map(|x| tool_label(x)).unwrap_or_default();
     let mut pick = None;
-    crate::controls::combo(salt).selected_text(shown).width(190.0).show_ui(ui, |ui| {
+    crate::controls::combo(salt).selected_text(shown).width(180.0).show_ui(ui, |ui| {
         for x in list {
             if ui.selectable_label(x.get("id") == Some(now), tool_label(x)).clicked() {
                 pick = x.get("id").cloned();
@@ -433,7 +461,7 @@ fn form_and_preview(ui: &mut egui::Ui, tx: &Texts, w: &mut PcbWin, bed: [f64; 2]
     ui.horizontal_top(|ui| {
         // `column` und nicht der Rollbereich allein: der übernähme das Nebeneinander, und alle Felder lägen in einer Zeile
         let ctx = ui.ctx().clone();
-        theme::column(ui, 380.0, theme::tall(&ctx, 600.0, 0.0), |ui| {
+        theme::column(ui, 392.0, theme::tall(&ctx, 600.0, 0.0), |ui| {
             if let Some(d) = w.down.take() {
                 ui.scroll_with_delta(vec2(0.0, -d));
             }
@@ -471,9 +499,14 @@ fn form_and_preview(ui: &mut egui::Ui, tx: &Texts, w: &mut PcbWin, bed: [f64; 2]
             if !w.core.files.is_empty() {
                 ui.label(RichText::new(tx.t("pcb.filesHint")).color(MUTED).small());
             }
-            if ui.button(tx.t("mesh.pick")).clicked() {
-                act = Some(Act::More);
-            }
+            ui.horizontal_wrapped(|ui| {
+                if ui.button(tx.t("mesh.pick")).clicked() {
+                    act = Some(Act::More);
+                }
+                if w.core.files.is_empty() && ui.button(tx.t("pcb.sample")).on_hover_text(tx.t("ex.board.how")).clicked() {
+                    act = Some(Act::Sample);
+                }
+            });
             ui.add_space(4.0);
             ui.horizontal(|ui| {
                 ui.label(tx.t("pcb.side"));
@@ -577,7 +610,7 @@ fn form_and_preview(ui: &mut egui::Ui, tx: &Texts, w: &mut PcbWin, bed: [f64; 2]
                         let now = w.core.o["clearTool"].clone();
                         let shown = list.iter().find(|x| x.get("id") == Some(&now)).map_or(same.clone(), |x| tool_label(x));
                         let mut pick = None;
-                        crate::controls::combo("pcb-clear-tool").selected_text(shown).width(190.0).show_ui(ui, |ui| {
+                        crate::controls::combo("pcb-clear-tool").selected_text(shown).width(180.0).show_ui(ui, |ui| {
                             for x in &list {
                                 if ui.selectable_label(x.get("id") == Some(&now), tool_label(x)).clicked() {
                                     pick = x.get("id").cloned();
@@ -677,7 +710,11 @@ fn form_and_preview(ui: &mut egui::Ui, tx: &Texts, w: &mut PcbWin, bed: [f64; 2]
             }
         });
         ui.vertical(|ui| {
-            let size = theme::fit(&ctx, vec2(560.0, 480.0), vec2(460.0, 270.0));
+            let mut size = theme::fit(&ctx, vec2(560.0, 480.0), vec2(460.0, 270.0));
+            if needs_v(w) {
+                // Platz für den Knopf unter den Hinweisen
+                size.y -= 34.0;
+            }
             ui.set_width(size.x);
             if w.core.both() {
                 let items: Vec<(String, bool)> = [0, 1].map(|i| (tx.t(if i == 0 { "pcb.side.top" } else { "pcb.show.bottom" }), w.side() == i)).into();
@@ -686,7 +723,9 @@ fn form_and_preview(ui: &mut egui::Ui, tx: &Texts, w: &mut PcbWin, bed: [f64; 2]
                 }
             }
             preview(ui, tx, w, size);
-            info_lines(ui, tx, w, bed);
+            if info_lines(ui, tx, w, bed) {
+                act = Some(Act::AddV);
+            }
         });
     });
     let (c, o) = crate::pagelook::footer(ui, &tx.t("dlg.cancel"), &tx.t("pcb.insert"), mill && w.core.can_insert(w.busy()), |_| {});
@@ -705,10 +744,11 @@ fn form_and_preview(ui: &mut egui::Ui, tx: &Texts, w: &mut PcbWin, bed: [f64; 2]
     act
 }
 
-fn info_lines(ui: &mut egui::Ui, tx: &Texts, w: &PcbWin, bed: [f64; 2]) {
+/// true = „V-Stichel anlegen“ geklickt
+fn info_lines(ui: &mut egui::Ui, tx: &Texts, w: &PcbWin, bed: [f64; 2]) -> bool {
     let info = match &w.core.board {
         // ganz ohne Dateien steht in der Vorschau, was zu tun ist
-        None if w.core.files.is_empty() => return,
+        None if w.core.files.is_empty() => return false,
         None => tx.t("pcb.nothing"),
         Some(b) => {
             let bx = &b["box"];
@@ -733,6 +773,13 @@ fn info_lines(ui: &mut egui::Ui, tx: &Texts, w: &PcbWin, bed: [f64; 2]) {
     for x in w.core.warnings(&w.tools, tx, bed) {
         ui.label(RichText::new(format!("⚠ {x}")).color(WARNING));
     }
+    needs_v(w) && ui.button(tx.t("pcb.addV")).on_hover_text(tx.t("pcb.addVTip")).clicked()
+}
+
+/// Noch kein V-Stichel in der Bibliothek und der Fräser ist zu breit: das Fenster bietet an, einen anzulegen
+fn needs_v(w: &PcbWin) -> bool {
+    let none = !w.tools.iter().any(|t| t["type"] == "vbit");
+    none && !w.core.files.is_empty() && w.core.flag("isoOn") && (w.core.width(&w.tools) > 0.6 || w.core.tool(&w.tools, "isoTool").is_none())
 }
 
 /// Vorschau wie draw() in pcbh.rs: Platine grün, Kupfer, Bahnen blau, Löcher, Kontur gelb, enge Stellen rot
@@ -741,7 +788,7 @@ fn preview(ui: &mut egui::Ui, tx: &Texts, w: &mut PcbWin, size: egui::Vec2) {
     let p = ui.painter_at(rect);
     p.rect_filled(rect, 4, Color32::from_rgb(0x14, 0x17, 0x1b));
     if w.core.files.is_empty() {
-        let g = p.layout(tx.tv("pcb.empty", &[("pick", tx.t("mesh.pick"))]), theme::font(11.5, theme::W::Regular), Color32::from_rgb(0xb4, 0xbb, 0xc6), (rect.width() - 80.0).min(380.0));
+        let g = p.layout(tx.tv("pcb.empty", &[("pick", tx.t("mesh.pick"))]), theme::font(11.5, theme::W::Regular), MUTED, (rect.width() - 80.0).min(380.0));
         p.galley(rect.center() - g.size() / 2.0, g, Color32::WHITE);
         return;
     }
@@ -1113,7 +1160,7 @@ mod tests {
     }
 
     /// The whole sample board with the tools it needs in the library: a V-bit, a 1 mm and a 2 mm end mill
-    fn whole_board(t: &mut crate::slots::tests::T, set: &[(&str, Value)]) {
+    fn board_tools(t: &mut crate::slots::tests::T) {
         crate::theme::apply(&t.ctx.clone());
         let mut own = Store::load();
         let mut libs = Libs::load(&Settings::load(), &t.app.tx);
@@ -1124,6 +1171,9 @@ mod tests {
         }
         libs.store(Kind::Tools, &mut own);
         own.save().unwrap();
+    }
+    fn whole_board(t: &mut crate::slots::tests::T, set: &[(&str, Value)]) {
+        board_tools(t);
         for n in ["F_Cu", "B_Cu", "Edge_Cuts", "PTH-drl", "F_Mask", "B_Mask", "F_Silkscreen"] {
             let n = format!("demo-{n}.gbr");
             let b = std::fs::read(format!("{}/tests/fixtures/pcb-kicad10/{n}", env!("CARGO_MANIFEST_DIR"))).unwrap();
@@ -1135,6 +1185,9 @@ mod tests {
             w.core.o.insert(k.to_string(), v.clone());
         }
         w.due = Some(Instant::now());
+        settle(t);
+    }
+    fn settle(t: &mut crate::slots::tests::T) {
         let t0 = Instant::now();
         while { let w = t.app.a9.pcb.as_ref().unwrap(); w.busy() || w.due.is_some() } {
             frames(t, 1);
@@ -1268,6 +1321,69 @@ mod tests {
             assert!(t.app.ed.redo(&mut t.app.project));
             assert!(t.app.project.beds == beds);
         }
+    }
+
+    /// The sample board from the start page: an empty router bed and the window with its files, set to both sides. It can
+    /// be inserted as it is, with the cutters for circuit boards and with the library as it comes
+    #[test]
+    fn sample_board_opens_ready_to_insert() {
+        for own in [true, false] {
+            let mut t = crate::slots::tests::app();
+            crate::theme::apply(&t.ctx.clone());
+            if own {
+                board_tools(&mut t);
+            }
+            t.app.open_example("board");
+            assert!(t.app.project.shapes().is_empty() && t.app.project.bed_mode(0) == "mill");
+            settle(&mut t);
+            let w = t.app.a9.pcb.as_ref().expect("the window is open");
+            assert!(w.core.both() && w.core.files.len() == 7 && w.core.iso_err.is_empty());
+            if own {
+                let bed = t.app.project.bed;
+                assert_eq!(w.core.warnings(&w.tools, &t.app.tx, bed), Vec::<String>::new());
+            }
+            assert!(insert(&mut t));
+            let p = &t.app.project;
+            assert_eq!((p.beds.len(), p.shapes().iter().filter(|s| s["millingMode"] == "outside").count()), (1, 1));
+            let f = clean(&t);
+            assert!(f.contains("FRONT"));
+            t.app.two_show(true, false);
+            assert!(clean(&t).contains("BACK"));
+        }
+    }
+
+    /// The library as it comes has no V-bit: one click creates one, and the sample board has no warning any more
+    #[test]
+    fn missing_v_bit_is_created_with_one_click() {
+        let mut t = crate::slots::tests::app();
+        crate::theme::apply(&t.ctx.clone());
+        let name = t.app.tx.t("pcb.addV");
+        t.app.pcb_sample();
+        settle(&mut t);
+        assert!(frames(&mut t, 2).contains(&name));
+        let before = Libs::load(&Settings::load(), &t.app.tx).tools.items.len();
+        t.app.pcb_add_v();
+        assert!(!frames(&mut t, 2).contains(&name));
+        settle(&mut t);
+        let w = t.app.a9.pcb.as_ref().unwrap();
+        let v = w.core.tool(&w.tools, "isoTool").expect("the new V-bit");
+        assert_eq!((v["type"].as_str(), v["angle"].as_f64(), v["tipDia"].as_f64(), w.tools.len()), (Some("vbit"), Some(20.0), Some(0.1), before + 1));
+        let bed = t.app.project.bed;
+        assert_eq!(w.core.warnings(&w.tools, &t.app.tx, bed), Vec::<String>::new());
+    }
+
+    /// The empty window offers the sample board; with files in it the button is gone
+    #[test]
+    fn empty_window_offers_the_sample_board() {
+        let mut t = crate::slots::tests::app();
+        crate::theme::apply(&t.ctx.clone());
+        let name = t.app.tx.t("pcb.sample");
+        t.app.pcb_open();
+        assert!(frames(&mut t, 2).contains(&name));
+        t.app.pcb_sample();
+        settle(&mut t);
+        let seen = frames(&mut t, 2);
+        assert!(!seen.contains(&name) && seen.contains("F_Silkscreen.gbr"), "{seen}");
     }
 
     /// Places that are too narrow: with both sides the warning says on which side

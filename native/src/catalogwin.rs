@@ -76,6 +76,12 @@ pub fn make(libs: &Libs, line: &Line, size: &Size, material: &str, tx: &Texts) -
     libdata::js_json(t)
 }
 
+/// Gravierstichel 20° mit 0,1 mm Spitze und Startwerten für Platinen (Knopf in pcbwin.rs)
+pub fn engraver(libs: &Libs, tx: &Texts) -> Option<Value> {
+    let l = lines().iter().find(|l| l.id == "engrave")?;
+    Some(make(libs, l, l.sizes.iter().find(|s| s.geo["angle"] == 20.0)?, "pcb", tx))
+}
+
 /// Fenster: offen, gewählte Gruppe und das Material, für das gerechnet wird
 #[derive(Default)]
 pub struct Cat {
