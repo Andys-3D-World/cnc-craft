@@ -458,6 +458,11 @@ pub fn depth_issues(list: &[Removal], t: f64) -> Vec<DepthIssue> {
                 continue;
             }
             let (f_through, b_through) = (f.depth >= t - EPS, b.depth >= t - EPS);
+            // geht einer durch und sind es nicht beide Konturen, gibt es nichts zu melden: die teure Überdeckung sparen
+            // (Platinen: tausende Bahnen mal hunderte Löcher)
+            if (f_through || b_through) && !(f.outline && b.outline) {
+                continue;
+            }
             let (fb, bf) = (shared_share(f, b), shared_share(b, f));
             if fb <= 0.0 && bf <= 0.0 {
                 continue;

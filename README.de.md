@@ -63,7 +63,7 @@ Läuft auf macOS, Windows und Linux. In Rust geschrieben, gezeichnet von der Gra
   Bearbeitungen pro Form
 - Zweiseitig fräsen: Vorderseite, Werkstück auf Passstiften wenden, Rückseite (2,5D und 3D-Modelle)
 - G-Code-Dateien für GRBL, LinuxCNC, Mach3 und Mach4, in Millimeter oder Zoll; eigene G-Code-Zeilen am Anfang, dazwischen und am Ende
-- Platinen aus Gerber- und Bohrdateien: Isolationsbahnen, Löcher, Kontur
+- Platinen aus Gerber- und Bohrdateien: Isolationsbahnen oder das ganze überflüssige Kupfer, Löcher, Kontur, beide Seiten mit Passstiften, Lötstopp und Beschriftung
 - Sagt vor dem Start, wenn ein Fräser zu dick für ein Loch ist oder nicht in Lücken kommt, und nennt einen passenden
 - 3D-Fräsen aus 3D-Modellen und Reliefs aus Bildern oder Text (Schruppen und Schlichten, ganz oder nur gewählte Flächen), automatisch in Ausschnitte, Löcher und Taschen zerlegen,
   Rohteil beidseitig planen

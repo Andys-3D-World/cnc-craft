@@ -1012,6 +1012,8 @@ mod toolview;
 #[path = "../../core/src/pcbparse.rs"]
 #[allow(dead_code)]
 mod pcbparse;
+#[path = "../../core/src/pcbclear.rs"]
+mod pcbclear;
 #[path = "../../core/src/pcbiso.rs"]
 #[allow(dead_code)]
 mod pcbiso;

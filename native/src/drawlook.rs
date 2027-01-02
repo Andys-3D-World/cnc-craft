@@ -76,6 +76,11 @@ fn rings(a: &Ask) -> Vec<Ring> {
                 (Role::Cut, 0.0, c.and_then(|c| some(&c["thickness"])).or(a.plate), c.map(|c| text(c, "id").to_string()).unwrap_or_default())
             }
         };
+        // fertig gerechnete Bahnen von „Platine fräsen“ sind keine Umrisse: offene Enden und kurze Stücke gehören dazu
+        // (auf dem Laser-Bett liegen nur Lötstopp und Beschriftung)
+        if (matches!(role, Role::Mark) || a.mode == Mode::Laser) && text(s, "groupId").starts_with("pcb-") {
+            continue;
+        }
         for p in shapes::shape_to_paths(s) {
             let pts: Vec<[f64; 2]> = p.pts.iter().map(|q| [q.x / MM_TO_PX, q.y / MM_TO_PX]).collect();
             if pts.len() > 1 && pts.iter().flatten().all(|v| v.is_finite()) {

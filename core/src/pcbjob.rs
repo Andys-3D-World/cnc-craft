@@ -157,6 +157,112 @@ pub fn guess_role(name: &str, func: &str) -> &'static str {
     "ignore"
 }
 
+/// Was `guess_role` weglässt: Lötstopp und Beschriftung, je Seite. "maskTop" | "maskBottom" | "silkTop" | "silkBottom",
+/// sonst "ignore"
+pub fn guess_more(name: &str, func: &str) -> &'static str {
+    let pick = |mask: bool, top: bool| match (mask, top) {
+        (true, true) => "maskTop",
+        (true, false) => "maskBottom",
+        (false, true) => "silkTop",
+        (false, false) => "silkBottom",
+    };
+    let fl = func.to_lowercase();
+    if !fl.is_empty() {
+        let mut part = fl.split(',').map(str::trim);
+        let mask = match part.next() {
+            Some("soldermask") => true,
+            Some("legend") => false,
+            _ => return "ignore",
+        };
+        return match part.next() {
+            Some("top") => pick(mask, true),
+            Some("bot") => pick(mask, false),
+            _ => "ignore",
+        };
+    }
+    let low = name.to_lowercase();
+    let n = low.rsplit(['/', '\\']).next().unwrap_or(&low);
+    for (e, r) in [("gts", "maskTop"), ("gbs", "maskBottom"), ("gto", "silkTop"), ("gbo", "silkBottom"), ("stc", "maskTop"), ("sts", "maskBottom"), ("plc", "silkTop"), ("pls", "silkBottom")] {
+        if ends_ext(n, &[e]) {
+            return r;
+        }
+    }
+    // „Lötstopp“ heißt auf Englisch auch „stop mask“: dieses „top“ meint nicht die Oberseite
+    let n = n.replace("stop", "____");
+    let mask = n.contains("mask");
+    if n.contains("paste") || !(mask || n.contains("silk") || n.contains("legend")) {
+        return "ignore";
+    }
+    let c: Vec<char> = n.chars().collect();
+    let kind = &["mask", "silk"];
+    for (l, top) in [("f", true), ("b", false)] {
+        let at_start = |i: usize| i == 0 || !c[i - 1].is_ascii_alphanumeric();
+        if (0..c.len()).any(|i| at_start(i) && at(&c, i, &[Tok::Lit(l), Tok::Sep, Tok::Alt(kind)])) {
+            return pick(mask, top);
+        }
+    }
+    // steht beides im Namen (zum Beispiel im Namen der Platine), zählt das hintere
+    let last = |w: &[&str]| w.iter().filter_map(|w| n.rfind(w)).max();
+    match (last(&["top", "front"]), last(&["bot", "back"])) {
+        (Some(t), b) if b.is_none_or(|b| t > b) => pick(mask, true),
+        (_, Some(_)) => pick(mask, false),
+        _ => "ignore",
+    }
+}
+
+/// Beschriftung als Linien zum Gravieren: Striche, die aneinander anschließen, als ein Zug; gefüllte Flächen als Umriss.
+/// Was mehr als `over` mm neben dem Rechteck liegt (Zeichnungsrahmen, Schriftfeld), fällt weg. → [{ pts, closed }]
+pub fn silk_paths(objs: &[Value], bx: &Value, over: f64) -> Value {
+    let b = box_of(bx);
+    let near = |p: &Pt| p[0] >= b.x0 - over && p[0] <= b.x1 + over && p[1] >= b.y0 - over && p[1] <= b.y1 + over;
+    let mut out: Vec<(Vec<Pt>, bool)> = vec![];
+    let mut open = false;
+    for o in objs.iter().filter(|o| get(o, "dark") == Some(&Value::Bool(true))) {
+        match get(o, "k").and_then(Value::as_str) {
+            Some("stroke") => {
+                let (a, e) = (pt(get(o, "a").unwrap_or(&Value::Null)), pt(get(o, "b").unwrap_or(&Value::Null)));
+                if !near(&a) || !near(&e) {
+                    open = false;
+                    continue;
+                }
+                match out.last_mut() {
+                    Some((l, false)) if open && hypot2(l[l.len() - 1][0] - a[0], l[l.len() - 1][1] - a[1]) < 1e-6 => l.push(e),
+                    _ => out.push((vec![a, e], false)),
+                }
+                open = true;
+                continue;
+            }
+            Some("poly") => out.push((pts(get(o, "p")), true)),
+            _ => {
+                for s in get(o, "parts").and_then(Value::as_array).into_iter().flatten().filter(|s| get(s, "on") == Some(&Value::Bool(true))) {
+                    match get(s, "c") {
+                        Some(c) => {
+                            let (x, y, r) = (f(c.get(0)), f(c.get(1)), f(c.get(2)));
+                            out.push(((0..24).map(|k| f64::from(k) * std::f64::consts::PI / 12.0).map(|w| [x + r * jsmath::cos(w), y + r * jsmath::sin(w)]).collect(), true));
+                        }
+                        None => out.push((pts(get(s, "p")), true)),
+                    }
+                }
+            }
+        }
+        open = false;
+    }
+    let long = |l: &[Pt]| l.windows(2).any(|w| hypot2(w[1][0] - w[0][0], w[1][1] - w[0][1]) > 1e-6);
+    let list: Vec<Value> = out
+        .into_iter()
+        .filter(|(l, closed)| l.len() > if *closed { 2 } else { 1 } && l.iter().all(near) && long(l))
+        .map(|(mut l, mut closed)| {
+            // Striche, die wieder am Anfang ankommen: geschlossen
+            if !closed && l.len() > 3 && hypot2(l[0][0] - l[l.len() - 1][0], l[0][1] - l[l.len() - 1][1]) < 1e-6 {
+                l.pop();
+                closed = true;
+            }
+            json!({ "pts": l.iter().map(|&p| obj_xy(p)).collect::<Vec<_>>(), "closed": closed })
+        })
+        .collect();
+    json!(list)
+}
+
 // ---------------- Kontur ----------------
 
 /// Striche zu geschlossenen Umrissen verbinden (Enden näher als tol); Rest = offene Linien. Der größte Umriss zuerst,
@@ -583,6 +689,51 @@ mod tests {
         assert!(cut_width(&json!({ "type": "chamfer", "diameter": 1, "angle": 90 }), 0.1).is_nan());
         assert_eq!(call(&[json!("cutWidth"), json!({ "type": "countersink", "diameter": 6, "angle": 90 }), json!(0.1)]), json!("NaN"));
         assert_eq!(call(&[json!("looksLikeGerber"), json!("%MOMM*%")]), json!(true));
+    }
+
+    /// Solder mask and lettering of the usual programs, by their file function and by their names
+    #[test]
+    fn mask_and_lettering_files_are_recognised() {
+        for (name, func, want) in [
+            ("demo-F_Mask.gbr", "Soldermask,Top", "maskTop"),
+            ("x.gbr", "Soldermask,Bot", "maskBottom"),
+            ("x.gbr", "Legend,Top", "silkTop"),
+            ("x.gbr", "Legend,Bot", "silkBottom"),
+            ("x.gbr", "Paste,Top", "ignore"),
+            ("x.gbr", "Drillmap", "ignore"),
+            ("desktop-F_Mask.gbr", "", "maskTop"),
+            ("desktop-B.Mask.gbr", "", "maskBottom"),
+            ("demo-F_SilkS.gbr", "", "silkTop"),
+            ("demo-B_Silkscreen.gbr", "", "silkBottom"),
+            ("demo-F_Paste.gbr", "", "ignore"),
+            ("out/Gerber_TopSolderMaskLayer.GTS", "", "maskTop"),
+            ("Gerber_BottomSilkscreenLayer.GBO", "", "silkBottom"),
+            ("board.stc", "", "maskTop"),
+            ("board.pls", "", "silkBottom"),
+            ("solderstop_mask_bottom.gbr", "", "maskBottom"),
+            ("bottom_stopmask.gbr", "", "maskBottom"),
+            ("robot_top_silk.gbr", "", "silkTop"),
+            ("soldermask.gbr", "", "ignore"),
+            ("demo-F_Cu.gbr", "", "ignore"),
+        ] {
+            assert_eq!(guess_more(name, func), want, "{name} {func}");
+            // the role these files had before: none
+            if want != "ignore" {
+                assert_eq!(guess_role(name, func), "ignore", "{name} {func}");
+            }
+        }
+    }
+
+    /// Strokes that go on from each other are one line, a ring is closed, and the frame of the drawing stays out
+    #[test]
+    fn lettering_becomes_lines() {
+        let s = |a: Pt, b: Pt| json!({ "k": "stroke", "dark": true, "a": a, "b": b, "r": 0.06 });
+        let bx = json!({ "x0": 0, "y0": 0, "x1": 20, "y1": 10 });
+        let objs = [s([1.0, 1.0], [1.0, 3.0]), s([1.0, 3.0], [2.0, 3.0]), s([4.0, 1.0], [5.0, 1.0]), s([5.0, 1.0], [5.0, 2.0]), s([5.0, 2.0], [4.0, 1.0]), s([-30.0, -20.0], [200.0, -20.0]),
+            s([8.0, 8.0], [8.0, 8.0]), json!({ "k": "poly", "dark": true, "p": [[10, 1], [12, 1], [12, 2]] }), json!({ "k": "stroke", "dark": false, "a": [1, 5], "b": [2, 5], "r": 1 })];
+        let got = silk_paths(&objs, &bx, 1.0);
+        let short: Vec<(usize, bool)> = got.as_array().unwrap().iter().map(|l| (l["pts"].as_array().unwrap().len(), l["closed"] == json!(true))).collect();
+        assert_eq!(short, [(3, false), (3, true), (3, true)], "{got}");
     }
 
     #[test]

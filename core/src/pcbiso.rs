@@ -80,21 +80,21 @@ pub struct IsoResult {
 const MAX_NODES: f64 = 9_000_000.0;
 
 #[derive(Clone)]
-struct Grid {
-    x0: f64,
-    y0: f64,
-    h: f64,
-    nx: usize,
-    ny: usize,
-    f: Vec<f32>,
-    cap: f64,
+pub(crate) struct Grid {
+    pub x0: f64,
+    pub y0: f64,
+    pub h: f64,
+    pub nx: usize,
+    pub ny: usize,
+    pub f: Vec<f32>,
+    pub cap: f64,
 }
 
 pub fn grid_step(w: f64, hgt: f64, want: f64) -> f64 {
     mx(want, ((w * hgt) / MAX_NODES).sqrt())
 }
 
-fn make_grid(x0: f64, y0: f64, x1: f64, y1: f64, h: f64, cap: f64) -> Grid {
+pub(crate) fn make_grid(x0: f64, y0: f64, x1: f64, y1: f64, h: f64, cap: f64) -> Grid {
     let nx = mx(3.0, ((x1 - x0) / h).ceil() + 1.0) as usize;
     let ny = mx(3.0, ((y1 - y0) / h).ceil() + 1.0) as usize;
     Grid { x0, y0, h, nx, ny, f: vec![cap as f32; nx * ny], cap }
@@ -251,7 +251,7 @@ fn put_into(f: &mut [f32], dark: bool, k: usize, d: f64) {
 }
 
 /// Flächen in Zeichen-Reihenfolge eintragen. Rückgabe: wurde irgendwo etwas gelöscht?
-fn add_objects(g: &mut Grid, objs: &[GObj]) -> bool {
+pub(crate) fn add_objects(g: &mut Grid, objs: &[GObj]) -> bool {
     let mut cleared = false;
     for o in objs {
         if !o.dark {
@@ -308,7 +308,7 @@ fn add_objects(g: &mut Grid, objs: &[GObj]) -> bool {
 }
 
 /// Nach Löschungen stimmt das Vorzeichen, aber nicht jeder Abstand: neu messen – zum Umriss
-fn redistance(g: &mut Grid) {
+pub(crate) fn redistance(g: &mut Grid) {
     let loops = contours(g, 0.0, 0.0);
     let mut d = vec![g.cap as f32; g.f.len()];
     for l in &loops {
@@ -364,7 +364,7 @@ impl OrderedMap {
 }
 
 /// Höhenlinie „Abstand = level“ als geschlossene Linien. tol = Vereinfachen (0 = nicht)
-fn contours(g: &Grid, level: f64, tol: f64) -> Vec<Vec<P>> {
+pub(crate) fn contours(g: &Grid, level: f64, tol: f64) -> Vec<Vec<P>> {
     let (nx, ny, h, x0, y0) = (g.nx, g.ny, g.h, g.x0, g.y0);
     let f = &g.f;
     let mut next = OrderedMap::new();
@@ -591,7 +591,7 @@ fn bridges(g: &Grid, d: f64) -> (Vec<Bridge>, usize) {
 }
 
 /// Abstände der Fräser-Mitte je Durchgang
-fn pass_levels(width: f64, passes: f64, overlap: f64) -> Vec<f64> {
+pub(crate) fn pass_levels(width: f64, passes: f64, overlap: f64) -> Vec<f64> {
     let step = width * (1.0 - mx(0.0, mn(0.9, overlap)));
     let n = mx(1.0, mn(40.0, js_round(passes))) as usize;
     (0..n).map(|k| width / 2.0 + k as f64 * step).collect()

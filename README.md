@@ -60,7 +60,7 @@ Runs on macOS, Windows and Linux. Written in Rust, drawn by the graphics card, w
   (internal/external), several operations per shape
 - Two-sided milling: front, turn the workpiece over on dowel pins, back (2.5D and 3D models)
 - G-code files for GRBL, LinuxCNC, Mach3 and Mach4, in millimetres or inches; own G-code lines at the start, in between and at the end
-- Circuit boards from Gerber and drill files: isolation paths, holes, outline
+- Circuit boards from Gerber and drill files: isolation paths or all unused copper, holes, outline, both sides with alignment pins, solder mask and lettering
 - Says before the start when a cutter is too thick for a hole or does not get into gaps, and names one that fits
 - 3D milling from 3D models and reliefs from images or text (roughing and finishing, whole or selected faces only), automatic split into cut-outs, holes and pockets,
   face stock on both sides

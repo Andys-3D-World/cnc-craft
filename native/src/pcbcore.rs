@@ -4,19 +4,26 @@
 //! (Isolationsbahnen), zipread.rs (ZIP). Hier nur die Schritte dazwischen, in derselben Reihenfolge wie pcbh.rs.
 //! Das Fenster fügt nur Formen ein; gestartet wird nichts.
 //! Zwilling: `tests/pcb-fixtures.ts` → `tests/fixtures/pcb-twins.json` (Formen und G-Code wie die App).
+//!
+//! Darüber hinaus (nicht aus der App): beide Seiten mit Passstiften, überflüssiges Kupfer wegfräsen (pcbclear.rs), Öffnungen
+//! im Lötstopp und Beschriftung. `sheets` sagt, was auf welches Bett kommt.
 use crate::jsmath::{js_num, js_round, to_fixed};
+use crate::pcbclear::{self, ClearJob, Cleared, Opened};
+use crate::twosided::{self, BoxR, Setup, StockRect};
 use crate::{pcbiso, pcbjob, pcbparse, zipread};
 use serde_json::{json, Map, Value};
 
 pub const KEY: &str = "cnc_craft_pcb";
 const ZIP_MAX: usize = 32 * 1024 * 1024;
 const TEXT_MAX: usize = 60 * 1024 * 1024;
-pub const ROLES: [&str; 5] = ["top", "bottom", "outline", "drill", "ignore"];
+pub const ROLES: [&str; 9] = ["top", "bottom", "outline", "drill", "maskTop", "maskBottom", "silkTop", "silkBottom", "ignore"];
 /// Zahlenfelder: Schlüssel, kleinster, größter Wert (NUMS in pcbh.rs)
-pub const NUMS: [(&str, f64, f64); 8] =
-    [("x", -5000.0, 5000.0), ("y", -5000.0, 5000.0), ("thick", 0.1, 20.0), ("isoDepth", 0.01, 2.0), ("passes", 1.0, 40.0), ("overlap", 0.0, 90.0), ("drillMore", 0.0, 5.0), ("outMore", 0.0, 5.0)];
+pub const NUMS: [(&str, f64, f64); 12] = [
+    ("x", -5000.0, 5000.0), ("y", -5000.0, 5000.0), ("thick", 0.1, 20.0), ("isoDepth", 0.01, 2.0), ("passes", 1.0, 40.0), ("overlap", 0.0, 90.0), ("drillMore", 0.0, 5.0), ("outMore", 0.0, 5.0),
+    ("pinDia", 1.0, 12.0), ("pinDepth", 1.0, 30.0), ("maskDepth", 0.01, 0.5), ("silkDepth", 0.01, 0.5),
+];
 /// Endungen, die ins Platinen-Fenster gehen (PCB_EXTENSIONS in pcbDialog.ts; .txt wie impmgr.rs)
-pub const EXTS: [&str; 17] = ["gbr", "ger", "gtl", "gbl", "gko", "gm1", "gm3", "gml", "cmp", "sol", "pho", "drl", "xln", "exc", "drd", "zip", "txt"];
+pub const EXTS: [&str; 25] = ["gbr", "ger", "gtl", "gbl", "gko", "gm1", "gm3", "gml", "cmp", "sol", "pho", "drl", "xln", "exc", "drd", "zip", "txt", "gts", "gbs", "gto", "gbo", "stc", "sts", "plc", "pls"];
 
 /// Eine gelesene Datei (PcbFile in pcbJob.ts)
 #[derive(Clone, Debug)]
@@ -41,7 +48,12 @@ pub fn read_file(name: &str, text: &str) -> Option<PcbFile> {
     }
     if pcbparse::looks_like_gerber(text) {
         let g = serde_json::to_value(pcbparse::parse_gerber(text).ok()?).ok()?;
-        let role = pcbjob::guess_role(name, g["func"].as_str().unwrap_or("")).to_string();
+        let func = g["func"].as_str().unwrap_or("");
+        let role = match pcbjob::guess_role(name, func) {
+            "ignore" => pcbjob::guess_more(name, func),
+            r => r,
+        }
+        .to_string();
         // Bohrdatei im Gerber-Format (KiCad: „Gerber X2“): Löcher und Langlöcher wie aus einer Excellon-Datei
         if role == "drill" {
             return Some(match gerber_drill(&g) {
@@ -129,7 +141,9 @@ pub fn mills(tools: &[Value]) -> Vec<&Value> {
 /// Werte ab Werk, darüber die gemerkten (gleicher Typ, endliche Zahlen), dann die Werkzeuge gewählt (show in pcbh.rs)
 pub fn opts(saved: Option<&Value>, tools: &[Value]) -> Map<String, Value> {
     let Value::Object(mut o) = json!({ "side": "top", "x": 10, "y": 10, "thick": 1.6, "isoOn": true, "isoTool": "", "isoDepth": 0.1, "passes": 2, "overlap": 40,
-        "drillOn": true, "drillMore": 0.3, "outOn": true, "outTool": "", "outMore": 0.2, "tabs": true }) else { unreachable!() };
+        "drillOn": true, "drillMore": 0.3, "outOn": true, "outTool": "", "outMore": 0.2, "tabs": true,
+        "pinDia": 3, "pinDepth": 5, "pinTool": "", "clearOn": false, "clearTool": "",
+        "maskOn": false, "maskHow": "mill", "maskTool": "", "maskDepth": 0.05, "silkOn": false, "silkHow": "laser", "silkTool": "", "silkDepth": 0.05 }) else { unreachable!() };
     if let Some(s) = saved.and_then(Value::as_object) {
         for (k, v) in o.iter_mut() {
             let Some(n) = s.get(k) else { continue };
@@ -143,8 +157,13 @@ pub fn opts(saved: Option<&Value>, tools: &[Value]) -> Map<String, Value> {
             }
         }
     }
-    if o["side"] != json!("bottom") {
+    if !matches!(o["side"].as_str(), Some("bottom" | "both")) {
         o.insert("side".into(), json!("top"));
+    }
+    for k in ["maskHow", "silkHow"] {
+        if o[k] != json!("laser") {
+            o.insert(k.into(), json!("mill"));
+        }
     }
     // V-Stichel, sonst der kleinste Fräser; Kontur: ein Fräser 1 … 2,5 mm, sonst der erste
     let pick = |want: &Value, list: &[&Value], ok: &dyn Fn(&Value) -> bool| -> Value {
@@ -157,6 +176,11 @@ pub fn opts(saved: Option<&Value>, tools: &[Value]) -> Map<String, Value> {
     let finest = vb.iter().map(|x| num(x, "diameter")).fold(f64::INFINITY, f64::min);
     let any_v = vb.iter().any(|x| ty(x) == "vbit");
     let iso = pick(&o["isoTool"], &vb, &|x| if any_v { ty(x) == "vbit" } else { num(x, "diameter") == finest });
+    // Lötstopp und Beschriftung: ab Werk derselbe Stichel
+    for k in ["maskTool", "silkTool"] {
+        let t = if vb.iter().any(|x| x.get("id") == Some(&o[k])) { o[k].clone() } else { iso.clone() };
+        o.insert(k.into(), t);
+    }
     o.insert("isoTool".into(), iso);
     let ml = mills(tools);
     let out = pick(&o["outTool"], &ml, &|x| {
@@ -164,7 +188,73 @@ pub fn opts(saved: Option<&Value>, tools: &[Value]) -> Map<String, Value> {
         (1.0..=2.5).contains(&d)
     });
     o.insert("outTool".into(), out);
+    // für die großen Flächen: ein Schaftfräser bis etwa 3 mm, der kleinste ab 0,8 mm; "" = der Stichel macht alles
+    let cl = clear_mills(tools);
+    let now = &o["clearTool"];
+    if now != &json!("") && !cl.iter().any(|x| x.get("id") == Some(now)) || saved.and_then(|s| s.get("clearTool")).is_none() {
+        let best = cl.iter().filter(|x| (0.8..=3.2).contains(&num(x, "diameter"))).min_by(|a, b| num(a, "diameter").total_cmp(&num(b, "diameter")));
+        let t = best.map_or(json!(""), |x| json!(id(x)));
+        o.insert("clearTool".into(), t);
+    }
     o
+}
+/// Werkzeuge, mit denen sich Kupfer in der Fläche wegräumen lässt: Schaftfräser
+pub fn clear_mills(tools: &[Value]) -> Vec<&Value> {
+    tools.iter().filter(|x| ty(x) == "endmill" && num(x, "diameter") > 0.0).collect()
+}
+
+/// Seiten in der Reihenfolge ihrer Nummern: 0 = oben, 1 = unten
+pub const SIDES: [&str; 2] = ["top", "bottom"];
+const MASKS: [&str; 2] = ["maskTop", "maskBottom"];
+const SILKS: [&str; 2] = ["silkTop", "silkBottom"];
+
+/// Was für eine Seite im Hintergrund gerechnet wird
+pub struct Work {
+    pub side: usize,
+    iso: Option<Value>,
+    /// Kupfer wegfräsen: Auftrag für pcbclear.rs
+    clear: Option<ClearJob>,
+    /// Lötstopp: Öffnungen, Platine, Schnittbreite (0 = Laser) und Überlappung
+    mask: Option<(Vec<Value>, Value, f64, f64)>,
+    /// Beschriftung und Platine
+    silk: Option<(Vec<Value>, Value)>,
+}
+/// Ergebnis einer Seite
+#[derive(Clone, Debug, Default)]
+pub struct Made {
+    pub iso: Option<Value>,
+    pub clear: Option<Cleared>,
+    pub mask: Option<Opened>,
+    /// [{ pts, closed }]
+    pub silk: Option<Value>,
+}
+/// Auftrag einer Seite rechnen; None = unbrauchbar
+pub fn make(w: Work) -> Option<Made> {
+    let objs = |l: Vec<Value>| serde_json::from_value::<Vec<pcbiso::GObj>>(Value::Array(l)).ok();
+    Some(Made {
+        iso: match &w.iso {
+            Some(j) => Some(isolate(j)?),
+            None => None,
+        },
+        clear: w.clear.as_ref().map(pcbclear::clear),
+        mask: match w.mask {
+            Some((l, bx, width, overlap)) => Some(pcbclear::open_areas(&objs(l)?, &serde_json::from_value(bx).ok()?, width, overlap)),
+            None => None,
+        },
+        silk: w.silk.map(|(l, bx)| pcbjob::silk_paths(&l, &bx, 0.5)),
+    })
+}
+
+/// Ein Bett, das „Einfügen“ füllt
+pub struct Sheet {
+    /// Textschlüssel des Namens
+    pub name: &'static str,
+    pub laser: bool,
+    /// Beschreibungen der Formen vorn und (nur beim Kupfer beidseitig) hinten
+    pub front: Vec<Value>,
+    pub back: Vec<Value>,
+    /// zweiseitig mit Passstiften
+    pub setup: Option<Setup>,
 }
 
 /// Zustand des Fensters ohne Oberfläche
@@ -175,7 +265,8 @@ pub struct Core {
     /// Loch-Ø (auf 0,01 mm) → Werkzeug-Kennung, "new" (Bohrer anlegen) oder "" (weglassen)
     pub hole_tool: Vec<(f64, String)>,
     pub board: Option<Value>,
-    pub iso: Option<Value>,
+    /// Bahnen je Seite: oben, unten
+    pub made: [Made; 2],
     pub iso_err: String,
 }
 
@@ -202,25 +293,53 @@ impl Core {
             None => self.hole_tool.push((d, v)),
         }
     }
-    /// Kupfer der gefrästen Seite (alle Dateien mit dieser Rolle)
-    pub fn copper_objs(&self) -> Vec<Value> {
-        let side = self.side();
-        self.files.iter().filter(|f| f.role == side).filter_map(|f| f.gerber.as_ref()).flat_map(|g| g["objs"].as_array().cloned().unwrap_or_default()).collect()
+    pub fn both(&self) -> bool {
+        self.side() == "both"
     }
-    pub fn copper_files(&self) -> usize {
-        let side = self.side();
-        self.files.iter().filter(|f| f.role == side && f.gerber.is_some()).count()
+    /// Seiten, die gefräst werden (0 = oben, 1 = unten)
+    pub fn sides(&self) -> &'static [usize] {
+        match self.side() {
+            "both" => &[0, 1],
+            "bottom" => &[1],
+            _ => &[0],
+        }
     }
-    /// nur eine Kupferlage da: diese Seite (auto_side)
+    fn has(&self, role: &str) -> bool {
+        self.files.iter().any(|f| f.role == role)
+    }
+    /// alles Gezeichnete der Dateien mit dieser Rolle
+    fn objs(&self, role: &str) -> Vec<Value> {
+        self.files.iter().filter(|f| f.role == role).filter_map(|f| f.gerber.as_ref()).flat_map(|g| g["objs"].as_array().cloned().unwrap_or_default()).collect()
+    }
+    /// Kupfer einer Seite (alle Dateien mit dieser Rolle)
+    pub fn copper_objs(&self, side: usize) -> Vec<Value> {
+        self.objs(SIDES[side])
+    }
+    pub fn copper_files(&self, side: usize) -> usize {
+        self.files.iter().filter(|f| f.role == SIDES[side] && f.gerber.is_some()).count()
+    }
+    /// gibt es für die gewählte Seite nichts, die andere nehmen (auto_side)
     pub fn auto_side(&mut self) {
-        let has = |r: &str| self.files.iter().any(|f| f.role == r);
-        if !has(self.side()) {
-            if has("top") {
+        if self.both() {
+            // beide Seiten bleiben, solange auf jeder etwas zu tun ist (unten Kupfer, oben nur Beschriftung)
+            let any = |i: usize| [SIDES, MASKS, SILKS].iter().any(|r| self.has(r[i]));
+            if any(0) == any(1) {
+                return;
+            }
+            let one = SIDES[usize::from(any(1))];
+            self.o.insert("side".into(), json!(one));
+        }
+        if !self.has(self.side()) {
+            if self.has("top") {
                 self.o.insert("side".into(), json!("top"));
-            } else if has("bottom") {
+            } else if self.has("bottom") {
                 self.o.insert("side".into(), json!("bottom"));
             }
         }
+    }
+    /// beide Kupferseiten sind da, gefräst wird aber nur eine: einmal darauf hinweisen
+    pub fn could_be_both(&self) -> bool {
+        !self.both() && self.has("top") && self.has("bottom")
     }
     /// weitere Dateien (gleicher Name: nicht doppelt)
     pub fn more(&mut self, more: Vec<PcbFile>) {
@@ -261,22 +380,101 @@ impl Core {
                 self.set_hole(d, v);
             }
         }
-        self.iso = None;
+        self.made = Default::default();
         self.iso_err.clear();
     }
 
     /// Breite der Nut des Isolations-Werkzeugs in der eingestellten Tiefe (0 ohne Werkzeug)
     pub fn width(&self, tools: &[Value]) -> f64 {
-        match self.tool(tools, "isoTool") {
-            Some(t) => cut_width(t, self.o.get("isoDepth")),
+        self.cut(tools, "isoTool", "isoDepth")
+    }
+    /// dasselbe für ein anderes Werkzeug-Feld und seine Tiefe
+    pub fn cut(&self, tools: &[Value], tool: &str, depth: &str) -> f64 {
+        match self.tool(tools, tool) {
+            Some(t) => cut_width(t, self.o.get(depth)),
             None => 0.0,
         }
     }
 
+    /// Alles, was für die gewählten Seiten zu rechnen ist. Err = Text-Schlüssel eines Fehlers
+    pub fn work(&self, tools: &[Value]) -> Result<Vec<Work>, &'static str> {
+        let mut out = vec![];
+        let Some(board) = &self.board else { return Ok(out) };
+        for &side in self.sides() {
+            let iso = match self.iso_job(side, tools) {
+                Ok(j) => Some(j),
+                Err(Some(k)) => return Err(k),
+                Err(None) => None,
+            };
+            let clear = iso.as_ref().filter(|_| self.flag("clearOn")).and_then(|j| {
+                let mut j = j.clone();
+                let ring = |l: &Value| -> Vec<Value> { l.as_array().into_iter().flatten().map(|p| json!([p["x"], p["y"]])).collect() };
+                j["rings"] = board["loops"].as_array().into_iter().flatten().map(|l| Value::Array(ring(l))).collect();
+                j["big"] = self.tool(tools, "clearTool").map_or(Value::Null, |t| t["diameter"].clone());
+                serde_json::from_value(j).ok()
+            });
+            let objs = |on: &str, role: &str| Some(self.objs(role)).filter(|l| self.flag(on) && !l.is_empty());
+            let mask = objs("maskOn", MASKS[side]).map(|l| {
+                let w = if self.laser("mask") { 0.0 } else { self.cut(tools, "maskTool", "maskDepth") };
+                (l, board["box"].clone(), if w.is_finite() { w } else { 0.0 }, self.on("overlap") / 100.0)
+            });
+            let silk = objs("silkOn", SILKS[side]).map(|l| (l, board["box"].clone()));
+            if iso.is_some() || mask.is_some() || silk.is_some() {
+                out.push(Work { side, iso, clear, mask, silk });
+            }
+        }
+        Ok(out)
+    }
+    /// Lötstopp („mask“) oder Beschriftung („silk“) mit dem Laser statt mit der Fräse?
+    pub fn laser(&self, what: &str) -> bool {
+        self.o.get(if what == "mask" { "maskHow" } else { "silkHow" }) == Some(&json!("laser"))
+    }
+
+    /// Werkzeug für die Löcher der Passstifte: das gewählte, wenn es passt, sonst ein Vorschlag wie bei den Löchern
+    pub fn pin_tool(&self, tools: &[Value]) -> Option<Value> {
+        let d = self.on("pinDia");
+        let own = self.tool(tools, "pinTool").filter(|t| pcbjob::hole_mode(d, Some(t)) != "no").cloned();
+        own.or_else(|| Some(job(json!(["pickHoleTool", d, tools]))).filter(|t| !t.is_null()))
+    }
+    /// Zweiseitig: Rohteil mit Passstiften um die Platine, und wo die Platine darin liegt (Ecke links unten).
+    /// Gedreht wird links ↔ rechts um die Mitte; die Platine liegt genau mittig und so nach dem Wenden an derselben Stelle
+    pub fn setup(&self, tools: &[Value]) -> Option<(Setup, [f64; 2])> {
+        let b = &self.board.as_ref()?["box"];
+        let (w, h) = (num(b, "x1") - num(b, "x0"), num(b, "y1") - num(b, "y0"));
+        let (x, y, pin) = (self.on("x"), self.on("y"), self.on("pinDia"));
+        // Platz für den Fräser, der die Platine ausschneidet, und für ein Stück, das stehen bleibt
+        let cut = if self.flag("outOn") { self.tool(tools, "outTool").map_or(0.0, |t| num(t, "diameter")).max(0.0) } else { 0.0 };
+        let mx = (cut + 6.0).max(10.0).ceil();
+        let my = (twosided::pin_margin(pin) + pin / 2.0 + 1.0 + cut + 2.0).ceil();
+        let at = [x + mx, y + my];
+        let mut s = Setup {
+            on: true,
+            flip: "lr".into(),
+            stock: StockRect { x, y, w: w + 2.0 * mx, h: h + 2.0 * my },
+            thickness: self.on("thick"),
+            z_ref: "top".into(),
+            pins_on: true,
+            pin_dia: pin,
+            pin_depth: self.on("pinDepth"),
+            pins: vec![],
+            pins_auto: true,
+            pin_tool_id: self.pin_tool(tools).map(|t| id(&t).to_string()),
+        };
+        s.pins = twosided::default_pins(&s, &[BoxR { min_x: at[0] - cut, min_y: at[1] - cut, max_x: at[0] + w + cut, max_y: at[1] + h + cut }]);
+        [w, h, x, y, pin].iter().all(|v| v.is_finite()).then_some((s, at))
+    }
+    /// Ecke links unten der Platine auf dem Bett
+    fn at(&self, tools: &[Value]) -> [f64; 2] {
+        match self.both().then(|| self.setup(tools)).flatten() {
+            Some((_, at)) => at,
+            None => [self.on("x"), self.on("y")],
+        }
+    }
+
     /// Auftrag für die Isolationsbahnen; Err = nichts zu rechnen (Some(Text-Schlüssel) = Fehler zeigen)
-    pub fn iso_job(&self, tools: &[Value]) -> Result<Value, Option<&'static str>> {
+    pub fn iso_job(&self, side: usize, tools: &[Value]) -> Result<Value, Option<&'static str>> {
         let w = self.width(tools);
-        let objs = self.copper_objs();
+        let objs = self.copper_objs(side);
         let Some(board) = &self.board else { return Err(None) };
         if !self.flag("isoOn") || self.tool(tools, "isoTool").is_none() || objs.is_empty() || !(w > 0.01) {
             return Err(None);
@@ -301,7 +499,7 @@ impl Core {
             return None;
         }
         self.o.insert(k.into(), crate::picture::jn(if k == "passes" { js_round(v) } else { v }));
-        Some(matches!(k, "isoDepth" | "passes" | "overlap"))
+        Some(matches!(k, "isoDepth" | "passes" | "overlap" | "maskDepth"))
     }
 
     /// Hinweise unter der Vorschau (refresh in pcbh.rs), schon übersetzt
@@ -309,8 +507,17 @@ impl Core {
         let mut w = vec![];
         let Some(board) = &self.board else { return w };
         let b = &board["box"];
-        if self.flag("isoOn") && self.copper_files() == 0 {
+        let sides = self.sides();
+        if self.flag("isoOn") && sides.iter().all(|&i| self.copper_files(i) == 0) {
             w.push(tx.tv("pcb.warnNoCopper", &[("side", tx.t(&format!("pcb.side.{}", self.side())))]));
+        }
+        for (on, roles, k) in [("maskOn", MASKS, "pcb.warnNoMask"), ("silkOn", SILKS, "pcb.warnNoSilk")] {
+            if self.flag(on) && !sides.iter().any(|&i| self.has(roles[i])) {
+                w.push(tx.t(k));
+            }
+        }
+        if self.both() && self.pin_tool(tools).is_none() {
+            w.push(tx.tv("pcb.warnPinTool", &[("d", js_num(self.on("pinDia")))]));
         }
         if !self.iso_err.is_empty() {
             w.push(self.iso_err.clone());
@@ -319,13 +526,13 @@ impl Core {
         if self.flag("isoOn") && iw > 0.6 {
             w.push(tx.tv("pcb.warnWide", &[("w", to_fixed(iw, 2))]));
         }
-        if let Some(iso) = &self.iso {
-            if iso["bridges"].as_array().is_some_and(|a| !a.is_empty()) {
-                w.push(bridges_text(iso, tx));
-            }
-            if num(iso, "h") > 0.06 {
-                w.push(tx.tv("pcb.warnCoarse", &[("h", to_fixed(num(iso, "h"), 2))]));
-            }
+        w.extend(self.bridges(tx));
+        if let Some(h) = self.made.iter().filter_map(|m| m.iso.as_ref()).map(|i| num(i, "h")).max_by(f64::total_cmp).filter(|h| *h > 0.06) {
+            w.push(tx.tv("pcb.warnCoarse", &[("h", to_fixed(h, 2))]));
+        }
+        let tight: usize = self.made.iter().filter_map(|m| m.mask.as_ref()).map(|m| m.tight).sum();
+        if tight > 0 {
+            w.push(tx.tv("pcb.warnMaskTight", &[("n", tight.to_string()), ("w", to_fixed(self.cut(tools, "maskTool", "maskDepth"), 2))]));
         }
         let loops = board["loops"].as_array().map_or(0, Vec::len);
         if self.flag("outOn") && loops == 0 {
@@ -347,7 +554,8 @@ impl Core {
             w.push(tx.tv("pcb.warnSkip", &[("n", skip.to_string())]));
         }
         let mut bad: Vec<String> = vec![];
-        for f in self.files.iter().filter(|f| f.role != "ignore") {
+        let used = |r: &str| r != "ignore" && (self.flag("maskOn") || !MASKS.contains(&r)) && (self.flag("silkOn") || !SILKS.contains(&r));
+        for f in self.files.iter().filter(|f| used(&f.role)) {
             for src in [&f.gerber, &f.drill].into_iter().flatten() {
                 for x in src["warnings"].as_array().into_iter().flatten().filter_map(Value::as_str) {
                     if !bad.iter().any(|b| b == x) {
@@ -361,10 +569,21 @@ impl Core {
             w.push(tx.tv("pcb.warnRead", &[("list", names.join(", "))]));
         }
         let (ox, oy) = (self.on("x"), self.on("y"));
-        if ox < 0.0 || oy < 0.0 || ox + num(b, "x1") - num(b, "x0") > bed[0] || oy + num(b, "y1") - num(b, "y0") > bed[1] {
+        let size = match self.both().then(|| self.setup(tools)).flatten() {
+            Some((s, _)) => [s.stock.w, s.stock.h],
+            None => [num(b, "x1") - num(b, "x0"), num(b, "y1") - num(b, "y0")],
+        };
+        if ox < 0.0 || oy < 0.0 || ox + size[0] > bed[0] || oy + size[1] > bed[1] {
             w.push(tx.tv("pcb.warnBed", &[("w", js_num(bed[0])), ("h", js_num(bed[1]))]));
         }
         w
+    }
+
+    /// zu enge Stellen, bei zwei Seiten mit dem Namen der Seite davor
+    pub fn bridges(&self, tx: &crate::texts::Texts) -> Vec<String> {
+        let some = |iso: &&Value| iso["bridges"].as_array().is_some_and(|a| !a.is_empty());
+        let side = |i: usize| if self.both() { format!("{}: ", tx.t(["pcb.side.top", "pcb.show.bottom"][i])) } else { String::new() };
+        (0..2).filter_map(|i| Some(side(i) + &bridges_text(self.made[i].iso.as_ref().filter(some)?, tx))).collect()
     }
 
     /// Kann „Einfügen“ etwas einfügen? (okOff in pcbh.rs, umgekehrt)
@@ -372,7 +591,11 @@ impl Core {
         let Some(b) = &self.board else { return false };
         let n = |v: &Value| v.as_array().map_or(0, Vec::len);
         !busy
-            && ((self.flag("isoOn") && self.iso.as_ref().is_some_and(|i| n(&i["lines"]) > 0))
+            && (self.made.iter().any(|m| {
+                (self.flag("isoOn") && m.iso.as_ref().is_some_and(|i| n(&i["lines"]) > 0))
+                    || m.mask.as_ref().is_some_and(|m| !m.edges.is_empty())
+                    || m.silk.as_ref().is_some_and(|l| n(l) > 0)
+            })
                 || (self.flag("drillOn") && (n(&b["holes"]) > 0 || n(&b["slots"]) > 0))
                 || (self.flag("outOn") && n(&b["loops"]) > 0))
     }
@@ -385,13 +608,21 @@ impl Core {
         self.sizes().into_iter().map(|(d, _)| d).filter(|d| self.hole(*d) == Some("new")).collect()
     }
 
-    /// Beschreibungen aller Formen (buildDescs); `made` = neu angelegte Bohrer je Ø
+    /// Beschreibungen aller Formen einer einseitigen Platine ohne Extras (buildDescs); `made` = neu angelegte Bohrer je Ø
+    #[cfg(test)]
     pub fn descs(&self, tools: &[Value], made: &[(f64, Value)]) -> Value {
+        let side = self.sides()[0];
+        self.build(tools, made, [self.on("x"), self.on("y")], side == 1, Some(side), true, true)
+    }
+
+    /// buildDescs: Isolation der Seite `iso`, Löcher, Kontur; `at` = Ecke links unten
+    #[allow(clippy::too_many_arguments)]
+    fn build(&self, tools: &[Value], made: &[(f64, Value)], at: [f64; 2], mirror: bool, iso: Option<usize>, holes: bool, cut: bool) -> Value {
         let Some(board) = &self.board else { return Value::Null };
         let it = self.tool(tools, "isoTool");
         let ot = self.tool(tools, "outTool");
         let thick = self.on("thick");
-        let iso = match (&self.iso, it) {
+        let iso = match (iso.and_then(|i| self.made[i].iso.as_ref()), it) {
             (Some(i), Some(t)) if self.flag("isoOn") => json!({ "lines": i["lines"], "toolId": t["id"], "depth": self.o["isoDepth"] }),
             _ => Value::Null,
         };
@@ -403,7 +634,7 @@ impl Core {
             let want = self.hole(k).unwrap_or("");
             tools.iter().find(|x| id(x) == want).cloned().unwrap_or(Value::Null)
         };
-        let drill = if self.flag("drillOn") {
+        let drill = if holes && self.flag("drillOn") {
             // je Ø (in der Reihenfolge, wie sie zuerst vorkommen) das Werkzeug
             let mut ds: Vec<f64> = vec![];
             for h in board["holes"].as_array().into_iter().flatten().chain(board["slots"].as_array().into_iter().flatten()) {
@@ -417,16 +648,133 @@ impl Core {
             Value::Null
         };
         let outline = match ot {
-            Some(t) if self.flag("outOn") => json!({ "tool": t, "depth": thick + self.on("outMore"), "tabs": self.o["tabs"] }),
+            Some(t) if cut && self.flag("outOn") => json!({ "tool": t, "depth": thick + self.on("outMore"), "tabs": self.o["tabs"] }),
             _ => Value::Null,
         };
-        let o = json!({ "at": { "x": self.o["x"], "y": self.o["y"] }, "mirror": self.side() == "bottom", "iso": iso, "drill": drill, "outline": outline });
+        let o = json!({ "at": { "x": crate::picture::jn(at[0]), "y": crate::picture::jn(at[1]) }, "mirror": mirror, "iso": iso, "drill": drill, "outline": outline });
         let r = job(json!(["build", board, o]));
         if r["descs"].is_array() && r["skipped"].is_u64() {
             r
         } else {
             Value::Null
         }
+    }
+
+    /// Linien (Datei-Koordinaten) als Beschreibungen, gesetzt wie in buildDescs
+    fn lines<'a>(&self, kind: &str, lines: impl Iterator<Item = (Vec<[f64; 2]>, bool)> + 'a, at: [f64; 2], mirror: bool, depth: f64, tool: Value) -> Vec<Value> {
+        let b = self.board.as_ref().map_or(Value::Null, |b| b["box"].clone());
+        let (x0, x1, y0) = (num(&b, "x0"), num(&b, "x1"), num(&b, "y0"));
+        lines
+            .map(|(mut p, closed)| {
+                if mirror {
+                    p.reverse();
+                }
+                let pts: Vec<Value> = p.iter().map(|q| json!({ "x": at[0] + if mirror { x1 - q[0] } else { q[0] - x0 }, "y": at[1] + q[1] - y0 })).collect();
+                json!({ "type": "polyline", "closed": closed, "pts": pts, "kind": kind, "mode": "on-line", "depth": -depth.abs(), "toolId": tool, "tabs": false })
+            })
+            .collect()
+    }
+    /// Isolation und Räumen einer Seite
+    fn copper(&self, tools: &[Value], side: usize, at: [f64; 2], mirror: bool) -> Vec<Value> {
+        let Some(c) = self.made[side].clear.as_ref().filter(|_| self.flag("isoOn")) else { return vec![] };
+        let d = self.on("isoDepth");
+        let of = |l: &[pcbclear::Line]| l.iter().map(|l| (l.pts.iter().map(|p| [p.x, p.y]).collect(), l.closed)).collect::<Vec<_>>();
+        let tool = |k: &str| self.tool(tools, k).map_or(Value::Null, |t| t["id"].clone());
+        let mut out = self.lines("clear", of(&c.big).into_iter(), at, mirror, d, tool("clearTool"));
+        out.extend(self.lines("clear", of(&c.fine).into_iter(), at, mirror, d, tool("isoTool")));
+        out
+    }
+
+    /// Gibt es auf dieser Seite Öffnungen im Lötstopp und Beschriftung?
+    fn extra(&self, side: usize) -> (bool, bool) {
+        let m = &self.made[side];
+        (m.mask.as_ref().is_some_and(|m| !m.edges.is_empty()), m.silk.as_ref().and_then(Value::as_array).is_some_and(|l| !l.is_empty()))
+    }
+    /// Namen der Betten, die „Einfügen“ anlegt (wie `sheets`, ohne die Formen zu bauen)
+    pub fn bed_names(&self) -> Vec<&'static str> {
+        let sides = self.sides();
+        let late = sides.iter().any(|&i| self.extra(i) != (false, false));
+        let n = |v: &Value| v.as_array().map_or(0, Vec::len);
+        let copper = self.flag("isoOn") && sides.iter().any(|&i| self.made[i].iso.as_ref().is_some_and(|l| n(&l["lines"]) > 0));
+        let b = self.board.as_ref().unwrap_or(&Value::Null);
+        let holes = self.flag("drillOn") && self.sizes().iter().any(|(d, _)| self.hole(*d).is_some_and(|t| !t.is_empty()));
+        let cut = holes || (self.flag("outOn") && n(&b["loops"]) > 0);
+        let mut out = vec![];
+        if copper || (!late && cut) {
+            out.push("pcb.bed.copper");
+        }
+        for &i in sides.iter().rev() {
+            let (mask, silk) = self.extra(i);
+            out.extend(mask.then_some(["pcb.role.maskTop", "pcb.role.maskBottom"][i]));
+            out.extend(silk.then_some(["pcb.role.silkTop", "pcb.role.silkBottom"][i]));
+        }
+        out.extend((late && cut).then_some("pcb.bed.cut"));
+        out
+    }
+
+    /// Was „Einfügen“ anlegt, der Reihe nach, und wie viele Löcher ohne Werkzeug blieben. Ohne Extras ist es ein Bett wie
+    /// immer. Mit Lötstopp oder Beschriftung kommen Bohren und Ausschneiden zuletzt auf ein eigenes: vorher liefe die Farbe
+    /// in die Löcher, und die Platine läge nicht mehr fest. None = Rechnung ohne Antwort
+    pub fn sheets(&self, tools: &[Value], made: &[(f64, Value)]) -> Option<(Vec<Sheet>, u64)> {
+        let at = self.at(tools);
+        let (sides, both) = (self.sides(), self.both());
+        let late = sides.iter().any(|&i| self.extra(i) != (false, false));
+        let (mut out, mut skipped) = (vec![], 0);
+        let mut descs = |mirror: bool, iso: Option<usize>, holes: bool, cut: bool| -> Option<Vec<Value>> {
+            let r = self.build(tools, made, at, mirror, iso, holes, cut);
+            skipped += r["skipped"].as_u64()?;
+            let mut l = r["descs"].as_array()?.clone();
+            l.extend(iso.map(|i| self.copper(tools, i, at, mirror)).unwrap_or_default());
+            Some(l)
+        };
+        // 1. Kupfer: beidseitig vorn die Oberseite mit allen Löchern, hinten die Unterseite und zuletzt die Kontur
+        let (front, back) = if both {
+            (descs(false, Some(0), !late, false)?, descs(true, Some(1), false, !late)?)
+        } else {
+            (descs(sides[0] == 1, Some(sides[0]), !late, !late)?, vec![])
+        };
+        if both || !front.is_empty() {
+            out.push(Sheet { name: "pcb.bed.copper", laser: false, front, back, setup: if both { self.setup(tools).map(|s| s.0) } else { None } });
+        }
+        // 2. Lötstopp und Beschriftung je Seite. Nach dem Kupfer liegt die Unterseite schon oben: mit ihr anfangen
+        for &i in sides.iter().rev() {
+            let (m, mirror) = (&self.made[i], i == 1);
+            let (mask, silk) = self.extra(i);
+            let tool = |k: &str| self.tool(tools, k).map_or(Value::Null, |t| t["id"].clone());
+            if let Some(o) = m.mask.as_ref().filter(|_| mask) {
+                let laser = self.laser("mask");
+                let l: Vec<(Vec<[f64; 2]>, bool)> = if laser {
+                    o.edges.iter().map(|l| (l.iter().map(|p| [p.x, p.y]).collect(), true)).collect()
+                } else {
+                    o.lines.iter().map(|l| (l.pts.iter().map(|p| [p.x, p.y]).collect(), l.closed)).collect()
+                };
+                let front = self.lines("mask", l.into_iter(), at, mirror, self.on("maskDepth"), tool("maskTool"));
+                out.push(Sheet { name: if mirror { "pcb.role.maskBottom" } else { "pcb.role.maskTop" }, laser, front, back: vec![], setup: None });
+            }
+            if let Some(l) = m.silk.as_ref().and_then(Value::as_array).filter(|_| silk) {
+                let l: Vec<(Vec<[f64; 2]>, bool)> = l.iter().map(|l| (l["pts"].as_array().into_iter().flatten().map(|p| [num(p, "x"), num(p, "y")]).collect(), l["closed"] == json!(true))).collect();
+                let front = self.lines("silk", l.into_iter(), at, mirror, self.on("silkDepth"), tool("silkTool"));
+                out.push(Sheet { name: if mirror { "pcb.role.silkBottom" } else { "pcb.role.silkTop" }, laser: self.laser("silk"), front, back: vec![], setup: None });
+            }
+        }
+        // 3. Bohren und Ausschneiden: die Seite, die jetzt oben liegt
+        if late {
+            let front = descs(sides[0] == 1, None, true, true)?;
+            if !front.is_empty() {
+                out.push(Sheet { name: "pcb.bed.cut", laser: false, front, back: vec![], setup: None });
+            }
+        }
+        out.retain(|s| !s.front.is_empty() || !s.back.is_empty());
+        Some((out, skipped))
+    }
+    /// Weg und ungefähre Zeit (Minuten) fürs Wegfräsen des Kupfers; None = nicht gewählt oder noch nicht gerechnet
+    pub fn clear_time(&self, tools: &[Value]) -> Option<(f64, f64)> {
+        let c: Vec<&Cleared> = self.made.iter().filter_map(|m| m.clear.as_ref()).collect();
+        let feed = |k: &str| self.tool(tools, k).map(|t| num(t, "feedrate")).filter(|f| *f > 0.0).unwrap_or(600.0);
+        let (big, fine) = (c.iter().map(|c| c.big_len).sum::<f64>(), c.iter().map(|c| c.fine_len).sum::<f64>());
+        // je Zug einmal abheben, hinfahren und eintauchen: grob drei Sekunden
+        let lifts: usize = c.iter().map(|c| c.big.len() + c.fine.len()).sum();
+        (!c.is_empty()).then(|| ((big + fine) / 1000.0, big / feed("clearTool") + fine / feed("isoTool") + lifts as f64 * 0.05))
     }
 }
 
@@ -469,6 +817,7 @@ pub fn drill_spec(d: f64, tx: &crate::texts::Texts) -> Value {
 /// `ids`: neue Kennung (ohne „pcb-“)
 pub fn shapes_of(descs: &[Value], thick: f64, mut ids: impl FnMut() -> String) -> Vec<Value> {
     let (gi, gh, go) = (format!("pcb-{}", ids()), format!("pcb-{}", ids()), format!("pcb-{}", ids()));
+    let more: Vec<(&str, String)> = ["clear", "mask", "silk"].into_iter().filter(|k| descs.iter().any(|d| d["kind"] == *k)).map(|k| (k, format!("pcb-{}", ids()))).collect();
     let mm = 2.0;
     descs
         .iter()
@@ -490,6 +839,11 @@ pub fn shapes_of(descs: &[Value], thick: f64, mut ids: impl FnMut() -> String) -
                 Some("iso") => s["groupId"] = json!(gi),
                 Some("hole" | "slot") => s["groupId"] = json!(gh),
                 Some("outline") => s["groupId"] = json!(go),
+                Some(k) => {
+                    if let Some((_, g)) = more.iter().find(|m| m.0 == k) {
+                        s["groupId"] = json!(g);
+                    }
+                }
                 _ => {}
             }
             if d["tabs"] == json!(true) {
@@ -543,7 +897,7 @@ mod tests {
         // VCC, OUT and the filled zone are three separate pieces of copper
         let tools = [json!({ "id": "v", "type": "vbit", "diameter": 3.175, "angle": 30, "tipDia": 0.1 })];
         core.o = opts(Some(&Value::Object(core.o.clone())), &tools);
-        let iso = core.iso_job(&tools).ok().and_then(|j| isolate(&j)).expect("isolation");
+        let iso = core.iso_job(0, &tools).ok().and_then(|j| isolate(&j)).expect("isolation");
         assert_eq!(iso["nets"], json!(3));
         assert!(!iso["lines"].as_array().unwrap().is_empty());
     }
@@ -576,8 +930,9 @@ mod tests {
             let b = core.board.clone().unwrap();
             assert_eq!(crate::linkedcopies::js_json(&b["box"]), crate::linkedcopies::js_json(&c["board"]["box"]), "{name}: board");
             assert_eq!(core.width(&tools), c["width"].as_f64().unwrap(), "{name}: width");
-            core.iso = core.iso_job(&tools).ok().and_then(|j| isolate(&j));
-            match (&core.iso, &c["iso"]) {
+            let side = core.sides()[0];
+            core.made[side].iso = core.iso_job(side, &tools).ok().and_then(|j| isolate(&j));
+            match (&core.made[side].iso, &c["iso"]) {
                 (Some(i), w) if !w.is_null() => {
                     assert_eq!((i["lines"].as_array().unwrap().len() as u64, J(&i["nets"]), i["bridges"].as_array().unwrap().len() as u64, J(&i["h"])),
                         (w["lines"].as_u64().unwrap(), J(&w["nets"]), w["bridges"].as_u64().unwrap(), J(&w["h"])), "{name}: iso");

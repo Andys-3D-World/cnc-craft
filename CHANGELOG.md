@@ -2,6 +2,14 @@
 
 ## Next version (unreleased)
 
+**New**
+- **Circuit boards: both sides, exactly on top of each other.** In *Mill a circuit board* there is now *Both sides (with alignment pins)*. The program for the front mills the top, drills all holes and also two holes for pins on the line the blank is turned about. After turning, the second program mills the bottom and cuts the board out at the end. The window says how big the blank must be and shows pins and turning line. If the files contain copper for both sides, this is suggested.
+- **Circuit boards: mill away all unused copper.** Instead of only narrow lines around the tracks, the copper between them can be removed completely: a bigger end mill clears the areas, then the fine bit does the corners and narrow places. The window shows the distance and roughly how long it takes.
+- **Circuit boards: solder mask and lettering.** The files for solder mask and lettering used to be ignored. Now the program recognises them and can uncover the solder pads in the cured paint and engrave the lettering, each with the router or the laser. Every step gets its own bed in the order of the work, and drilling and cutting out come last so that no paint runs into the holes. The laser power is only a careful starting value. None of this has been tried on a real board yet.
+
+**Improved**
+- **Circuit boards: clearer and faster preview.** Wide paths are drawn as clean areas instead of lines with spikes, and with a large board of 300 holes one picture takes 1 ms instead of 16 ms. With both sides, the warning about narrow places says which side it means.
+
 ## 0.7.4 Beta
 
 **New**

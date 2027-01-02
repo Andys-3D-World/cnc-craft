@@ -23,6 +23,8 @@
 //!  - `{"byLaser": [2, 3], "step": 2, "panel": [1, 1], "sim": true}` Fräsen + Laser: Formen für den Laser, gezeigter Schritt,
 //!    Reiter rechts (Seite, Unter-Reiter), Simulation
 //!  - `{"laserView": [[1, {"hidden": true}], [2, {"locked": true, "opacity": 40}]]}` Auge, Schloss und Deckkraft der Laser-Ebenen (Nummer ab 0)
+//!  - `{"pcb": ["ordner/F_Cu.gbr", …], "set": {"side": "both"}, "show": 1, "scroll": 400, "insert": true}` Platine fräsen: Dateien,
+//!    Werte, gezeigte Seite; `insert` fügt gleich ein
 //!  - `{"act": "x:toMachine", "wait": false}` ein Befehl der Suche; `wait`: false = nicht auf lange Rechnungen warten
 //!  - `{"panel": [2, 2], "scroll": 900}` nur der Reiter rechts, 900 nach unten gerollt
 //!  - `{"tab": "Schild", "new": true, "dirty": true}` Name des offenen Projekts, `new` = in einem weiteren Reiter
@@ -149,6 +151,8 @@ impl App {
             self.layers_scene(&s["set"]);
         } else if text("window") == Some("panelplan") {
             self.panel_scene(&s["set"]);
+        } else if s["pcb"].is_array() {
+            self.pcb_scene(s);
         } else if text("window") == Some("reliefmix") {
             self.mix_scene(&s["set"]);
         } else if let Some(m) = text("material") {

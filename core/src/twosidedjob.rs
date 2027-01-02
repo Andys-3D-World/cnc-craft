@@ -587,12 +587,11 @@ pub fn run(a: &Value) -> Result<Value, String> {
             let removals = with_skin(&cuts, t)?;
             let all: Vec<Value> = cuts.iter().map(|c| c.removal.clone()).collect();
             let k = checks(&raw, &obs, &bed, &removals, &all, &parts, pin_tool(&raw, &lib))?;
-            let other: Vec<f64> = k.all.iter().map(|r| twosided::other_side_depth(r, &k.all)).collect();
             let stock_under: Vec<Value> = cuts
                 .iter()
                 .enumerate()
                 .filter(|(_, c)| c.skin.is_some() && c.removal["side"] == json!(side))
-                .map(|(i, c)| json!([c.id, js_max(0.0, t - other[i])]))
+                .map(|(i, c)| json!([c.id, js_max(0.0, t - twosided::other_side_depth(&k.all[i], &k.all))]))
                 .collect();
             let pin_issues = twosided::pin_issues(&k.setup, &k.obstacles, k.bed);
             let depth = twosided::depth_issues(&k.removals, k.setup.thickness);
